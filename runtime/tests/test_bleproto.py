@@ -96,12 +96,12 @@ class Hooks:
 class Rig:
     """A session plus a host that sends frames and parses the replies."""
 
-    def __init__(self):
+    def __init__(self, **kw):
         self.out = bytearray()
         self.fs = MemFs()
         self.hooks = Hooks()
         self.now = [0]
-        self.s = bp.Session(lambda b: self.out.extend(b), self.fs, self.hooks, PIN_KEY, "salt", lambda: self.now[0])
+        self.s = bp.Session(lambda b: self.out.extend(b), self.fs, self.hooks, PIN_KEY, "salt", lambda: self.now[0], **kw)
 
     def send(self, ftype, payload=b""):
         """Sends one frame and returns all replies as [(type, payload)]."""
@@ -396,3 +396,46 @@ def test_a_damaged_retry_is_reported_again():
     bad[-1] ^= 1
     for _ in range(2):
         assert r.send(bp.DATA, bytes(bad)) == [(0xFF, bytes([bp.E_CRC]) + struct.pack("<I", 0))]
+
+
+# ---- trusted transports (secure channel): no PIN, message oriented, parameterised sizes ----
+def test_trusted_session_needs_no_auth_and_says_so_in_hello():
+    r = Rig(trusted=True, max_frame=200)
+    hello = r.send(bp.HELLO)[0][1]
+    assert struct.unpack("<BH", hello[:3]) == (1, 200) and hello[19] == 0       # authRequired = 0
+    assert r.s.authed
+    assert r.send(bp.BEGIN) == [(0x90, b"")]                                   # no AUTH needed
+    assert r.send(bp.AUTH, b"anything") == [(0x82, bytes([1, 5]))]
+    assert r.hooks.calls == ["stop_program"]
+
+
+def test_trusted_session_keeps_the_pin_path_closed_for_non_trusted():
+    r = Rig()
+    assert r.send(bp.BEGIN)[0][0] == bp.ERROR and r.send(bp.HELLO)[0][1][19] == 1
+
+
+def test_trusted_messages_are_frame_aligned_a_lost_half_frame_cannot_shift_later_ones():
+    r = Rig(trusted=True, max_frame=200)
+    r.s.feed(bp.frame(bp.PING)[:2])                    # a truncated message (the rest never arrives)
+    assert r.replies() == []
+    assert r.send(bp.PING) == [(0xB0, b"")]            # the next message is parsed from scratch
+
+
+def test_trusted_read_reply_fits_one_message_and_window_is_configurable():
+    r = Rig(trusted=True, max_frame=100, window=2)
+    r.fs.files["/program.py"] = b"x" * 400
+    assert len(r.send(bp.READ, b"/program.py")[0][1]) == 97
+    sha = hashlib.sha256(b"abcd").digest()
+    r.send(bp.FILE_BEGIN, struct.pack("<I", 4) + sha + b"/program.py")
+    assert r.send(bp.DATA, struct.pack("<II", 0, bp.crc32(b"ab")) + b"ab") == []
+    assert r.send(bp.DATA, struct.pack("<II", 2, bp.crc32(b"cd")) + b"cd") == [(0x93, struct.pack("<I", 4))]   # ack after 2 frames
+
+
+def test_poll_aborts_a_silent_transfer_without_a_next_frame():
+    r = Rig(trusted=True)
+    sha = hashlib.sha256(b"abcd").digest()
+    r.send(bp.FILE_BEGIN, struct.pack("<I", 4) + sha + b"/program.py")
+    assert "/program.py.part" in r.fs.files
+    r.now[0] += bp.TIMEOUT_MS + 1
+    r.s.poll()
+    assert "/program.py.part" not in r.fs.files

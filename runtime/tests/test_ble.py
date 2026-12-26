@@ -1,5 +1,5 @@
-# test_ble.py - the Bluetooth glue (runtime/espbits/_ble.py) against a fake `bluetooth` module:
-# opt-in config, advertising, GATT registration, MTU, notification chunking, console tee, failure isolation.
+# test_ble.py - the Bluetooth transport plugin (runtime/espbits/_ble.py, started through _xport) against a fake `bluetooth`
+# module: opt-in config, advertising, GATT registration, MTU, notification chunking, console tee, failure isolation.
 import hashlib
 import os
 import sys
@@ -24,8 +24,16 @@ def _setup(config=None, board="iotbit"):
         with open(root + "/ble.json", "w") as f:
             import json
             f.write(json.dumps(cfg))
-    from espbits import _ble
+    from espbits import _ble, _console
+    _console.reset()
     return _ble, root
+
+
+def _start(root):
+    """Starts the enabled transports without the service thread and returns the BLE service (None = off)."""
+    from espbits import _xport
+    started = _xport.start_all(root, threaded=False)
+    return started[0] if started else None
 
 
 def _frame(t, payload=b""):
@@ -51,11 +59,11 @@ def _login(ble, rx):
 
 def test_off_without_config_or_when_disabled():
     _ble, root = _setup(None)
-    assert _ble.start(root) is None
+    assert _start(root) is None
     _ble, root = _setup({"enabled": False})
-    assert _ble.start(root) is None
+    assert _start(root) is None
     _ble, root = _setup({"pin_hash": ""})
-    assert _ble.start(root) is None
+    assert _start(root) is None
     assert fake_bluetooth.BLE.instances == []        # the radio was never even created
 
 
@@ -63,27 +71,27 @@ def test_broken_config_is_ignored():
     _ble, root = _setup(None)
     with open(root + "/ble.json", "w") as f:
         f.write("{not json")
-    assert _ble.start(root) is None
+    assert _start(root) is None
 
 
 def test_board_without_ble_and_missing_module_are_silent_noops():
     _ble, root = _setup({}, board="webbitv2")
-    assert _ble.start(root) is None
+    assert _start(root) is None
     _ble, root = _setup({})
     del sys.modules["bluetooth"]
     saved = sys.path[:]
     sys.path[:] = [p for p in sys.path if "fakes" not in p]      # no fake_bluetooth under the name `bluetooth`
     try:
-        assert _ble.start(root) is None
+        assert _start(root) is None
     finally:
         sys.path[:] = saved
 
 
 def test_start_advertises_name_from_mac_and_registers_the_service():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
-    assert ble.is_active and svc.name == "ESPBlocks-1A2B"
+    assert ble.is_active and svc.ble_name == "ESPBlocks-1A2B"
     interval, adv, resp = ble.advertising[-1]
     assert interval == 100000
     assert adv == b"\x02\x01\x06\x0f\x09ESPBlocks-1A2B"
@@ -97,7 +105,7 @@ def test_start_advertises_name_from_mac_and_registers_the_service():
 
 def test_reconnect_advertising_and_full_session():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     n_adv = len(ble.advertising)
     ble.fire(21, (1, 185))
@@ -112,7 +120,7 @@ def test_reconnect_advertising_and_full_session():
 
 def test_notifications_are_chunked_to_the_mtu():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     ble.fire(1, (1, 0, b"\x00" * 6))
     ble.write(svc.rx, _frame(0x01))                          # HELLO reply is longer than 20 bytes
@@ -123,7 +131,7 @@ def test_notifications_are_chunked_to_the_mtu():
 
 def test_notify_retries_when_the_stack_is_busy():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     ble.fire(1, (1, 0, b"\x00" * 6))
     ble.notify_failures = 2
@@ -133,7 +141,7 @@ def test_notify_retries_when_the_stack_is_busy():
 
 def test_writes_merged_by_the_stack_are_all_processed():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     ble.fire(1, (1, 0, b"\x00" * 6))
     ble.write(svc.rx, _frame(0x30) + _frame(0x30))
@@ -142,7 +150,7 @@ def test_writes_merged_by_the_stack_are_all_processed():
 
 def test_upload_through_the_glue_writes_the_file_and_resets():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     _login(ble, svc.rx)
     data = b"print(1)\n"
@@ -155,7 +163,8 @@ def test_upload_through_the_glue_writes_the_file_and_resets():
         assert f.read() == data
     import fake_machine
     ble.notifications[:] = []
-    _ble._sleep_ms = lambda ms: None                         # do not wait 300 ms in the test
+    from espbits import _xport
+    _xport._sleep_ms = lambda ms: None                       # do not wait 300 ms in the test
     ble.write(svc.rx, _frame(0x20))
     assert _stream(ble) == _frame(0xA0)
     assert fake_machine._resets == [1]
@@ -163,27 +172,32 @@ def test_upload_through_the_glue_writes_the_file_and_resets():
 
 def test_console_tee_sends_output_only_after_login():
     _ble, root = _setup({})
+    from espbits import _console
     calls = []
-    _ble._dupterm = lambda stream, slot=0: calls.append((stream, slot))
-    svc = _ble.start(root)
+    _console._dupterm = lambda stream, slot=0: calls.append((stream, slot))
+    svc = _start(root)
     stream, slot = calls[0]
     assert slot == 1
     ble = fake_bluetooth.BLE.instances[0]
     ble.fire(1, (1, 0, b"\x00" * 6))
     assert stream.write(b"before login\n") == 13
+    svc.step(0)
     assert ble.notifications == []                           # nothing leaks to an unauthenticated client
     _login(ble, svc.rx)
     stream.write(b"hello\n")
-    assert _stream(ble) == _frame(0xC0, b"hello\n")
+    svc.step(0)
+    assert _stream(ble) == _frame(0xC0, b"hello\n")         # and the earlier output was dropped, not queued
     assert stream.readinto(bytearray(4)) is None
 
 
 def test_console_output_is_split_to_the_mtu():
     _ble, root = _setup({})
-    svc = _ble.start(root)
+    svc = _start(root)
     ble = fake_bluetooth.BLE.instances[0]
     _login(ble, svc.rx)
-    svc.console(b"x" * 100)
+    from espbits import _console
+    _console._Tee().write(b"x" * 100)
+    svc.step(0)
     sizes = [len(n[2]) for n in ble.notifications]
     assert max(sizes) <= 20
     stream = _stream(ble)
@@ -196,26 +210,43 @@ def test_console_output_is_split_to_the_mtu():
     assert got == b"x" * 100
 
 
-def test_boot_continues_when_ble_start_fails():
+def test_boot_continues_when_a_transport_start_fails():
     support.fresh()
     sys.modules.pop("program", None)
-    from espbits import boot, _ble, _sched, _trace
+    from espbits import boot, _xport, _sched, _trace
     _sched.pump = lambda duration_ms=None: _trace.rec("pump")
 
-    def broken(root=""):
+    def broken(root="", threaded=True):
         raise RuntimeError("radio on fire")
-    _ble.start = broken
+    _xport.start_all = broken
     boot.run()
     assert _trace.sink == [["program-ran"], ["pump"]]
 
 
-def test_boot_starts_ble_before_the_safe_mode_check():
+def test_boot_starts_transports_also_in_safe_mode():
     support.fresh()
     sys.modules.pop("program", None)
     import machine
-    from espbits import boot, _ble
+    from espbits import boot, _xport
     order = []
-    _ble.start = lambda root="": order.append("ble")
+    _xport.start_all = lambda root="", threaded=True: order.append("transports")
     machine.Pin.levels[2] = 0                  # button B: safe mode
     boot.run()
-    assert order == ["ble"]
+    assert order == ["transports"]
+
+
+def test_a_failing_transport_does_not_stop_the_others():
+    _ble, root = _setup({})
+    from espbits import _xport
+    seen = []
+
+    class Boom(_xport.Transport):
+        name = "espnow"
+
+        def start(self, host):
+            raise RuntimeError("no radio")
+    _xport.register("espnow", lambda cfg, r: Boom())
+    with open(root + "/espnow.json", "w") as f:
+        f.write('{"enabled": true, "board": "iotbit"}')
+    started = _xport.start_all(root, threaded=False)
+    assert [t.name for t in started] == ["ble"]

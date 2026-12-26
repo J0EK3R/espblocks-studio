@@ -1,0 +1,259 @@
+# _xport.py - the transport framework of the wireless upload (docs/how-to-add-a-transport.md).
+#
+# A transport only moves opaque byte messages and reports connect / disconnect; the protocol (_bleproto.Session),
+# the secure channel (_seccha) and the console tee (_console) are shared. This module provides
+#   * `Transport`, the small base class a transport implements,
+#   * a registry (`register`) of transports by name, with the built-in ones registered at the bottom,
+#   * `start_all()`: for every registered transport that the board supports (TRANSPORTS in its pin table) and whose
+#     /<name>.json is enabled: build the transport, one Session, wire the shared hooks and the console sink,
+#   * `Runner`: ONE service thread that calls step() of all transports (RAM: one 8 KB stack instead of one each).
+# Every start is wrapped in try/except: a radio problem must never stop the user's program.
+
+import gc
+import json
+import time
+import machine
+
+from espbits import _bleproto, _console, _sched
+
+STEP_MS = 5                   # pause between two rounds of the service thread
+MAX_STEP_ERRORS = 10          # a transport whose step() raised this often in a row is switched off
+
+# indirection the tests replace (attributes of built-in modules cannot be assigned on the MicroPython unix port)
+_sleep_ms = time.sleep_ms
+
+try:
+    ticks_ms = time.ticks_ms
+except AttributeError:  # CPython
+    def ticks_ms():
+        """Milliseconds from a monotonic clock."""
+        return int(time.monotonic() * 1000)
+
+
+class Transport:
+    """Base class of a transport plugin. Subclasses set the class attributes and override the methods."""
+
+    name = ""                 # registry name; the config file is /<name>.json
+    max_frame = 20            # largest whole protocol frame per message (or the BLE write size)
+    trusted = False           # True = the transport authenticates the peer itself (secure channel), the PIN step is skipped
+    window = _bleproto.WINDOW # DATA frames per acknowledge
+    pin_key = b""             # non-trusted transports: the PIN key and its salt for the Session
+    salt = ""
+
+    def start(self, host):
+        """Starts the radio / connection. `host` is the Host (session, hooks, sink). May raise: the caller isolates it."""
+        raise NotImplementedError
+
+    def step(self, now):
+        """Non-blocking work of one service round (receive, timeouts, console). Called by the Runner thread."""
+
+    def connected(self):
+        """True while a peer is attached (program output is only forwarded then)."""
+        return False
+
+    def send_stream(self, data):
+        """Sends one protocol frame (whole message). Returns True when handed to the medium."""
+        return False
+
+    def stop(self):
+        """Switches the radio / connection off."""
+
+
+class Hooks:
+    """What the protocol session may ask of the board (one instance per transport, shared implementation)."""
+
+    def __init__(self, board, root):
+        self.board = board
+        self.root = root
+
+    def stop_program(self):
+        """BEGIN: stop the running program and switch its outputs off."""
+        _sched.stop()
+
+    def request_stop(self):
+        """STOP: Ctrl-C equivalent."""
+        _sched.request_stop()
+
+    def reset(self):
+        """FINISH: hard reset shortly after the reply left the radio."""
+        _sleep_ms(300)
+        machine.reset()
+
+    def free_mem(self):
+        """Free heap in bytes."""
+        gc.collect()
+        return gc.mem_free()
+
+    def runtime_version(self):
+        """Content of /lib/espbits/VERSION or an empty string."""
+        try:
+            with open(self.root + "/lib/espbits/VERSION") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def board_id(self):
+        """Board table name from the transport's config file."""
+        return self.board
+
+
+class Host:
+    """What a transport gets in start(): its protocol session, the board hooks and its console sink."""
+
+    def __init__(self, session, hooks, sink):
+        self.session = session
+        self.hooks = hooks
+        self.sink = sink
+
+
+def drain_console(transport, host):
+    """Sends queued program output as CONSOLE frames; output produced while nobody is connected is dropped."""
+    sink = host.sink
+    if not len(sink):
+        return
+    if not transport.connected():
+        sink.clear()
+        return
+    step = max(1, transport.max_frame - 3)               # length(2) + type(1) of the frame
+    while len(sink):
+        data = sink.peek(step)
+        if not host.session.console(data):
+            break
+        sink.drop(len(data))
+
+
+# ---- registry ----
+_registry = []                # (name, factory); factory(cfg, root) -> Transport or None
+
+
+def register(name, factory):
+    """Registers a transport. `factory(cfg, root)` gets the parsed /<name>.json and returns a Transport (or None = stay off)."""
+    for i, (n, _) in enumerate(_registry):
+        if n == name:
+            _registry[i] = (name, factory)
+            return
+    _registry.append((name, factory))
+
+
+def load_config(name, root=""):
+    """The parsed /<name>.json or None when missing, broken or not enabled."""
+    try:
+        with open(root + "/" + name + ".json") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict) or not cfg.get("enabled"):
+        return None
+    return cfg
+
+
+def board_transports(board):
+    """The TRANSPORTS tuple of a board table (empty when the table does not exist)."""
+    try:
+        mod = __import__("espbits.boards." + board, None, None, ("x",))
+    except ImportError:
+        return ()
+    return getattr(mod, "TRANSPORTS", ())
+
+
+def start_one(name, factory, root=""):
+    """Starts one transport when enabled and supported by the board. Returns (transport, host) or None."""
+    cfg = load_config(name, root)
+    if cfg is None or name not in board_transports(cfg.get("board", "iotbit")):
+        return None
+    transport = factory(cfg, root)
+    if transport is None:
+        return None
+    hooks = Hooks(cfg.get("board", "iotbit"), root)
+    session = _bleproto.Session(transport.send_stream, _bleproto.OsFs(root), hooks, transport.pin_key, transport.salt,
+                                trusted=transport.trusted, max_frame=transport.max_frame, window=transport.window)
+    sink = _console.Sink()
+    host = Host(session, hooks, sink)
+    gc.collect()                                          # a defragmented heap before a radio driver takes its share
+    transport.start(host)
+    _console.add_sink(sink)
+    return transport, host
+
+
+def start_all(root="", threaded=True):
+    """Starts every enabled transport; one failing transport never stops the others. Returns the started transports."""
+    started = []
+    for name, factory in _registry:
+        try:
+            r = start_one(name, factory, root)
+        except Exception as e:
+            print("espbits: %s upload not started: %s" % (name, e))
+            continue
+        if r is not None:
+            started.append(r[0])
+    if started and threaded:
+        start_runner(started)
+    return started
+
+
+class Runner:
+    """The single service thread: calls step() of every transport until stopped."""
+
+    def __init__(self, transports):
+        self.transports = list(transports)
+        self.errors = {}
+        self.running = False
+
+    def step_all(self):
+        """One round over all transports (also used directly by the tests)."""
+        now = ticks_ms()
+        for t in list(self.transports):
+            try:
+                t.step(now)
+                self.errors[t.name] = 0
+            except Exception as e:
+                n = self.errors.get(t.name, 0) + 1
+                self.errors[t.name] = n
+                if n == 1:
+                    print("espbits: %s upload error: %s" % (t.name, e))
+                if n >= MAX_STEP_ERRORS:
+                    self.transports.remove(t)
+                    print("espbits: %s upload switched off" % t.name)
+
+    def loop(self):
+        """Thread body."""
+        while self.running and self.transports:
+            self.step_all()
+            _sleep_ms(STEP_MS)
+
+    def start(self):
+        """Starts the thread."""
+        import _thread
+        self.running = True
+        _thread.start_new_thread(self.loop, ())
+
+    def stop(self):
+        """Ends the loop (tests)."""
+        self.running = False
+
+
+_runner = None
+
+
+def start_runner(transports):
+    """Starts the service thread for the given transports (once)."""
+    global _runner
+    _runner = Runner(transports)
+    _runner.start()
+    return _runner
+
+
+def _ble_factory(cfg, root):
+    """Lazy import: the Bluetooth module is only loaded when /ble.json enables it."""
+    from espbits import _ble
+    return _ble.create(cfg, root)
+
+
+def _enow_factory(cfg, root):
+    """Lazy import: the ESP-NOW module is only loaded when /espnow.json enables it."""
+    from espbits import _enow
+    return _enow.create(cfg, root)
+
+
+register("ble", _ble_factory)            # BLE first: NimBLE wants an unfragmented heap
+register("espnow", _enow_factory)

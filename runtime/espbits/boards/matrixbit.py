@@ -11,7 +11,8 @@ TITLE = "Matrix-bit"
 # ---- capabilities ----
 HAS_OLED = True
 HAS_SOUND = True
-HAS_BLE = True            # wireless upload over Bluetooth LE (ESP32 has a radio)
+TRANSPORTS = ("ble", "espnow")   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
+HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
 MATRIX = None
 # The OLED is a 0.96" 128x64 panel; the controller is assumed to be an SSD1306 at 0x3C (0x3D alternate).
 OLED_PROBE = (0x3C, 0x3D)

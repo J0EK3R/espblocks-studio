@@ -162,7 +162,7 @@ class OsFs:
 class Session:
     """One protocol endpoint. Lives as long as the radio; per-connection state is reset by connect()."""
 
-    def __init__(self, send, fs, hooks, pin_key, salt="", clock=ticks_ms):
+    def __init__(self, send, fs, hooks, pin_key=b"", salt="", clock=ticks_ms, trusted=False, max_frame=20, window=WINDOW):
         self._send = send            # send(bytes): complete wire frames for the host
         self.fs = fs
         self.hooks = hooks           # stop_program(), request_stop(), reset(), free_mem(), runtime_version(), board_id()
@@ -171,7 +171,12 @@ class Session:
         self._clock = clock
         self.fails = 0               # wrong PINs in a row (survives disconnects)
         self.locked_at = None
-        self.max_frame = 20          # ATT MTU - 3 of the current link
+        # `trusted` = the transport authenticates the peer itself (secure channel): no PIN, HELLO says authRequired=0.
+        # Such transports are message oriented: every message holds exactly one whole frame, so a lost message can never
+        # shift the frame boundaries of later ones, and replies are limited to `max_frame` bytes.
+        self.trusted = trusted
+        self.max_frame = max_frame   # BLE: ATT MTU - 3 of the current link; trusted transports: largest whole frame
+        self.window = window         # DATA frames per acknowledge (the editor assumes WINDOW)
         self.connect()
 
     # ---- connection life cycle ----
@@ -180,7 +185,7 @@ class Session:
         self._abort_file()
         self._buf = bytearray()
         self.nonce = os.urandom(16)
-        self.authed = False
+        self.authed = self.trusted
         self._f = None
         self._part = None
         self._final = None
@@ -194,14 +199,14 @@ class Session:
     def disconnect(self):
         """The link is gone: delete a half-written .part file."""
         self._abort_file()
-        self.authed = False
+        self.authed = self.trusted
 
     def set_mtu(self, mtu):
         """Remembers the negotiated ATT MTU (maximum write = MTU - 3)."""
         self.max_frame = max(20, mtu - 3)
 
     def poll(self):
-        """Aborts a transfer that has been silent for TIMEOUT_MS (called on every frame)."""
+        """Aborts a transfer that has been silent for TIMEOUT_MS (called on every frame and by the transport's step())."""
         if self._f is not None and ticks_diff(self._clock(), self._seen) > TIMEOUT_MS:
             self._abort_file()
 
@@ -224,6 +229,8 @@ class Session:
         """Takes bytes written by the host; handles every complete frame."""
         self.poll()
         self._seen = self._clock()
+        if self.trusted:
+            self._buf = bytearray()      # message boundaries are frame boundaries
         self._buf += data
         while len(self._buf) >= 2:
             n = self._buf[0] | (self._buf[1] << 8)
@@ -265,10 +272,12 @@ class Session:
         def s(text):
             b = text.encode()[:255]
             return bytes([len(b)]) + b
-        info = struct.pack("<BH", PROTO, self.max_frame) + self.nonce + struct.pack("<BI", 1, self.hooks.free_mem())
+        info = struct.pack("<BH", PROTO, self.max_frame) + self.nonce + struct.pack("<BI", 0 if self.trusted else 1, self.hooks.free_mem())
         self._reply(HELLO + OK, info + s(self.hooks.runtime_version()) + s(self.hooks.board_id()) + s(self.salt))
 
     def _auth(self, p):
+        if self.trusted:
+            return self._reply(AUTH + OK, bytes([1, MAX_FAILS]))     # the transport already authenticated the peer
         if self.locked_at is not None:
             left = LOCK_MS - ticks_diff(self._clock(), self.locked_at)
             if left > 0:
@@ -337,7 +346,7 @@ class Session:
         self._sha.update(chunk)
         self._pos += len(chunk)
         self._frames += 1
-        if not chunk or self._frames % WINDOW == 0:
+        if not chunk or self._frames % self.window == 0:
             self._reply(DATA + OK, struct.pack("<I", self._pos))
 
     def _file_end(self, p):
@@ -359,8 +368,9 @@ class Session:
             return self._error(E_PATH)
         if not self.fs.exists(path):
             return self._error(E_NOENT)
+        limit = min(READ_MAX, self.max_frame - 3) if self.trusted else READ_MAX     # the reply must fit one message
         with self.fs.open(path, "rb") as f:
-            self._reply(READ + OK, f.read(READ_MAX))
+            self._reply(READ + OK, f.read(limit))
 
     def _stat(self, p):
         path = p.decode()

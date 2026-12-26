@@ -9,7 +9,8 @@ TITLE = "iot:bit"
 # ---- capabilities: blocks that need a missing part raise a clear error (see _board.need) ----
 HAS_OLED = True
 HAS_SOUND = True
-HAS_BLE = True            # wireless upload over Bluetooth LE (ESP32 has a radio)
+TRANSPORTS = ("ble", "espnow")   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
+HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
 MATRIX = None           # (columns, rows) of an LED matrix, None = only the individual RGB LEDs
 OLED_PROBE = ()         # addresses to probe for the OLED; () = use OLED_ADDR without probing
 

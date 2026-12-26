@@ -11,7 +11,8 @@ TITLE = "Web-bit V2"
 # ---- capabilities ----
 HAS_OLED = False
 HAS_SOUND = False
-HAS_BLE = False            # wireless upload over Bluetooth LE (the ESP32-S2 has no Bluetooth)
+TRANSPORTS = ("espnow",)   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
+HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
 MATRIX = (5, 5)         # columns, rows; pixel index = y * 5 + x (row by row, UNVERIFIED wiring order)
 OLED_PROBE = ()
 

@@ -2,7 +2,7 @@
 # the Web-bit V2 LED matrix text and the touch polarity of the ESP32-S2.
 import support
 
-REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "HAS_BLE", "MATRIX", "OLED_PROBE", "I2C_SDA", "I2C_SCL", "IMU_CANDIDATES",
+REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "HAS_BLE", "TRANSPORTS", "MATRIX", "OLED_PROBE", "I2C_SDA", "I2C_SCL", "IMU_CANDIDATES",
             "LED_PIN", "LED_COUNT", "LED_BRIGHTNESS", "BUTTON_A", "BUTTON_B", "BUZZER_PIN", "LIGHT_ADC", "SOUND_ADC",
             "TOUCH_PINS", "TOUCH_RISES", "EDGE", "INPUT_ONLY", "STRAPPING", "ADC_PINS", "RESERVED", "SUPERBIT_ADDR")
 
@@ -37,6 +37,17 @@ def test_only_the_s2_board_has_no_ble():
         from espbits import _board
         flags[board] = _board.cfg().HAS_BLE
     assert flags == {"iotbit": True, "matrixbit": True, "webbitv2": False}
+
+
+def test_transports_tuple_matches_the_hardware():
+    found = {}
+    for board in ("iotbit", "matrixbit", "webbitv2"):
+        _use(board)
+        from espbits import _board
+        c = _board.cfg()
+        found[board] = tuple(c.TRANSPORTS)
+        assert c.HAS_BLE == ("ble" in c.TRANSPORTS)
+    assert found == {"iotbit": ("ble", "espnow"), "matrixbit": ("ble", "espnow"), "webbitv2": ("espnow",)}
 
 
 def test_webbit_edge_table_matches_the_vendor_gpio_table():

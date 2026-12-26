@@ -12,3 +12,15 @@
 Local layout used by the developer machine: Node in `~/tools/node-v24.24.0`, MicroPython in
 `~/tools/micropython-v1.29.0/bin/micropython`, a Python venv with pytest in `~/tools/pyvenv`.
 Chromium needs `LD_LIBRARY_PATH` to point to the extracted shared libraries when they are not installed system wide.
+
+## Browser flasher (pinned)
+
+| Item | Version | Notes |
+| --- | --- | --- |
+| esptool-js | 0.8.0 | Apache-2.0, devDependency pinned exactly; its `bundle.js` is served as `vendor/esptool-js.js` |
+| MicroPython firmware, chip ESP32 | v1.29.0 `ESP32_GENERIC-20260824-v1.29.0.bin` | MIT, 1790544 bytes, SHA-256 `e67ad6015a0a504c1fec9aa9bbf589d0432ed28e62546f4f8dd8a147f8bd95f6`, written at 0x1000 |
+| MicroPython firmware, chip ESP32-S2 | v1.29.0 `ESP32_GENERIC_S2-20260824-v1.29.0.bin` | MIT, 1535312 bytes, SHA-256 `c7e30ea6978437432cbb6233886a8037db766e84d6ae844acb6ed20d00cf5873`, written at 0x1000 (Web-bit V2) |
+
+The pins live in `scripts/firmware.json` (one entry per chip family; also compiled into the editor, which verifies the hash in the browser). The flasher picks the image by the detected chip. The
+build downloads the file from micropython.org into `.cache/firmware/` (git-ignored), verifies it and copies it into the
+site. To update: change `scripts/firmware.json` (version, file, url, size, sha256) and this table.

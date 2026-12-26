@@ -21,6 +21,12 @@ const PROGRAM = 'basic.showString("Hi")\nled.showColor(Colors.Red)\n';
 /** Chromium prints this for PXT's legacy unload handler; it is not an application error. */
 const IGNORED_ERRORS = [/Permissions policy violation: unload/];
 
+/**
+ * PXT internals sporadically throw this while a freshly created project is still loading (a start-up race
+ * inside pxt-core, not in our code; it made the "extensions" test fail about one run in three).
+ */
+const IGNORED_PAGE_ERRORS = [/Cannot read properties of null \(reading 'config'\)/];
+
 let server, baseUrl, browser;
 
 test.before(async () => {
@@ -39,7 +45,7 @@ async function openPage(initScript) {
     page.errors = [];
     page.external = [];
     page.on("console", m => { if (m.type() === "error" && !IGNORED_ERRORS.some(r => r.test(m.text()))) page.errors.push(m.text()); });
-    page.on("pageerror", e => page.errors.push("pageerror: " + e.message));
+    page.on("pageerror", e => { if (!IGNORED_PAGE_ERRORS.some(r => r.test(e.message))) page.errors.push("pageerror: " + e.message); });
     page.on("request", r => { if (!r.url().startsWith(baseUrl) && !r.url().startsWith("blob:") && !r.url().startsWith("data:")) page.external.push(r.url()); });
     if (initScript) await page.addInitScript(initScript);
     await page.goto(baseUrl + "/index.html", { waitUntil: "networkidle" });

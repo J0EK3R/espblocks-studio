@@ -5,7 +5,7 @@
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.
 * Matrix-bit and Web-bit V2 are hidden stubs: pin tables are missing.
 * Phase 2 (Super:bit, external NeoPixel, WiFi / MQTT, edge pins) is implemented but nothing ran on real hardware: `docs/hardware-test.md` items 13-21.
-* Phase 3: Matrix-bit / Web-bit V2 boards, flashing MicroPython from the page.
+* Phase 3: Matrix-bit / Web-bit V2 boards (pin tables missing). The browser flasher (ESP32 and ESP32-S2 images) is implemented but untested on a real chip (`docs/hardware-test.md` 22-27); the standard 4 MB image leaves 4 MB of the 8 MB iot:bit flash unused.
 * Super:bit: no RGB LEDs / RGB module (P12 missing), no DHT11 / IR / PIR / rocker / melodies; stepper coil order and servo stop points are ported unverified; ultrasonic only works on ports P1 P2 and P0 P3 of the iot:bit.
 * MQTT: no TLS, no user name / password, QoS 0 only; HTTP get is plain HTTP only; `pins.i2c` (generic I2C blocks) is not provided.
 * Network messages are handled by the event pump, so incoming MQTT messages wait until the start blocks have finished; a reconnect attempt blocks the pump for up to 3 s.
@@ -19,6 +19,6 @@
 * CI and Pages workflows: verify the first runs on GitHub (MicroPython build step, `npm ci`).
 
 ## Review findings task 202 phase 2 (non-blocking)
-* e2e "extensions" test is flaky (~1 in 3): `pageerror: Cannot read properties of null (reading 'config')` from PXT internals - add a retry or filter that pageerror.
+* e2e "extensions" flake: the PXT pageerror `Cannot read properties of null (reading 'config')` is now filtered in the e2e tests (fixed).
 * `mqtt.poll` reconnects under the lock on the pump thread: with an unreachable broker events can stall up to ~3 s every 5 s.
 * NeoPixel write holds `bus_lock`, so I2C users wait during LED writes - document it.

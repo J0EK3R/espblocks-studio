@@ -16,6 +16,7 @@ import { lintPython } from "./webserial/lint";
 import { ConsolePanel } from "./console";
 import { tsToPython } from "./pyconvert";
 import { buildFallbackZip, downloadBytes } from "./fallback";
+import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips used on these boards. */
 const WCH_VENDOR_ID = 0x1A86;
@@ -100,6 +101,24 @@ async function disconnect(): Promise<void> {
     if (t) await t.close();
 }
 
+/**
+ * Installs the runtime and a small hello program on a freshly flashed board (used by the flasher dialog).
+ * Shares the connection code with the Download button.
+ */
+async function installRuntimeNow(): Promise<void> {
+    const t = await connect();
+    consolePanel!.appendText("--- install runtime ---\n");
+    const repl = new RawRepl(t);
+    await new Uploader(repl, uploadRoot(), m => consolePanel!.appendText(m + "\n")).upload('basic.show_string("Hello")\n', selectedBoard(), RUNTIME_BUNDLE);
+    repl.detach();
+    t.setDataHandler(d => consolePanel?.appendBytes(d));
+    await repl.softReset();
+    consolePanel!.setStatus("Board console (running)");
+}
+
+/** What the flasher dialog may ask of the editor. */
+const flasherHost: FlasherHost = { choosePort, disconnect, installRuntime: installRuntimeNow };
+
 /** The Download button. */
 async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
     if (busy) return;
@@ -132,7 +151,8 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         consolePanel!.setStatus("Board console (running)");
         opts.showNotification("Program uploaded.");
     } catch (e) {
-        opts.showNotification("Upload failed: " + (e && (e as Error).message || e));
+        opts.showNotification("Upload failed: " + (e && (e as Error).message || e) +
+            ". A new board needs MicroPython first: use the Flash firmware button.");
         consolePanel?.appendText("ERROR: " + e + "\n");
     } finally {
         busy = false;
@@ -142,6 +162,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
 pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
     pxt.debug("loading ESPBlocks target extensions...");
     if (!pxt.hwVariant) pxt.setHwVariant(DEFAULT_BOARD);
+    installFlasherButton(flasherHost);
     (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)

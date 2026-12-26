@@ -1,0 +1,42 @@
+# Getting started (iot:bit)
+
+## What you need
+
+* An iot:bit (ESP32) board and a USB **data** cable (charge-only cables do not work).
+* A computer with **Chrome or Edge** (desktop). Firefox and Safari have no Web Serial: there you can only build
+  programs and download a ZIP, flashing and one-click upload are not available.
+* The **CH9102 USB driver** on Windows and macOS (the board's USB-serial chip, vendor id 0x1A86; Linux and ChromeOS
+  need nothing). If the board does not show up as a port when you press *Connect*, install the driver from WCH and
+  replug the board.
+
+Close everything else that may use the serial port first (Arduino IDE, serial monitors, other ESPBlocks tabs): a port
+can only be opened by one program.
+
+## 1. First flash (once per board)
+
+1. Open https://j0ek3r.github.io/espblocks-studio/ and create a project.
+2. Click **Flash firmware** (bottom left). The dialog installs MicroPython (`ESP32_GENERIC` for an ESP32, `ESP32_GENERIC_S2` for an ESP32-S2 such as the Web-bit V2, chosen by the detected chip; the version is shown in the
+   dialog; it is hosted by the page itself and its SHA-256 is checked before anything is written).
+3. Optional: tick **Back up the current flash first**. The iot:bit has 8 MB of flash; the backup takes about 3 to 6
+   minutes at 460800 baud and is saved as a `.bin` file you can restore with `esptool write_flash 0 <file>`.
+4. Press **Connect and flash**, choose the port (usually "CH9102" / "USB-Enhanced-SERIAL") and wait: connect, erase,
+   write, verify (MD5 of the written data), hard reset. **Everything on the board is erased**, including files from an
+   earlier MicroPython installation.
+5. Press **Install runtime now**: the ESPBlocks runtime (the Python library the blocks need) and a small hello program
+   are uploaded. The OLED shows "Hello".
+
+You can use your own firmware instead: choose a `.bin` file (written at 0x1000, the ESP32 layout); it is only checked
+for a plausible size and the ESP image header, not against a hash.
+
+If flashing fails: lower the speed (115200 or 230400), try another cable or USB port, or hold the BOOT button on the
+board while pressing *Connect and flash*. A board with another chip (ESP32-S3, C3 ...) is refused.
+
+## 2. First program
+
+1. Build a program, e.g. `show string "Hi"` in *on start*, or open the JavaScript / Python tab.
+2. Press **Download**. The first time the runtime is uploaded (a few seconds); later uploads skip it as long as the
+   runtime did not change. The console panel shows the board output; **Stop**, **Reset** and **Disconnect** are there too.
+3. Hold button **B** while pressing reset to start the board in safe mode (the program is not run) if a program blocks
+   the board.
+
+See `docs/hardware-test.md` for the checklist of things that still need verification on real hardware.

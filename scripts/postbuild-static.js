@@ -35,4 +35,5 @@ for (const asset of ["images/windowsstorebag.png", "images/newkodu.png", "images
     fs.rmSync(path.join(dir, asset), { force: true });
 }
 fs.copyFileSync(path.join(__dirname, "..", "docs", "static", "favicon.ico"), path.join(dir, "favicon.ico"));
+require("./build-flasher-assets").copyFlasherAssets(dir);   // firmware + esptool-js for the browser flasher
 console.log(`postbuild-static: patched ${patched} html file(s) in ${dir}`);

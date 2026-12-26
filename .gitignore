@@ -7,3 +7,5 @@ __pycache__/
 *.pyc
 runtime-bundle.generated.ts
 test-results/
+.cache/
+editor/firmware-pin.generated.ts

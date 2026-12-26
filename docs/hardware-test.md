@@ -3,7 +3,8 @@
 Nothing of the runtime has run on real hardware yet. Please go through this list with one board and report
 failures (with the serial console output). Use Chrome or Edge (Web Serial).
 
-1. Flash a generic ESP32 MicroPython firmware (v1.24 or newer) once, e.g. with esptool or the esp web flasher.
+1. Flash MicroPython once with the **Flash firmware** button of the editor (see the flasher checks below), or with
+   esptool (`write_flash 0x1000 ESP32_GENERIC-...bin`, v1.24 or newer).
 2. Open the editor, create a project, click Download, pick the port (CH9102, vendor 0x1A86). The console panel
    must show `Program uploaded.`; a second download must skip the runtime upload (hash unchanged).
 3. OLED: text appears. If the picture is shifted by two columns or garbled the chip is an SH1106: report it.
@@ -49,4 +50,27 @@ wire things, mind the 3.3 V logic level of the ESP32 (a 5 V echo or signal can d
 21. Phase 2 soak: 30 minutes with a strip animation, MQTT traffic and a servo moving: no reset, no memory error
     (`gc.mem_free()` in the console stays stable).
 
-Later phases: Matrix-bit and Web-bit V2, flashing MicroPython from the page.
+## Phase 3: browser flasher (docs/getting-started.md)
+
+Use Chrome or Edge. Nothing of the flasher has run against a real chip yet (tests use a scripted esptool-js).
+
+22. Fresh board or one with an old firmware: **Flash firmware** -> *Connect and flash*. Expect the chip line
+    `ESP32-D0WD...` and `Flash size: 8MB` in the log, then progress through write and `MicroPython was flashed and verified`.
+    Report the exact chip text and the flash size the board reports.
+23. After the flash the board restarts into MicroPython (hard reset through the CH9102 lines worked?). If it stays in the
+    boot loader, press the reset button once and report it. **Install runtime now** must end with "Runtime installed" and
+    "Hello" on the OLED.
+24. Backup: tick *Back up first* and flash again. The `.bin` must be exactly 8 MB (8388608 bytes); how long did it take at
+    460800 and at 921600 baud? Restore test (optional): `esptool write_flash 0 backup.bin` brings the old state back.
+25. Error cases: (a) open the port in another program (or another tab) and press the button: a message about a busy port,
+    not a hang; (b) unplug the board during the write: a readable error, the port is released, a retry works after
+    replugging; (c) press Cancel during the write: "Cancelled ... may have no firmware", then a new run succeeds;
+    (d) without the CH9102 driver (Windows / macOS) no port appears: the dialog text points to the driver.
+26a. Web-bit V2 (ESP32-S2): the log must show `ESP32-S2` and `Firmware: MicroPython ESP32_GENERIC_S2`; the S2 has native USB, so the port
+    may re-enumerate after the reset (choose it again if the browser lost it) and the BOOT button may be needed (hold BOOT, tap RESET).
+26. Own firmware: choose a `.bin` of another MicroPython build (e.g. a custom 8 MB build): it is written and the log says
+    "not pinned"; a random file is refused.
+27. Does the flasher need the BOOT button on this board (auto reset via DTR/RTS)? Note which baud rates (115200 ... 921600)
+    work reliably.
+
+Later phases: Matrix-bit and Web-bit V2.

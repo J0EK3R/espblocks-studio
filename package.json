@@ -19,6 +19,7 @@
     "@types/react": "16.4.7",
     "@types/react-dom": "16.0.3",
     "@types/web-bluetooth": "0.0.4",
+    "esptool-js": "0.8.0",
     "less": "3.13.1",
     "playwright-core": "1.65.2",
     "react": "16.8.3",
@@ -35,7 +36,7 @@
     "test:runtime": "python -m pytest runtime/tests -q && sh runtime/tests/run_mp.sh",
     "test:webserial": "node --test test/webserial/webserial.test.js",
     "test:conformance": "node --test test/conformance/run.test.js",
-    "test:e2e": "node --test --test-timeout=300000 test/e2e/e2e.test.js test/e2e/audit.test.js",
+    "test:e2e": "node --test --test-timeout=300000 test/e2e/e2e.test.js test/e2e/flasher.test.js test/e2e/audit.test.js",
     "test": "npm run check:api && npm run test:runtime && npm run test:webserial && npm run test:conformance && npm run test:e2e"
   }
 }

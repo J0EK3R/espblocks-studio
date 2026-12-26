@@ -52,4 +52,11 @@ Chrome or Edge only (Linux: enable `chrome://flags/#enable-web-bluetooth`). Not 
 The link is PIN protected but not encrypted: no secrets in wirelessly uploaded programs. Details, security model and
 problem table: `docs/ble-upload.md`. Firmware flashing always needs the USB cable.
 
+## 4. Wireless upload over ESP-NOW (optional, needs a second board as radio stick)
+
+No cable per board and no router: one board stays plugged in as the **radio stick**, the editor uploads through it to every
+board in range, encrypted with your access code. Set it up with the **Radio** button (access code, enable the targets and the
+stick over USB), then **Download** -> *Radio (ESP-NOW)*. Details: `docs/espnow-upload.md`. The **Radio** blocks (`docs/radio.md`)
+let boards talk to each other.
+
 See `docs/hardware-test.md` for the checklist of things that still need verification on real hardware.

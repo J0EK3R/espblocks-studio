@@ -135,3 +135,21 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
     the Bluetooth dialog disabled with "has no Bluetooth".
 53. Is the board's console output (`print`) visible over Bluetooth while the USB REPL is also attached (`os.dupterm` slot 1)? Report
     if the USB REPL loses output.
+
+## Phase 5: ESP-NOW radio stick and Radio blocks (docs/espnow-upload.md, docs/radio.md)
+
+54. Radio dialog: create an access code, enable radio upload on a target (iot:bit), set up a second board as the stick (Web-bit V2
+    also works as a target). The stick's USB serial shows no REPL output; holding B while resetting gives the REPL back.
+55. Unplug the target from USB (power bank). **Download** -> *Radio (ESP-NOW)* lists it with a plausible signal; upload runtime +
+    program works, the board restarts, the program runs. Time it (program only and with runtime).
+56. A board with another access code is counted as foreign and not listed; a wrong code on the editor fails with a clear message.
+57. Change the access channel (`rfchan` in `/espnow.json`) of the target; the scan still finds it.
+58. Distance: upload at 1 m, 5 m, through a wall; lost frames are repaired, no `.part` file stays after a pulled plug.
+59. Two boards in range, upload to one, the other stays untouched. A second editor while the first uploads shows *busy*.
+60. Memory: `gc.mem_free()` idle with espnow on, during an upload, with WiFi + MQTT running too (decision gate D6, `MAX_WORKERS` 6 on `MemoryError`).
+61. WiFi + ESP-NOW on one board: an MQTT program stays connected while it is uploaded to over radio (channel conflict?).
+62. Pure Python AES speed: time a 20 KB runtime file; does the firmware have `cryptolib`?
+63. `sta.config(channel=)` and the service thread calling `espnow` do not crash; the USB REPL still works with ESP-NOW and BLE on.
+64. Radio blocks: two boards in one group exchange number / string / value; a third board in another group receives nothing; signal strength is plausible.
+65. Radio blocks and the radio upload at the same time on one board work (shared core).
+66. Stick serial: Chrome on Windows and Linux find the stick again after replugging; with two USB serial devices the port chooser appears.

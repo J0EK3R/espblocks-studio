@@ -76,3 +76,7 @@ brightness block and a separate supply.
 
 Tests: `runtime/tests/test_umqtt.py` (packets), `test_iot.py` (state machine, fake network and broker) and
 `runtime/tests/live_mqtt.py` (real broker, run by hand, topic prefix `espblocks/test/`).
+
+## Radio (task 204)
+
+`libs/radio` adds blocks to send and receive numbers, strings and name = value pairs between boards over ESP-NOW broadcast (simulated between simulator windows). See `docs/radio.md`.

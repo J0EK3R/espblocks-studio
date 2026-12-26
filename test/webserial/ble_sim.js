@@ -29,9 +29,10 @@ class SimBoard {
                 if (line.startsWith("HOOK ")) this.hooks.push(line.slice(5)); else if (line.trim()) process.stderr.write("[sim] " + line + "\n");
             }
         });
+        this.proc.stdin.on("error", () => { /* the board was killed while a write was in flight */ });
         this.proc.on("exit", () => { this.exited = true; if (this.onExit) this.onExit(); });
     }
-    write(bytes) { if (!this.exited) this.proc.stdin.write(Buffer.from(bytes)); }
+    write(bytes) { if (!this.exited && !this.proc.stdin.destroyed) this.proc.stdin.write(Buffer.from(bytes), () => { }); }
     kill() { try { this.proc.kill(); } catch (e) { /* gone */ } }
 }
 

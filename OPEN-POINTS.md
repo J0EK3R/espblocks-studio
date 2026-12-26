@@ -51,3 +51,11 @@
 * `os.dupterm` tee unverified on hardware - hardware test: "USB REPL still works with BLE on" + MAX_WORKERS gate.
 * Eavesdroppers can brute-force a short PIN offline (salt + HMAC visible) - document, recommend longer PINs.
 * `_notify_piece` can block up to 200 ms per piece and stall a fast-printing program on a bad link.
+
+## Task 204 part A (ESP-NOW upload, Radio blocks, transport framework)
+* Nothing ran on real hardware: items 54-66 of `docs/hardware-test.md`; RAM numbers are a gate (D6).
+* Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
+* The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.
+* Pure Python AES is slow; pre-compiled `.mpy` or `cryptolib` would help (measure first, item 62).
+* Radio blocks are unencrypted broadcast by design; packets are limited to 250 bytes.
+* Part B (WiFi / MQTT upload) is not started; the framework and secure channel are ready for it.

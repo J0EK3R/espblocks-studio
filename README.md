@@ -13,7 +13,7 @@ Live: https://j0ek3r.github.io/espblocks-studio/
   Web-bit V2 (ESP32-S2, 5x5 LED matrix instead of the OLED, pins from the vendor table); only the iot:bit pin map is read from its schematic
 * Display (OLED), RGB LEDs, buttons, touch pads, buzzer and melodies, light, sound and motion sensors
 * Extensions: Super:bit (motors, servos, steppers), external NeoPixel strips, WiFi / MQTT, edge pins
-* Browser firmware flasher (MicroPython, optional flash backup), one-click upload and console over Web Serial, optional wireless upload over Bluetooth LE (PIN protected, iot:bit / Matrix-bit), ZIP download as fallback
+* Browser firmware flasher (MicroPython, optional flash backup), one-click upload and console over Web Serial, optional wireless upload over Bluetooth LE (PIN protected, iot:bit / Matrix-bit) or over an ESP-NOW radio stick (encrypted, all boards), Radio blocks, ZIP download as fallback
 
 ## Use
 
@@ -27,7 +27,7 @@ pinned tools; tests need Python with pytest, the MicroPython unix port (`MICROPY
 
 ## Documents
 
-[Getting started](docs/getting-started.md) - [Bluetooth upload](docs/ble-upload.md) ([protocol](docs/ble-protocol.md)) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - Pins: [iot:bit](docs/pins-iotbit.md), [Matrix-bit](docs/pins-matrixbit.md), [Web-bit V2](docs/pins-webbit-v2.md) - [Python API](docs/python-api.md) -
+[Getting started](docs/getting-started.md) - [Bluetooth upload](docs/ble-upload.md) ([protocol](docs/ble-protocol.md)) - [Radio stick upload](docs/espnow-upload.md) ([secure channel](docs/secure-channel.md), [stick protocol](docs/espnow-bridge-protocol.md), [add a transport](docs/how-to-add-a-transport.md)) - [Radio blocks](docs/radio.md) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - Pins: [iot:bit](docs/pins-iotbit.md), [Matrix-bit](docs/pins-matrixbit.md), [Web-bit V2](docs/pins-webbit-v2.md) - [Python API](docs/python-api.md) -
 [Hardware test](docs/hardware-test.md) - [Open points](OPEN-POINTS.md) - [Third party](THIRD_PARTY.md)
 
 MIT licence.

@@ -49,3 +49,29 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
 * **RAM gate:** `MAX_WORKERS` stays 8 until the hardware test (item 50) shows a `MemoryError`; then use 6 while `/ble.json` is enabled.
 * Runtime files are shipped as source, so Bluetooth start compiles about 22 KB of source at boot (bytecode ~5 KB for
   `_bleproto`). Pre-compiled `.mpy` files are a later optimisation.
+
+## D6 Transport framework, ESP-NOW upload and Radio blocks (task 204)
+
+* **Framework instead of a second copy of BLE.** Board: `_xport.py` (`Transport` base, registry, one service thread, shared
+  hooks and console tee `_console.py`); BLE is now a plugin (`_ble.py`). Editor: `TransportPlugin` registry
+  (`editor/transport/`), `ProtocolLink` / `LinkFileStore` shared by BLE and the secure channel link. BLE and USB behave as before
+  (203 tests unchanged). Boards list their transports in `TRANSPORTS` (`HAS_BLE` is derived). See `docs/how-to-add-a-transport.md`.
+* **ESP-NOW through a radio stick**, because browsers have no ESP-NOW: a second board relays over Web Serial
+  (`docs/espnow-bridge-protocol.md`). No cable per board, no router.
+* **End-to-end secure channel, no PMK/LMK.** ESP-NOW's own encryption does not cover broadcast, is limited to 6-10 encrypted
+  peers, needs per-peer keys and ends at the stick. AES-256-CTR + HMAC-SHA256 with a two-nonce handshake from a PBKDF2 master key
+  (`docs/secure-channel.md`) works for any transport, including the planned WiFi / MQTT.
+* **Trusted sessions:** the protocol session runs with `trusted=True` over the secure channel (no PIN challenge), one message =
+  one frame (`max_frame` 200), window acks are asked again with a sync frame after 1.5 s (lossy link, up to 4 times).
+* **Connection choice:** the stored key `espblocks.connection` is global and now holds a transport id. USB only = no chooser; one
+  ready wireless transport plus USB = the chooser; a remembered choice wins; a single ready transport is used.
+* **Stick selection:** Web Serial cannot name ports, the stick is remembered by USB vid/pid, the browser port chooser decides
+  when that is ambiguous. The raw REPL entry sends three Ctrl-C so a stick leaves its role.
+* **Radio blocks (`libs/radio`)** use ESP-NOW broadcast with a software group filter; the radio is started lazily by the first
+  radio call or upload transport and shared (`_enowcore`), guarded by `WIFI_MIN_FREE` = 30000 bytes of heap.
+* **RAM numbers are a gate, not measured:** ESP-NOW + secure channel + upload session must be measured on hardware
+  (`docs/hardware-test.md` items 54+). If a `MemoryError` shows up, lower `_sched.MAX_WORKERS` to 6 while radio upload is enabled.
+* **Defaults per board:** iot:bit and Matrix-bit `("ble", "espnow")`, Web-bit V2 `("espnow",)` (no Bluetooth). Both are opt-in over USB.
+* **Unverified on hardware:** `sta.config(channel=)` while WiFi is active, power management, calling the ESP-NOW API from the service
+  thread, the stick's binary stdin/stdout through `sys.stdin.buffer` / `sys.stdout.buffer`.
+* **Part B (WiFi / MQTT upload)** is planned on the same framework: a new transport and plugin reusing the secure channel.

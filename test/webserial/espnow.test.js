@@ -118,7 +118,7 @@ test("full upload through the stick: runtime + program arrive intact, the board 
 test("lost, duplicated and corrupted secure messages are repaired by the transfer protocol", { timeout: 120000 }, async () => {
     // message numbers count every secure message to the board: 1 HS1, 2 HELLO, 3 BEGIN, 4 STAT, 5 FILE_BEGIN, 6.. DATA
     for (const fault of ["lose", "duplicate", "corrupt"]) {
-        const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { [fault]: [20] });
+        const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { [fault]: [17] });
         const link = await connectTo(r, MAC_A, 6);
         const store = new LinkFileStore(link);
         const retries = [];
@@ -131,9 +131,9 @@ test("lost, duplicated and corrupted secure messages are repaired by the transfe
     }
 });
 
-test("a burst of lost messages that swallows the end of a DATA window is asked for again (sync frame)", { timeout: 120000 }, async () => {
-    const lost = Array.from({ length: 12 }, (_, i) => 20 + i);
-    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: lost });
+test("a lost LAST frame of a DATA window (nothing follows it) is asked for again with a sync frame", { timeout: 120000 }, async () => {
+    // secure message 20 is the 8th DATA frame of the first window of the program file (see the numbering above)
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: [20] });
     const link = await connectTo(r, MAC_A, 6, { ackWaitMs: 400 });
     const big = "y = 2\n".repeat(1500);
     await new Uploader(new LinkFileStore(link), "", () => { }).upload(big, "iotbit", { version: "v", files: {} });

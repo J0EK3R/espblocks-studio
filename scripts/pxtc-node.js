@@ -17,7 +17,7 @@ const ROOT = path.resolve(__dirname, "..");
  * Libraries every test program may use (the bundled non-hardware packages). "hw" is replaced by the
  * hardware package of the board chosen with setBoard() (default iotbit), like in the editor.
  */
-const DEFAULT_DEPS = { core: "*", oled: "*", led: "*", pins: "*", superbit: "*", neopixel: "*", iot: "*", hw: "*" };
+const DEFAULT_DEPS = { core: "*", oled: "*", led: "*", pins: "*", superbit: "*", neopixel: "*", iot: "*", radio: "*", hw: "*" };
 
 let initialised = false;
 

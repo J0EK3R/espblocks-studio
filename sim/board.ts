@@ -13,6 +13,8 @@ namespace pxsim {
      */
     export class Board extends pxsim.BaseBoard {
         bus: pxsim.EventBus;
+        /** Delivers Radio packets: the event value is the argument list of the handler (a number, a text, or name + value). */
+        radioBus: pxsim.EventBus;
         state = new espsim.State();
         private root: HTMLDivElement;
         private canvas: HTMLCanvasElement | null = null;
@@ -25,6 +27,7 @@ namespace pxsim {
             super();
             // valueToArgs: the event value (e.g. an MQTT message text) is passed to the handler as its argument
             this.bus = new pxsim.EventBus(runtime, this, (value: any) => [value]);
+            this.radioBus = new pxsim.EventBus(runtime, this, (value: any) => value);
         }
 
         /** Records a hardware trace entry (and mirrors it to window.__espTrace). */
@@ -100,6 +103,13 @@ namespace pxsim {
   ${p.hasSound ? `<label for="esp-sound">sound</label><input id="esp-sound" type="range" min="0" max="255" value="20"><span id="esp-sound-v">20</span>` : ""}
 </div>
 <div id="esp-ext" style="margin-top:4px;font-size:11px"></div>
+<div id="esp-radio" style="display:none;margin-top:4px;font-size:11px">
+  <b>Radio</b> <span id="esp-radio-info"></span><br>
+  inject: <select id="esp-radio-kind"><option value="number">number</option><option value="string">string</option><option value="value">name = value</option></select>
+  <input id="esp-radio-name" size="6" placeholder="name" value="x"> <input id="esp-radio-val" size="8" value="1">
+  <button id="esp-radio-inject">receive</button><br>
+  <span id="esp-radio-log"></span>
+</div>
 <div id="esp-dist-row" style="display:none;grid-template-columns:auto 1fr auto;gap:2px 6px;align-items:center">
   <label for="esp-dist">distance (cm)</label><input id="esp-dist" type="range" min="1" max="400" value="20"><span id="esp-dist-v">20</span>
 </div>
@@ -153,6 +163,7 @@ ${p.hasImu ? `<div style="margin-top:4px">
                     this.root.querySelector("#" + id + "-v").textContent = el.value;
                 });
             };
+            espsim.wireRadioPanel(this.root, this);
             slider("esp-light", v => this.state.light = v);
             slider("esp-sound", v => this.state.sound = v);
             slider("esp-dist", v => this.state.distance = v);
@@ -249,6 +260,7 @@ ${p.hasImu ? `<div style="margin-top:4px">
             if (pinText) rows.push("<b>Pins</b> " + pinText);
             if (s.wifi || s.mqtt) rows.push(`<b>Network</b> WiFi ${s.wifi ? "connected" : "off"}, MQTT ${s.mqtt ? "connected" : "off"} (simulated)`);
             this.root.querySelector("#esp-ext").innerHTML = rows.join("<br>");
+            espsim.updateRadioPanel(this.root, s);
             (this.root.querySelector("#esp-dist-row") as HTMLElement).style.display = s.superbitUsed ? "grid" : "none";
         }
 

@@ -1,0 +1,7 @@
+{
+    "name": "radio",
+    "description": "Radio: send numbers, strings and values between boards (ESP-NOW)",
+    "files": ["shims.d.ts", "radio.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core" }
+}

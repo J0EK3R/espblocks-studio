@@ -13,6 +13,7 @@ namespace espsim {
     export const ID_TOUCH = 2;
     export const ID_GESTURE = 3;
     export const ID_MQTT = 4;
+    export const ID_RADIO = 5;
 
     /** OLED size in pixels. */
     export const OLED_W = 128;
@@ -79,6 +80,14 @@ namespace espsim {
         strips: StripState[] = [];
         wifi = false;
         mqtt = false;
+        /** Radio blocks (sim/radio.ts): settings, the last packets and the properties of the last received one. */
+        radio = {
+            used: false, group: 0, channel: 1, power: 7, sendSerial: false,
+            /** The last received packet's properties: signal strength (dBm), serial number, time. */
+            last: [0, 0, 0] as number[],
+            /** Display lines of the last sent / received packets. */
+            sent: "", received: ""
+        };
         mqttSubs: MqttSub[] = [];
         /** Switches to another board: resets the LED array and the brightness to the board's values. */
         setProfile(profile: Profile): void {

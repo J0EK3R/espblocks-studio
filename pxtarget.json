@@ -14,6 +14,7 @@
         "libs/superbit",
         "libs/neopixel",
         "libs/iot",
+        "libs/radio",
         "libs/blocksprj",
         "libs/tsprj",
         "libs/hw",

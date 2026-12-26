@@ -15,8 +15,8 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 const RUNTIME = path.join(ROOT, "runtime/espbits");
 /** Namespaces implemented by the runtime (the vendored math helpers live in api.py). */
-const NAMESPACES = ["basic", "input", "music", "control", "serial", "oled", "led", "pins", "superbit", "neopixel", "wifi", "mqtt"];
-const PACKAGES = ["libs/core", "libs/oled", "libs/led", "libs/pins", "libs/superbit", "libs/neopixel", "libs/iot"];
+const NAMESPACES = ["basic", "input", "music", "control", "serial", "oled", "led", "pins", "superbit", "neopixel", "wifi", "mqtt", "radio"];
+const PACKAGES = ["libs/core", "libs/oled", "libs/led", "libs/pins", "libs/superbit", "libs/neopixel", "libs/iot", "libs/radio"];
 
 /** Returns the api table (qualified name -> symbol info) of every bundled package, merged. */
 function loadApis() {

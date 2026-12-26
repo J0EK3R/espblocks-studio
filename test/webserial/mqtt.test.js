@@ -86,6 +86,17 @@ test("MQTT client: CONNECT with user / password, retained messages, wildcards, w
     b.close();
 });
 
+test("MQTT client: a refused subscription (SUBACK 0x80) is an error", async () => {
+    const sim = await MqttSim.start([]);
+    sims.push(sim);
+    sim.broker.denySubscribe = f => f.startsWith("secret/");
+    const a = new MqttWs(sim.url, { clientId: "a" });
+    await a.connect();
+    await a.subscribe("public/#");
+    await assert.rejects(a.subscribe("secret/#"), /refused the subscription to secret/);
+    a.close();
+});
+
 test("presence: verified online boards are listed, foreign access code and offline are counted, LWT turns a board offline", { timeout: 60000 }, async () => {
     const r = await rig([{ mac: MAC_A, name: "Desk 3" }, { mac: MAC_B, name: "Other", key: "11".repeat(32) }]);
     await r.sim.waitPresence(BASE_A, true);
@@ -208,6 +219,7 @@ test("plugin availability: board, access code, broker and page protocol decide r
     const plugin = mqttPlugin(host);
     const env = b => ({ board: b, boardTitle: b, nav: {}, storage: null, profile });
     assert.equal(plugin.availability(env("webbitv2")).state, "needs-setup");           // Web-bit V2 supports MQTT
+    assert.equal(plugin.availability(env("foxbit")).state, "needs-setup");              // Fox:bit (classic ESP32) supports MQTT too
     assert.equal(plugin.availability(env("nonsense")).state, "unavailable");
     profile.generate();
     assert.match(plugin.availability(env("iotbit")).reason, /No broker/);

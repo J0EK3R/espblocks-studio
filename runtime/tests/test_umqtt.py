@@ -145,3 +145,16 @@ def test_retained_publish_sets_the_retain_bit_and_max_message_is_per_client():
     t.incoming = b"\x30\x09\x00\x01a" + b"123456" + b"\x30\x04\x00\x01a1"
     assert c.check_msg() and c.check_msg()
     assert got == [b"1"]                                               # the 6 byte message was skipped
+
+
+def test_refused_suback_is_remembered():
+    _umqtt, c, t = _client()
+    c.connect()
+    c.subscribe("a/b")
+    t.incoming = b"\x90\x03\x00\x01\x00"
+    c.check_msg()
+    assert c.sub_refused is False
+    c.subscribe("a/c")
+    t.incoming = b"\x90\x03\x00\x02\x80"
+    c.check_msg()
+    assert c.sub_refused is True

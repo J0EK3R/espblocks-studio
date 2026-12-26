@@ -12,6 +12,7 @@ CONNACK = 0x20
 PUBLISH = 0x30
 PUBACK = 0x40
 SUBSCRIBE = 0x82
+SUBACK = 0x90
 PINGREQ = 0xC0
 PINGRESP = 0xD0
 DISCONNECT = 0xE0
@@ -91,6 +92,7 @@ class Client:
         self.pid = 0
         self.last_tx = 0
         self.last_rx = 0
+        self.sub_refused = False          # set when a SUBACK says 0x80 (the broker's ACL denies the subscription)
 
     def set_last_will(self, topic, message, retain=False):
         """Message the broker publishes when the connection dies (retained on request); call before connect()."""
@@ -183,8 +185,11 @@ class Client:
         self.last_rx = time.ticks_ms()
         if header & 0xF0 == PUBLISH:
             self._on_publish(header, length)
+        elif header & 0xF0 == SUBACK and length:
+            if self._recv_exact(length)[-1] == 0x80:
+                self.sub_refused = True
         elif length:
-            self._recv_exact(length)      # SUBACK, PINGRESP, ...: nothing to do
+            self._recv_exact(length)      # PINGRESP, ...: nothing to do
         return True
 
     def _on_publish(self, header, length):

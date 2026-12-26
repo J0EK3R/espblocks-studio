@@ -22,6 +22,7 @@ MAX_FRAME = 600                 # whole protocol frame per MQTT message (envelop
 WINDOW = 8                      # DATA frames per acknowledge
 MAX_MESSAGE = 2048              # largest incoming MQTT message this client accepts
 KEEPALIVE_S = 30
+CONNECT_TIMEOUT_S = 2           # TCP connect timeout: the shared service thread is blocked this long per attempt
 WIFI_RETRY_MS = 5000
 BACKOFF_MIN_MS = 5000
 BACKOFF_MAX_MS = 60000
@@ -32,6 +33,11 @@ ST_WIFI, ST_BROKER, ST_RUN = 0, 1, 2
 
 # indirections the tests replace (the transport factory of the MQTT client: None = real TCP socket)
 _factory = None
+
+
+def _tcp(host, port):
+    """TCP connection to the broker with the short connect timeout."""
+    return _umqtt.SocketTransport(host, port, CONNECT_TIMEOUT_S)
 
 
 def _mem_free():
@@ -74,6 +80,7 @@ class MqttTransport(_xport.Transport):
         self.backoff = BACKOFF_MIN_MS
         self.presence_at = 0
         self.mem_warned = False
+        self.wifi_up = False             # wifi.set_default() was called (the WiFi driver is running)
 
     def start(self, host):
         """Creates the secure channel and asks for the upload network (the connection itself is made by step())."""
@@ -84,7 +91,6 @@ class MqttTransport(_xport.Transport):
         ch.on_open = host.session.connect
         ch.on_close = host.session.disconnect
         ch.on_stream = host.session.feed
-        wifi.set_default(self.cfg["ssid"], self.cfg.get("password", ""))
 
     # ---- framework interface ----
     def connected(self):
@@ -102,6 +108,8 @@ class MqttTransport(_xport.Transport):
     def step(self, now):
         """One service round (never blocks longer than a TCP connect)."""
         if self.state == ST_WIFI:
+            if not self.wifi_up and not self._start_wifi(now):
+                return
             wifi.ensure_default()
             if wifi.is_connected():
                 self.state, self.retry_at = ST_BROKER, now
@@ -111,12 +119,27 @@ class MqttTransport(_xport.Transport):
             self.state = ST_WIFI
             return
         if self.state == ST_BROKER:
-            if _ticks_diff(now, self.retry_at) >= 0:
+            # the connect attempt blocks the shared service thread: not while BLE / ESP-NOW has a session
+            if _ticks_diff(now, self.retry_at) >= 0 and not _xport.busy_elsewhere(self):
                 self._connect(now)
             return
         self._run(now)
 
     # ---- states ----
+    def _start_wifi(self, now):
+        """Brings the WiFi driver up unless the heap is too small (checked BEFORE the driver takes its share)."""
+        if _ticks_diff(now, self.retry_at) < 0:
+            return False
+        if _mem_free() < WIFI_MIN_FREE:
+            if not self.mem_warned:
+                self.mem_warned = True
+                print("espbits: mqtt upload waits: low memory")
+            self.retry_at = (now + BACKOFF_MAX_MS) & 0x3FFFFFFF
+            return False
+        wifi.set_default(self.cfg["ssid"], self.cfg.get("password", ""))
+        self.wifi_up = True
+        return True
+
     def _connect(self, now):
         """BROKER state: connect, subscribe, publish the presence. Failure: back off."""
         if _mem_free() < WIFI_MIN_FREE:
@@ -126,7 +149,7 @@ class MqttTransport(_xport.Transport):
             self.retry_at = (now + BACKOFF_MAX_MS) & 0x3FFFFFFF
             return
         c = _umqtt.Client("espblocks-" + self.bid, self.cfg["host"], int(self.cfg.get("port", 1883)), KEEPALIVE_S,
-                          user=self.cfg.get("user") or None, password=self.cfg.get("pass") or None, max_message=MAX_MESSAGE, transport_factory=_factory)
+                          user=self.cfg.get("user") or None, password=self.cfg.get("pass") or None, max_message=MAX_MESSAGE, transport_factory=_factory or _tcp)
         c.set_last_will(self.t_hello, '{"online":false}', True)
         c.callback = self._on_message
         try:
@@ -147,6 +170,8 @@ class MqttTransport(_xport.Transport):
         """RUN state: messages, keep-alive, timeouts, presence, console. Any error ends the session and reconnects."""
         try:
             self.client.tick()
+            if self.client.sub_refused:
+                raise OSError("the broker refused the subscription to %s (check the ACL)" % self.t_req)
             self.channel.poll()
             self.host.session.poll()
             _xport.drain_console(self, self.host)

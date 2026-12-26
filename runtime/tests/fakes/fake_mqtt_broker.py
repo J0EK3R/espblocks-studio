@@ -91,6 +91,7 @@ class Broker:
         self.conns = []
         self.retained = {}
         self.users = users               # None = anonymous, else {user: password}
+        self.deny = []                   # subscription filters that get the SUBACK code 0x80 (ACL)
         self.log = []                    # (client_id, topic, payload, retain)
         self.hooks = []                  # callables (topic, payload) for the editor side of tests
 
@@ -111,6 +112,9 @@ class Broker:
                 n = (body[pos] << 8) | body[pos + 1]
                 flt = body[pos + 2:pos + 2 + n].decode()
                 pos += 3 + n
+                if flt in self.deny:
+                    granted += b"\x80"
+                    continue
                 c.subs.append(flt)
                 granted += b"\x00"
                 for t, (payload, _) in list(self.retained.items()):

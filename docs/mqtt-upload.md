@@ -8,7 +8,7 @@ access code (`docs/secure-channel.md`); the broker only relays ciphertext.
 browser --wss--> MQTT broker <--plain TCP (LAN or Internet)-- board
 ```
 
-Works on iot:bit, Matrix-bit and Web-bit V2. Chrome, Edge or Firefox (no Web Serial or Bluetooth needed for the upload itself).
+Works on iot:bit, Matrix-bit, Web-bit V2 and Fox:bit. Chrome, Edge or Firefox (no Web Serial or Bluetooth needed for the upload itself).
 
 ## Set up (once per board)
 
@@ -39,6 +39,20 @@ it runs; `wifi.disconnect()` ends only the program's connection, the board then 
 blocks keep their own client (client id differs from `espblocks-<board id>`), so program and upload service do not disturb each
 other. WiFi costs memory (see D6 in `docs/decisions.md`); if the free heap is below 30 KB the service waits instead of failing.
 
+## Limits that follow from keeping the WiFi on
+
+* **ADC2 pins stop working.** While the upload service is enabled the WiFi driver runs all the time (the station interface is
+  switched on at boot, also without a connection), so analog reads on ADC2 pins fail on every board that has them (Web-bit V2: the
+  light sensors; Fox:bit: P0, P1, P3 .. P7, P10 .. P12; the pin tables list them). The block then stops with the message "pin Pn
+  (GPIOn) is on ADC2, which does not work while WiFi is on; ... it is also on while radio or WiFi upload is enabled on this board".
+  Use an ADC1 pin, or disable the radio / WiFi upload over USB for such a program. The same holds for ESP-NOW upload and Radio blocks.
+* **The ESP-NOW channel follows the access point.** With WiFi joined the radio sits on the router's channel; the radio stick finds a
+  board there by sweeping all channels (`docs/espnow-upload.md`), and Radio blocks only reach boards on the same channel.
+* **The service thread is shared.** BLE, ESP-NOW and MQTT run in one thread. A TCP connect to an unreachable broker blocks it for up to
+  2 seconds per attempt (back-off 5 s doubling to 60 s), so the board does not try while a BLE or ESP-NOW session is running. What remains:
+  the DNS lookup of a broker *name* (`getaddrinfo`) has no timeout of its own and can block for several seconds when the DNS server is
+  unreachable; use the broker's IP address on the board if that matters.
+
 ## Security
 
 * Confidential and tamper proof: AES-256-CTR + HMAC with fresh keys per session, replay protection. A broker operator cannot read,
@@ -50,6 +64,14 @@ other. WiFi costs memory (see D6 in `docs/decisions.md`); if the free heap is be
 * Anybody who can publish to the broker can try to guess the access code offline from recorded messages: use a generated code.
   A broker user / password and an ACL limited to `espblocks/#` keep strangers out (`docs/broker-setup.md`).
 * A flood of bad messages makes a board ignore everything for a minute (denial of service only).
+* **Broker user and password** are sent in clear over the board's plain TCP connection and are stored unencrypted in the browser
+  (`localStorage`) and in `/mqtt.json` on the board, like the WiFi password and the master key (readable over USB). Use a broker account
+  that can only touch `espblocks/#`, never a password you use elsewhere.
+* **Public brokers are shared**: anybody can publish a retained `hello` to your topics and overwrite the presence of a board (it is then
+  not listed, because its tag does not verify; the real board republishes within 5 minutes), replay an old recorded presence (it shows a
+  board as online that is gone; the handshake then times out), or connect with the board's client id `espblocks-<board id>` and
+  throw the real board off the broker (the board reconnects, the attacker can repeat). None of this reads or changes an upload.
+  Use an own broker with accounts and ACLs for anything beyond testing.
 
 ## Problems
 

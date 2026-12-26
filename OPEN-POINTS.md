@@ -78,3 +78,6 @@
 * The WiFi password lives in `/mqtt.json` on the board (readable over USB / REPL); flash encryption is not used.
 * Live test: `npm run test:live-mqtt` passed once against `broker.hivemq.com` (public broker, not part of `npm test`).
 * Home Assistant Mosquitto websockets configuration in `docs/broker-setup.md` is written from the app documentation, not tried.
+* DNS lookup of a broker name is still blocking and has no timeout of its own (the TCP connect is limited to 2 s and not tried while BLE / ESP-NOW has a session); use an IP address on the board if needed.
+* Retained `hello` overwrite, old presence replay and client id takeover on public brokers cannot be prevented (documented in `docs/mqtt-upload.md`).
+* The refused-subscription error of the board is only printed on its console (no status channel to the editor while it is not connected); the editor shows the refusal of its own subscriptions.

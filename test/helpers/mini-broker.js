@@ -49,6 +49,7 @@ class Session {
             const pid = body.subarray(0, 2); let pos = 2; const granted = [];
             while (pos < body.length) {
                 const n = body.readUInt16BE(pos); const f = body.toString("utf8", pos + 2, pos + 2 + n); pos += 3 + n;
+                if (this.broker.denySubscribe && this.broker.denySubscribe(f)) { granted.push(0x80); continue; }
                 this.subs.push(f); granted.push(0);
                 for (const [t, p] of this.broker.retained) if (matches(f, t)) this.deliver(t, p, true);
             }
@@ -89,7 +90,7 @@ class MiniBroker {
     constructor(opts = {}) {
         this.users = opts.users || null;
         this.sessions = new Set(); this.retained = new Map(); this.log = [];
-        this.filter = null; this.tcp = null; this.ws = null; this.sockets = new Set();
+        this.filter = null; this.denySubscribe = null; this.tcp = null; this.ws = null; this.sockets = new Set();
     }
     async start() {
         this.tcp = net.createServer(s => this.accept(s, false));

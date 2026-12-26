@@ -88,6 +88,7 @@ listener 8884
 protocol websockets
 certfile /etc/mosquitto/certs/fullchain.pem
 keyfile /etc/mosquitto/certs/privkey.pem
+# Mosquitto 2.x: this is the MINIMUM version (1.6 and earlier: the only one); TLS 1.3 stays allowed
 tls_version tlsv1.2
 
 password_file /etc/mosquitto/passwd
@@ -101,7 +102,12 @@ The upload messages are at most about 700 bytes; retained messages (the board pr
 
 ## 7. Firewall
 
+Deny everything incoming first, then open what is needed (`ufw` allows all outgoing and denies incoming by default only after this):
+
 ```
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
 sudo ufw allow from 192.168.0.0/16 to any port 1883 proto tcp
 sudo ufw allow 8884/tcp
 sudo ufw allow 80/tcp
@@ -123,6 +129,7 @@ user and password, **Save**, then enable the board over USB. The board's presenc
 
 * Sees: topic names (channel, board ids), board names and types in the presence message, message sizes and times.
   Does not see: programs, runtime, console output, the access code (all inside the encrypted channel).
+* The broker user / password of the boards is plain text on the board's TCP connection in your LAN and in `/mqtt.json`; give that account only `espblocks/#`.
 * Certificate does not match: the editor must use the exact `xyz.myfritz.net` name from the certificate.
 * *DNS rebind protection*: if the FritzBox does not resolve the MyFRITZ! name inside your LAN, add it under *Home Network >
   Network > Network Settings > DNS Rebind Protection*; or point the board at the VM's LAN IP (the board host may differ from the browser address).

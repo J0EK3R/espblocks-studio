@@ -43,7 +43,7 @@ def resolve(edge, need):
     return gpio
 
 
-_ADC2_TEXT = "pin P%d (GPIO%d) is on ADC2, which does not work while WiFi is on; use an ADC1 pin or stop WiFi"
+_ADC2_TEXT = "pin P%d (GPIO%d) is on ADC2, which does not work while WiFi is on; use an ADC1 pin or stop WiFi (it is also on while radio or WiFi upload is enabled on this board)"
 
 
 def _wifi_active():

@@ -13,10 +13,12 @@ BID = "a1b2c3d4e5f6"
 BASE = "espblocks/1a2b3c4d/" + BID + "/"
 
 
-def _rig(extra=None, users=None, board="iotbit"):
+def _rig(extra=None, users=None, board="iotbit", free=None):
     """Fresh runtime, a broker and the transport started through _xport. Returns a dict (t = transport, got = res messages)."""
     support.fresh()
     from espbits import _xport, _console, _wifiup, wifi
+    if free is not None:
+        _wifiup._mem_free = lambda: free
     _console.reset()
     broker = fake_mqtt_broker.Broker(users)
     _wifiup._factory = broker.transport
@@ -96,6 +98,14 @@ def test_wifi_comes_first_then_the_broker_and_the_retained_presence():
     assert tag == _seccha.beacon_tag(MASTER, BID, data) and data[2:8] == b"Desk 3"
     assert _seccha.beacon_tag(bytes(32), BID, data) != tag
     assert fake_network.WLAN.instances[0].connect_calls[0] == ("home", "pw")
+
+
+def test_foxbit_runs_the_transport_and_announces_board_code_4():
+    r = _rig(board="foxbit")
+    _up(r)
+    import json as _json
+    info = _json.loads(r["broker"].retained[BASE + "hello"][0])
+    assert bytes.fromhex(info["body"])[0] == 4
 
 
 def test_last_will_turns_the_presence_offline_when_the_connection_dies():
@@ -211,12 +221,35 @@ def test_wifi_loss_returns_to_the_wifi_state():
     assert r["t"].state == r["up"].ST_RUN
 
 
-def test_low_memory_keeps_the_service_off_without_failing():
-    r = _rig()
-    r["up"]._mem_free = lambda: 1000
+def test_low_memory_keeps_wifi_and_service_off_without_failing():
+    r = _rig(free=1000)
     for _ in range(3):
         _step(r)
-    assert r["t"].state == r["up"].ST_BROKER and r["broker"].conns == []
+    assert r["t"].state == r["up"].ST_WIFI and r["broker"].conns == [] and not r["t"].wifi_up
+    assert fake_network.WLAN.instances == []                                          # the WiFi driver was never started
+    r["up"]._mem_free = lambda: 100000                                                # memory is back: the next retry starts it
+    _step(r, r["up"].BACKOFF_MAX_MS + 10)
+    _up(r)
+
+
+def test_no_connect_attempt_while_another_transport_has_a_session():
+    r = _rig()
+    other = type("Other", (), {"connected": lambda self: True})()
+    r["xport"]._started.append(other)
+    for _ in range(4):
+        _step(r)
+    assert r["t"].state == r["up"].ST_BROKER and r["broker"].conns == []                                                    # waits: BLE / ESP-NOW session in progress
+    r["xport"]._started.remove(other)
+    _step(r)
+    assert r["t"].state == r["up"].ST_RUN
+
+
+def test_refused_subscription_ends_the_attempt_and_is_reported():
+    r = _rig()
+    r["broker"].deny.append(BASE + "req")
+    for _ in range(4):
+        _step(r)
+    assert r["t"].state == r["up"].ST_BROKER and r["t"].client is None               # dropped, back-off before the next attempt
 
 
 def test_console_goes_to_the_host_only_while_a_session_is_established():

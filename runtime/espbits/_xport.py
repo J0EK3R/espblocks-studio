@@ -175,9 +175,22 @@ def start_one(name, factory, root=""):
     return transport, host
 
 
+_started = []                 # the transports started by start_all (for busy_elsewhere)
+
+
+def busy_elsewhere(me):
+    """True while another transport has a connected peer (an upload or console session): a slow connect attempt of `me`
+    would stall that session, because all transports share the service thread."""
+    for t in _started:
+        if t is not me and t.connected():
+            return True
+    return False
+
+
 def start_all(root="", threaded=True):
     """Starts every enabled transport; one failing transport never stops the others. Returns the started transports."""
     started = []
+    del _started[:]
     for name, factory in _registry:
         try:
             r = start_one(name, factory, root)
@@ -186,6 +199,7 @@ def start_all(root="", threaded=True):
             continue
         if r is not None:
             started.append(r[0])
+    _started.extend(started)
     if started and threaded:
         start_runner(started)
     return started

@@ -76,7 +76,7 @@ export class MqttWs {
     private ws: WsLike | null = null;
     private buf = new Uint8Array(0);
     private pid = 0;
-    private acks = new Map<number, () => void>();
+    private acks = new Map<number, (code: number) => void>();
     private connack: ((code: number) => void) | null = null;
     private timer: ReturnType<typeof setInterval> | null = null;
     private closed = false;
@@ -134,13 +134,17 @@ export class MqttWs {
         if (this.ws && !this.closed) this.ws.send(data);
     }
 
-    /** Subscribes (QoS 0); resolves on the SUBACK, so retained messages follow right after. */
+    /** Subscribes (QoS 0); resolves on the SUBACK (so retained messages follow right after), rejects when the broker refuses (0x80). */
     subscribe(filter: string): Promise<void> {
         this.pid = (this.pid % 65535) + 1;
         const id = this.pid;
         const done = new Promise<void>((resolve, reject) => {
             const t = setTimeout(() => reject(new BleError("The broker did not confirm the subscription.")), 8000);
-            this.acks.set(id, () => { clearTimeout(t); resolve(); });
+            this.acks.set(id, code => {
+                clearTimeout(t);
+                if (code === 0x80) reject(new BleError(`The broker refused the subscription to ${filter} (no permission: check the broker's ACL).`));
+                else resolve();
+            });
         });
         this.send(packet(SUBSCRIBE, new Uint8Array([id >> 8, id & 255]), utf8(filter), new Uint8Array([0])));
         return done;
@@ -194,7 +198,7 @@ export class MqttWs {
     private handle(head: number, body: Uint8Array): void {
         const kind = head & 0xF0;
         if (kind === CONNACK) this.connack?.(body[1]);
-        else if (kind === SUBACK) { const id = (body[0] << 8) | body[1]; this.acks.get(id)?.(); this.acks.delete(id); }
+        else if (kind === SUBACK) { const id = (body[0] << 8) | body[1]; this.acks.get(id)?.(body[2]); this.acks.delete(id); }
         else if (kind === PUBLISH) {
             const tl = (body[0] << 8) | body[1];
             const topic = new TextDecoder().decode(body.slice(2, 2 + tl));

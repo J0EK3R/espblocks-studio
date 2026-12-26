@@ -14,6 +14,7 @@ MAX_BODY = 4096
 
 _sta = None
 _creds = None           # (ssid, password) while the program wants to be connected
+_default = None         # (ssid, password) of the wireless upload service (/mqtt.json): used while the program has no WiFi of its own
 _last_try = 0
 
 
@@ -43,6 +44,20 @@ def connect(ssid, password):
     return sta.isconnected()
 
 
+def set_default(ssid, password):
+    """The upload service's network. A program's own connect() wins; disconnect() falls back to this one."""
+    global _default
+    _default = (ssid, password)
+    _sched.add_poller(poll)
+    _station()
+
+
+def ensure_default():
+    """Upload service step: asks for the default network when nothing else is wanted and the link is down (every 5 s)."""
+    if _default is not None and _creds is None:
+        poll()
+
+
 def is_connected():
     """True while the station has an IP address."""
     return _sta is not None and _sta.isconnected()
@@ -64,7 +79,7 @@ def rssi():
 
 
 def disconnect():
-    """Disconnects and stops the automatic reconnect."""
+    """Disconnects and stops the program's reconnect; the upload service's default network is joined again by poll()."""
     global _creds
     _creds = None
     if _sta is not None:
@@ -74,13 +89,14 @@ def disconnect():
 def poll():
     """Pump hook: asks for a new connection every 5 seconds while the link is down."""
     global _last_try
-    if _creds is None or _sta is None or _sta.isconnected():
+    wanted = _creds or _default
+    if wanted is None or _sta is None or _sta.isconnected():
         return
     now = time.ticks_ms()
     if time.ticks_diff(now, _last_try) >= RETRY_MS:
         _last_try = now
         try:
-            _sta.connect(*_creds)
+            _sta.connect(*wanted)
         except OSError:
             pass
 

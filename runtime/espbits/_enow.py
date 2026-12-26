@@ -13,16 +13,11 @@ from espbits import _enowcore, _seccha, _xport
 KIND_PROBE, KIND_BEACON, KIND_MSG = 1, 2, 3
 MAX_FRAME = 200                          # whole protocol frame per message: 2 (magic, kind) + 22 (envelope) + 200 < 250
 JITTER_MS = 100
-BOARD_CODES = {"iotbit": 1, "matrixbit": 2, "webbitv2": 3, "foxbit": 4}
-
 # indirection the tests replace
 _urandom = __import__("os").urandom
 
 
-def beacon_body(board, name, fw, channel):
-    """Presence body: board code u8, name, runtime version, channel (strings are length prefixed, at most 255 bytes)."""
-    n, f = name.encode()[:32], fw.encode()[:32]
-    return bytes((BOARD_CODES.get(board, 0), len(n))) + n + bytes((len(f),)) + f + bytes((channel,))
+beacon_body = _seccha.beacon_body        # shared with the MQTT transport (same presence body)
 
 
 class EspNowTransport(_xport.Transport):

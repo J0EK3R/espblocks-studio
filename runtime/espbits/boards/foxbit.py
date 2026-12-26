@@ -11,7 +11,7 @@ TITLE = "Fox:bit"
 # ---- capabilities ----
 HAS_OLED = False
 HAS_SOUND = True          # on-board microphone on GPIO35
-TRANSPORTS = ("ble", "espnow")   # wireless upload transports the hardware can run (classic ESP32: Bluetooth LE and WiFi)
+TRANSPORTS = ("ble", "espnow", "mqtt")   # wireless upload transports the hardware can run (classic ESP32: Bluetooth LE and WiFi)
 HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
 MATRIX = (7, 5)           # columns, rows with the edge connector pointing down; logical index = y * 7 + x
 OLED_PROBE = ()

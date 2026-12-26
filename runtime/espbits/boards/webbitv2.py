@@ -11,7 +11,7 @@ TITLE = "Web-bit V2"
 # ---- capabilities ----
 HAS_OLED = False
 HAS_SOUND = False
-TRANSPORTS = ("espnow",)   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
+TRANSPORTS = ("espnow", "mqtt")   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
 HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
 MATRIX = (5, 5)         # columns, rows; pixel index = y * 5 + x (row by row, UNVERIFIED wiring order)
 OLED_PROBE = ()

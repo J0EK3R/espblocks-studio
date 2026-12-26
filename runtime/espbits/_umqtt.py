@@ -1,4 +1,4 @@
-# _umqtt.py - minimal MQTT 3.1.1 client (QoS 0 publish/subscribe, last will, keep-alive).
+# _umqtt.py - minimal MQTT 3.1.1 client (QoS 0 publish/subscribe, retained publish and will, user/password, keep-alive).
 #
 # Own implementation (about 150 lines instead of a bundled third-party library), written
 # against the MQTT 3.1.1 specification. It talks to a "transport" object with
@@ -75,8 +75,12 @@ def _utf8(text):
 class Client:
     """MQTT client for one broker connection (not thread safe: the caller locks)."""
 
-    def __init__(self, client_id, host, port=1883, keepalive=60, transport_factory=None):
+    def __init__(self, client_id, host, port=1883, keepalive=60, transport_factory=None, user=None, password=None,
+                 max_message=MAX_MESSAGE):
         self.client_id = client_id
+        self.user = user
+        self.password = password
+        self.max_message = max_message             # larger incoming messages are skipped
         self.host = host
         self.port = port
         self.keepalive = keepalive
@@ -88,9 +92,9 @@ class Client:
         self.last_tx = 0
         self.last_rx = 0
 
-    def set_last_will(self, topic, message):
-        """Message the broker publishes when the connection dies; call before connect()."""
-        self.will = (topic, message)
+    def set_last_will(self, topic, message, retain=False):
+        """Message the broker publishes when the connection dies (retained on request); call before connect()."""
+        self.will = (topic, message, retain)
 
     def _send(self, data):
         """Sends a packet and remembers when (for the keep-alive)."""
@@ -113,8 +117,14 @@ class Client:
         flags = 0x02                                    # clean session
         payload = _utf8(self.client_id)
         if self.will:
-            flags |= 0x04                               # will flag, QoS 0, no retain
+            flags |= 0x04 | (0x20 if self.will[2] else 0)   # will flag, QoS 0, retain as asked
             payload += _utf8(self.will[0]) + _utf8(self.will[1])
+        if self.user is not None:
+            flags |= 0x80
+            payload += _utf8(self.user)
+            if self.password is not None:
+                flags |= 0x40
+                payload += _utf8(self.password)
         body = _utf8("MQTT") + bytes((4, flags, self.keepalive >> 8, self.keepalive & 255)) + payload
         self._send(bytes((CONNECT,)) + _varint(len(body)) + body)
         self.last_rx = time.ticks_ms()
@@ -142,10 +152,10 @@ class Client:
                 pass
             self.t = None
 
-    def publish(self, topic, message):
-        """Publishes a message with QoS 0."""
+    def publish(self, topic, message, retain=False):
+        """Publishes a message with QoS 0 (retained on request: the broker keeps it for later subscribers)."""
         body = _utf8(topic) + (message.encode() if isinstance(message, str) else bytes(message))
-        self._send(bytes((PUBLISH,)) + _varint(len(body)) + body)
+        self._send(bytes((PUBLISH | (1 if retain else 0),)) + _varint(len(body)) + body)
 
     def subscribe(self, topic):
         """Subscribes to a topic filter with QoS 0 (the SUBACK is read by check_msg)."""
@@ -179,7 +189,7 @@ class Client:
 
     def _on_publish(self, header, length):
         """Reads a PUBLISH and calls the callback (oversized messages are skipped)."""
-        data = self._recv_exact(length) if length <= MAX_MESSAGE else None
+        data = self._recv_exact(length) if length <= self.max_message else None
         if data is None:
             self._skip(length)
             return

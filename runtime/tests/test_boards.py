@@ -47,7 +47,8 @@ def test_transports_tuple_matches_the_hardware():
         c = _board.cfg()
         found[board] = tuple(c.TRANSPORTS)
         assert c.HAS_BLE == ("ble" in c.TRANSPORTS)
-    assert found == {"iotbit": ("ble", "espnow"), "matrixbit": ("ble", "espnow"), "webbitv2": ("espnow",), "foxbit": ("ble", "espnow")}
+    assert found == {"iotbit": ("ble", "espnow", "mqtt"), "matrixbit": ("ble", "espnow", "mqtt"), "webbitv2": ("espnow", "mqtt"),
+                     "foxbit": ("ble", "espnow", "mqtt")}
 
 
 def test_webbit_edge_table_matches_the_vendor_gpio_table():

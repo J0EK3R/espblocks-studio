@@ -229,3 +229,12 @@ class BoardChannel:
         slot.out += 1
         self.send(seal(slot.keys["enc_b2h"], slot.keys["mac_b2h"], DATA, slot.out, plain))
         return True
+
+
+BOARD_CODES = {"iotbit": 1, "matrixbit": 2, "webbitv2": 3, "foxbit": 4}
+
+
+def beacon_body(board, name, fw, channel):
+    """Presence body (authenticated by beacon_tag): board code u8, name, runtime version, channel (strings length prefixed)."""
+    n, f = name.encode()[:32], fw.encode()[:32]
+    return bytes((BOARD_CODES.get(board, 0), len(n))) + n + bytes((len(f),)) + f + bytes((channel,))

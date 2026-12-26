@@ -162,3 +162,21 @@ def test_topic_filter_matching():
     assert m("a/+/c", "a/x/c") and not m("a/+/c", "a/x/y")
     assert m("a/#", "a/b/c") and m("#", "x")
     _sched.stop()
+
+
+def test_wifi_default_network_is_joined_again_after_the_program_disconnects():
+    network, api, wifi, mqtt, _sched, _umqtt = _setup()
+    wifi.set_default("home", "pw")
+    sta = network.WLAN.instances[0]
+    sta.link_up = False
+    wifi._last_try = 0
+    import time
+    wifi._last_try = time.ticks_add(time.ticks_ms(), -6000)
+    wifi.ensure_default()
+    assert sta.connect_calls == [("home", "pw")]
+    wifi.connect("own", "x")
+    wifi.disconnect()
+    sta.link_up = False
+    wifi._last_try = time.ticks_add(time.ticks_ms(), -6000)
+    wifi.poll()
+    assert sta.connect_calls[-1] == ("home", "pw")

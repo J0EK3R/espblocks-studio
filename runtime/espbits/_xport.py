@@ -255,5 +255,12 @@ def _enow_factory(cfg, root):
     return _enow.create(cfg, root)
 
 
+def _mqtt_factory(cfg, root):
+    """Lazy import: the MQTT relay module is only loaded when /mqtt.json enables it."""
+    from espbits import _wifiup
+    return _wifiup.create(cfg, root)
+
+
 register("ble", _ble_factory)            # BLE first: NimBLE wants an unfragmented heap
 register("espnow", _enow_factory)
+register("mqtt", _mqtt_factory)

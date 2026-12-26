@@ -117,3 +117,31 @@ def test_disconnect_sends_goodbye_and_closes():
     c.connect()
     c.disconnect()
     assert t.sent[-1] == b"\xe0\x00" and t.closed
+
+
+def test_connect_with_retained_will_user_and_password():
+    support.fresh()
+    from espbits import _umqtt
+    t = FakeTransport()
+    t.incoming = b"\x20\x02\x00\x00"
+    c = _umqtt.Client("cid", "host", 1883, 60, lambda h, p: t, user="u", password="pw")
+    c.set_last_will("a/b", "bye", True)
+    c.connect()
+    pkt = t.sent[0]
+    assert pkt[9] == 0x02 | 0x04 | 0x20 | 0x80 | 0x40                    # clean, will, will retain, user, password
+    assert pkt.endswith(b"\x00\x03cid\x00\x03a/b\x00\x03bye\x00\x01u\x00\x02pw")
+
+
+def test_retained_publish_sets_the_retain_bit_and_max_message_is_per_client():
+    _umqtt, c, t = _client()
+    c.connect()
+    c.publish("a", b"x", True)
+    assert t.sent[-1][0] == 0x31
+    c.publish("a", b"x")
+    assert t.sent[-1][0] == 0x30
+    c.max_message = 4
+    got = []
+    c.callback = lambda topic, data: got.append(data)
+    t.incoming = b"\x30\x09\x00\x01a" + b"123456" + b"\x30\x04\x00\x01a1"
+    assert c.check_msg() and c.check_msg()
+    assert got == [b"1"]                                               # the 6 byte message was skipped

@@ -129,3 +129,8 @@ def reset_all():
     ADC.values.clear()
     TouchPad.values.clear()
     del _resets[:]
+
+
+def unique_id():
+    """The chip's MAC as bytes (the MQTT upload transport derives the board id from it)."""
+    return bytes.fromhex("a1b2c3d4e5f6")

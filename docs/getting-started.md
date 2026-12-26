@@ -39,4 +39,17 @@ board while pressing *Connect and flash*. A board with another chip (ESP32-S3, C
 3. Hold button **B** while pressing reset to start the board in safe mode (the program is not run) if a program blocks
    the board.
 
+## 3. Wireless upload over Bluetooth (optional, iot:bit / Matrix-bit)
+
+Chrome or Edge only (Linux: enable `chrome://flags/#enable-web-bluetooth`). Not available on the Web-bit V2.
+
+1. With the USB cable connected press the **Bluetooth** button (header) and *Enable over USB (new PIN)*, or keep the
+   checkbox "Enable Bluetooth upload" ticked when you press *Install runtime now* in the flasher dialog. Write down the 6 digit PIN.
+2. Unplug the cable (power the board from USB power or a battery). The board advertises as `ESPBlocks-XXXX`.
+3. Press **Download**, choose *Bluetooth*, pick the board in the browser's chooser and enter the PIN (saved afterwards).
+   The program is sent, the board restarts and the console shows its output.
+
+The link is PIN protected but not encrypted: no secrets in wirelessly uploaded programs. Details, security model and
+problem table: `docs/ble-upload.md`. Firmware flashing always needs the USB cable.
+
 See `docs/hardware-test.md` for the checklist of things that still need verification on real hardware.

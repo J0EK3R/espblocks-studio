@@ -13,5 +13,5 @@
         "lib": ["dom", "dom.iterable", "scripthost", "es2020"],
         "types": []
     },
-    "include": ["*.ts", "webserial/*.ts", "flasher/*.ts"]
+    "include": ["*.ts", "webserial/*.ts", "flasher/*.ts", "upload/*.ts", "ble/*.ts"]
 }

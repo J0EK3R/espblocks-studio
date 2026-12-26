@@ -20,6 +20,12 @@
 * Melody tables are simplified; string/array methods that MicroPython lacks are rejected by the linter.
 * Sporadic PXT start-up race: the simulator can stay in "Starting" if the project is edited before the first
   start finished; the e2e test waits for it.
+* Bluetooth upload (task 203, `docs/ble-upload.md`) is implemented and tested against a fake device only, nothing ran on a real
+  board (`docs/hardware-test.md` 41-53): RAM with Bluetooth on (decision gate for `MAX_WORKERS`), real MTU / upload time,
+  `os.dupterm` console, Chrome on Windows / Android / Linux.
+* Bluetooth: no encryption (PIN challenge-response only), 6 digit PIN, stored in localStorage; the user program cannot use
+  Bluetooth itself; a stalled connected link keeps its `.part` file until the next frame; runtime ships as source (about 22 KB
+  compiled at boot, `.mpy` is a later optimisation); Bluetooth is not available on the Web-bit V2 (ESP32-S2) or in Firefox / Safari.
 
 ## Review findings task 202 phase 1 (non-blocking; the first two were fixed in phase 2)
 * Generated pxt-core doc pages (`docs/*.html`) still contain disabled ApplicationInsights code and microsoft/pxt links; the audit test skips `/docs/` and `/docfiles/`.

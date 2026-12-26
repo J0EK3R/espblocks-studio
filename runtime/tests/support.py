@@ -21,6 +21,11 @@ if not hasattr(time, "sleep_ms"):  # CPython: add the MicroPython time functions
     time.ticks_diff = lambda a, b: ((a - b + 0x20000000) & 0x3FFFFFFF) - 0x20000000
 
 
+import gc
+if not hasattr(gc, "mem_free"):  # CPython: MicroPython's heap statistics
+    gc.mem_free = lambda: 100000
+
+
 def fresh():
     """Forgets all espbits modules and fake hardware state; returns the _trace module."""
     for name in [m for m in sys.modules if m == "espbits" or m.startswith("espbits.")]:

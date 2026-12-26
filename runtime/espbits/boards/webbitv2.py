@@ -11,6 +11,7 @@ TITLE = "Web-bit V2"
 # ---- capabilities ----
 HAS_OLED = False
 HAS_SOUND = False
+HAS_BLE = False            # wireless upload over Bluetooth LE (the ESP32-S2 has no Bluetooth)
 MATRIX = (5, 5)         # columns, rows; pixel index = y * 5 + x (row by row, UNVERIFIED wiring order)
 OLED_PROBE = ()
 

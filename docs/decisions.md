@@ -22,3 +22,30 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
 * The optional backup reads the whole flash (size from `detectFlashSize`) before erasing and offers it as a download.
 * After flashing, the dialog offers "Install runtime now", which reuses the raw-REPL uploader of the Download button.
 * Test seam: `window.__espFlasherEsptool` replaces the esptool-js module (Playwright tests, no hardware needed).
+
+## D5 Wireless upload over Bluetooth (task 203)
+
+* **Web Bluetooth GATT, own binary protocol** (`docs/ble-protocol.md`), not raw REPL over BLE: per-frame CRC-32, whole-file
+  SHA-256, resume by offset, authentication and flow control are impossible with the text based raw REPL. The upload logic
+  (runtime version check, diff, VERSION last) is shared through a `FileStore` interface; USB (`RawReplFileStore`) is unchanged.
+* **MicroPython low-level `bluetooth` module**, no aioble/asyncio: smaller, no second scheduler beside `_thread`.
+* **Frames are a byte stream** (u16 length prefix, both directions, 512 byte append-mode RX buffer): one notification is
+  only MTU-3 bytes and the stack may merge writes, so message boundaries cannot be the BLE packets.
+* **Auth = PIN challenge-response** (HMAC-SHA256 over a fresh nonce, key SHA-256(salt + PIN)), 5 failures lock for 60 s. The
+  salt is sent in HELLO so a second browser only needs the PIN. **No encryption** (Web Bluetooth cannot rely on bonding);
+  documented in `docs/ble-upload.md`.
+* **Opt-in over USB only** (`/ble.json`), boards with `HAS_BLE = False` (Web-bit V2) never start the radio; `/ble.json` can
+  not be read or written over BLE. BLE is started first in `boot.run()` (before the safe mode check, wrapped in try/except).
+* **Path whitelist** `/main.py`, `/program.py`, `/lib/espbits/**`; `.part` + rename; DATA frames carry offset + CRC; a sync
+  frame (empty DATA) is acknowledged so the sender knows everything arrived; the board reports a transfer error once per
+  out-of-order stretch (always for a damaged frame at the expected offset), the sender resumes there (max. 3 retries per file).
+* **STAT command** (size + SHA-256) instead of reading whole files: the diff-by-content step needs hashes over a 20-byte MTU.
+* **Upload ends with `machine.reset()`** after FINISH (300 ms later); the editor reconnects (up to 15 s) and signs in again so the
+  console works. Console = `os.dupterm` slot 1, only forwarded to an authenticated client.
+* **Connection choice:** Download keeps using USB until Bluetooth was set up in this browser (a saved or pending PIN or an explicit
+  choice); only then the USB / Bluetooth chooser appears (remembered on request). This keeps the USB flow exactly as it was.
+* **Timeout** of a silent transfer (30 s) is checked when the next frame arrives and on disconnect (no timer): a stalled
+  connected link keeps its `.part` file until the next frame or disconnect; `.part` files are always overwritten.
+* **RAM gate:** `MAX_WORKERS` stays 8 until the hardware test (item 50) shows a `MemoryError`; then use 6 while `/ble.json` is enabled.
+* Runtime files are shipped as source, so Bluetooth start compiles about 22 KB of source at boot (bytecode ~5 KB for
+  `_bleproto`). Pre-compiled `.mpy` files are a later optimisation.

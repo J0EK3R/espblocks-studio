@@ -15,8 +15,12 @@ export interface FlasherHost {
     choosePort(): Promise<unknown>;
     /** Closes the console connection so esptool can own the port. */
     disconnect(): Promise<void>;
-    /** Uploads the ESPBlocks runtime plus a hello program (the existing raw-REPL uploader). */
-    installRuntime(): Promise<void>;
+    /** Uploads the ESPBlocks runtime plus a hello program (the existing raw-REPL uploader); optionally enables Bluetooth upload. */
+    installRuntime(opts?: { enableBle?: boolean }): Promise<{ blePin?: string } | void>;
+    /** True when the selected board can upload over Bluetooth. */
+    boardHasBle(): boolean;
+    /** Opens the Bluetooth setup dialog. */
+    openBluetooth(): void;
 }
 
 /** Test hook: a replacement for the esptool-js module (see test/e2e/flasher.test.js). */
@@ -96,14 +100,21 @@ export function openFlasherDialog(host: FlasherHost): void {
     log.style.cssText = "background:#10181c;color:#cfe8e4;font:11px/1.3 monospace;height:110px;overflow:auto;margin:8px 0;padding:6px;white-space:pre-wrap";
 
     const start = el("button", { id: "esp-flasher-start", textContent: "Connect and flash", disabled: !hasSerial });
+    const bleBox = el("input", { type: "checkbox", id: "esp-flasher-ble", checked: host.boardHasBle(), disabled: !host.boardHasBle() });
+    const bleLabel = el("label", { className: "esp-flasher-blelabel" }, bleBox, " Enable Bluetooth upload (iot:bit / Matrix-bit): wireless Download later, protected by a PIN");
+    bleLabel.style.display = "none";                       // shown together with the install button
+    const blePin = el("div", { id: "esp-flasher-blepin" });
+    blePin.style.cssText = "font:bold 16px monospace;margin-top:6px";
     const install = el("button", { id: "esp-flasher-install", textContent: "Install runtime now" });
     install.style.display = "none";
+    const bleSetup = el("button", { id: "esp-flasher-ble-setup", textContent: "Bluetooth setup ...", title: "Switch wireless upload on or off over USB" });
+    bleSetup.addEventListener("click", () => host.openBluetooth());
     const close = el("button", { id: "esp-flasher-close", textContent: "Close" });
-    const buttons = el("div", {}, start, " ", install, " ", close);
+    const buttons = el("div", {}, start, " ", install, " ", bleSetup, " ", close);
     buttons.style.cssText = "display:flex;gap:6px;margin-top:6px";
 
     box.append(el("h3", { textContent: "Flash MicroPython firmware" }), notice, el("p", {}, backupLabel), el("p", {}, baudLabel),
-        fwBox, status, bar, error, log, buttons);
+        fwBox, status, bar, error, log, bleLabel, blePin, buttons);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
@@ -127,7 +138,7 @@ export function openFlasherDialog(host: FlasherHost): void {
     /** The whole click: verify firmware, pick port, flash. */
     async function onStart(): Promise<void> {
         running = true; cancelled = false;
-        error.textContent = ""; install.style.display = "none"; bar.value = 0;
+        error.textContent = ""; install.style.display = "none"; bleLabel.style.display = "none"; blePin.textContent = ""; bar.value = 0;
         start.disabled = true; close.textContent = "Cancel";
         try {
             const port = await host.choosePort();           // still inside the click's user activation
@@ -150,6 +161,7 @@ export function openFlasherDialog(host: FlasherHost): void {
             bar.value = 1;
             addLog(`Done: ${result.chip}, flash ${result.flashSize}.`);
             install.style.display = "";
+            bleLabel.style.display = "";
         } catch (e) {
             const err = e instanceof FirmwareError ? e : explainError(e);
             error.textContent = err.message;
@@ -166,8 +178,9 @@ export function openFlasherDialog(host: FlasherHost): void {
         setStatus("Installing the runtime ...");
         try {
             await new Promise(r => setTimeout(r, 1500));      // let MicroPython finish its first boot (formats the file system)
-            await host.installRuntime();
+            const result = await host.installRuntime({ enableBle: bleBox.checked });
             setStatus("Runtime installed. The board is ready: press Download in the editor.");
+            if (result && result.blePin) blePin.textContent = "Bluetooth PIN: " + result.blePin + "  (write it down; it is also saved in this browser)";
         } catch (e) {
             error.textContent = "Runtime upload failed: " + ((e as Error).message || e) + "\nPress the button again or use Download in the editor.";
             setStatus("Failed.");

@@ -2,7 +2,7 @@
 # the Web-bit V2 LED matrix text and the touch polarity of the ESP32-S2.
 import support
 
-REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "MATRIX", "OLED_PROBE", "I2C_SDA", "I2C_SCL", "IMU_CANDIDATES",
+REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "HAS_BLE", "MATRIX", "OLED_PROBE", "I2C_SDA", "I2C_SCL", "IMU_CANDIDATES",
             "LED_PIN", "LED_COUNT", "LED_BRIGHTNESS", "BUTTON_A", "BUTTON_B", "BUZZER_PIN", "LIGHT_ADC", "SOUND_ADC",
             "TOUCH_PINS", "TOUCH_RISES", "EDGE", "INPUT_ONLY", "STRAPPING", "ADC_PINS", "RESERVED", "SUPERBIT_ADDR")
 
@@ -28,6 +28,15 @@ def test_every_board_table_is_complete_and_consistent():
         assert len(set(c.EDGE.values())) == len(c.EDGE), "two edge pins share a GPIO on " + board
         for gpio in (c.LED_PIN, c.BUTTON_A, c.BUTTON_B, c.BUZZER_PIN):
             assert gpio in c.RESERVED, "GPIO%d of %s is not protected" % (gpio, board)
+
+
+def test_only_the_s2_board_has_no_ble():
+    flags = {}
+    for board in ("iotbit", "matrixbit", "webbitv2"):
+        _use(board)
+        from espbits import _board
+        flags[board] = _board.cfg().HAS_BLE
+    assert flags == {"iotbit": True, "matrixbit": True, "webbitv2": False}
 
 
 def test_webbit_edge_table_matches_the_vendor_gpio_table():

@@ -104,3 +104,34 @@ Matrix-bit (ESP32, mPython compatible), pick *Matrix-bit*:
     P Y T H O N: as on the iot:bit (items 1-12), the GPIOs are only assumed.
 39. Edge pins: `digital write P8`, `servo write P13` etc. behave as on the iot:bit; P12 is refused (not connected).
 40. Flash (items 22-27) on this board: report the chip name and flash size.
+
+## Phase 4: wireless upload over Bluetooth (docs/ble-upload.md)
+
+Nothing of the Bluetooth upload has run on a real board yet: tests use a fake Web Bluetooth device backed by the real
+protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers asked for.
+
+41. Enable over USB: **Bluetooth** -> *Enable over USB (new PIN)*. The console shows the runtime install, a PIN appears and the
+    board restarts. In the REPL (`import gc; gc.collect(); gc.mem_free()`) note the free heap with Bluetooth on and, for
+    comparison, after *Disable over USB* (item 49).
+42. Unplug USB (use a power bank): a Bluetooth scanner app (nRF Connect) shows `ESPBlocks-XXXX` with a 128-bit service
+    `e5b10000-...`. It survives a reset and re-advertises after a disconnect (connect from the phone and disconnect).
+43. Windows 11 Chrome: **Download** -> *Bluetooth* -> device chooser lists the board -> PIN -> upload works, the board restarts
+    and the program runs, the console reconnects (`Bluetooth: ESPBlocks-XXXX (running)`). Repeat on Android Chrome.
+44. Wrong PIN: the dialog says it was not accepted; 5 wrong PINs give "Too many wrong PINs", then wait 60 s.
+45. Time the first upload (runtime + program) and a program-only upload; note the MTU if your scanner shows it. Chrome should
+    negotiate a large MTU; if it stays at 23 the upload is slow (about 1 minute for the runtime) but must still work.
+46. Upload while a program with 8 `forever` / event tasks is running: it stops, the new program starts after the restart.
+47. Pull the power in the middle of a runtime upload, power up and upload again: the board boots the old state (or the
+    runtime upload repeats), no `.part` file or half runtime is left (`os.listdir('/lib/espbits')`).
+48. Console over Bluetooth: `show string` plus `print` blocks appear in the console panel; **Stop** stops the program,
+    **Reset** restarts the board and the console comes back.
+49. Safe mode: hold B while resetting: the program does not start, but a Bluetooth upload still works. *Disable over USB*
+    removes `/ble.json`: the board no longer advertises.
+50. Memory: `gc.mem_free()` with Bluetooth on and idle, with Bluetooth on and a program with 8 workers, and with WiFi + MQTT
+    running together with Bluetooth. If a `MemoryError` shows up lower `_sched.MAX_WORKERS` to 6 when `/ble.json` is enabled
+    (decision gate, `docs/decisions.md` D5) and report the numbers.
+51. WiFi and Bluetooth together: an MQTT program stays connected while you upload over Bluetooth.
+52. Linux Chrome without the flag shows the `chrome://flags/#enable-web-bluetooth` hint; Firefox shows the Firefox hint; the Web-bit V2 shows
+    the Bluetooth dialog disabled with "has no Bluetooth".
+53. Is the board's console output (`print`) visible over Bluetooth while the USB REPL is also attached (`os.dupterm` slot 1)? Report
+    if the USB REPL loses output.

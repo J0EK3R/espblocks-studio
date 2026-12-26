@@ -1,13 +1,14 @@
-// uploader.ts - puts the runtime library and a program onto the board.
+// uploader.ts - puts the runtime library and a program onto the board (over any FileStore).
 //
 // Layout on the board (relative to `root`, which is "" on a real board):
 //   /lib/espbits/...      runtime library, rewritten only when /lib/espbits/VERSION differs
 //   /program.py           the user program (generated Python plus a one-line header)
 //   /main.py              tiny launcher: import espbits.boot; run()
-// After the transfer the board is soft-reset so that main.py starts the program.
+// After the transfer the board is reset (soft over USB by the caller, hard after the Bluetooth upload)
+// so that main.py starts the program.
 
 import { RawRepl } from "./rawrepl";
-import { sha256Hex } from "./hash";
+import { FileStore, RawReplFileStore } from "../upload/filestore";
 
 /** The runtime files as embedded into the editor (see scripts/build-runtime-bundle.js). */
 export interface RuntimeBundle {
@@ -28,40 +29,18 @@ export function programHeader(board: string): string {
 /** Progress callback text for the UI. */
 export type Log = (message: string) => void;
 
-const enc = new TextEncoder();
+/** Path of the Bluetooth switch file on the board (written over USB only). */
+export const BLE_CONFIG_PATH = "/ble.json";
 
 /**
- * Uploads runtime and program through an entered RawRepl session.
+ * Uploads runtime and program through a FileStore (raw REPL over USB or the Bluetooth protocol).
+ * A RawRepl passed directly is wrapped, so existing USB callers keep working unchanged.
  */
 export class Uploader {
-    constructor(private repl: RawRepl, private root = "", private log: Log = () => { }) { }
+    private store: FileStore;
 
-    /** Creates a directory (and parents) when missing. */
-    private async mkdirs(path: string): Promise<void> {
-        const parts = path.split("/").filter(p => p);
-        let cur = path.startsWith("/") ? "" : "";
-        for (const p of parts) {
-            cur += "/" + p;
-            await this.repl.exec(`import os\ntry:\n    os.mkdir(${JSON.stringify(cur)})\nexcept OSError:\n    pass`);
-        }
-    }
-
-    /** Reads a text file from the board; null when it does not exist. */
-    private async readText(path: string): Promise<string | null> {
-        try {
-            const r = await this.repl.exec(`import sys\nsys.stdout.write(open(${JSON.stringify(path)}).read())`);
-            return r.stdout;
-        } catch (e) {
-            return null;
-        }
-    }
-
-    /** Writes text if it differs from what is on the board. Returns true when written. */
-    private async putText(path: string, text: string): Promise<boolean> {
-        if ((await this.readText(path)) === text) return false;
-        const bytes = enc.encode(text);
-        await this.repl.writeFile(path, bytes, await sha256Hex(bytes));
-        return true;
+    constructor(target: RawRepl | FileStore, private root = "", private log: Log = () => { }) {
+        this.store = target instanceof RawRepl ? new RawReplFileStore(target) : target;
     }
 
     /**
@@ -69,36 +48,66 @@ export class Uploader {
      */
     async installRuntime(bundle: RuntimeBundle): Promise<boolean> {
         const lib = this.root + "/lib/espbits";
-        if ((await this.readText(lib + "/VERSION")) === bundle.version) {
+        if ((await this.store.readText(lib + "/VERSION")) === bundle.version) {
             this.log("runtime is up to date");
             return false;
         }
         this.log("installing runtime library ...");
-        await this.mkdirs(lib + "/boards");
+        await this.store.mkdirs(lib + "/boards");
         for (const rel of Object.keys(bundle.files)) {
             this.log(`  ${rel}`);
-            await this.putText(`${lib}/${rel}`, bundle.files[rel]);
+            await this.store.putText(`${lib}/${rel}`, bundle.files[rel]);
         }
         // VERSION last: an interrupted transfer is repeated on the next upload
-        await this.putText(lib + "/VERSION", bundle.version);
+        await this.store.putText(lib + "/VERSION", bundle.version);
         return true;
     }
 
     /** Writes /program.py and /main.py. */
     async installProgram(python: string, board: string): Promise<void> {
         this.log("writing program ...");
-        await this.putText(this.root + "/program.py", programHeader(board) + python);
-        await this.putText(this.root + "/main.py", MAIN_PY);
+        await this.store.putText(this.root + "/program.py", programHeader(board) + python);
+        await this.store.putText(this.root + "/main.py", MAIN_PY);
     }
 
-    /** Full upload: enter raw REPL, runtime, program, leave. The caller resets the board afterwards. */
-    async upload(python: string, board: string, bundle: RuntimeBundle): Promise<void> {
-        await this.repl.enter();
+    /** Makes sure the board can boot into the runtime: /main.py, and an empty program when there is none yet. */
+    async installBootstrap(board: string): Promise<void> {
+        await this.store.putText(this.root + "/main.py", MAIN_PY);
+        if ((await this.store.readText(this.root + "/program.py")) === null) {
+            await this.store.putText(this.root + "/program.py", programHeader(board) + "pass\n");
+        }
+    }
+
+    /** Writes /ble.json (enables Bluetooth upload; USB only, the board refuses it over Bluetooth). */
+    async installBleConfig(json: string): Promise<void> {
+        this.log("enabling Bluetooth upload ...");
+        await this.store.putText(this.root + BLE_CONFIG_PATH, json);
+    }
+
+    /** Deletes /ble.json (disables Bluetooth upload; USB only). */
+    async removeBleConfig(): Promise<void> {
+        if (!this.store.remove) throw new Error("this connection cannot change the Bluetooth setting");
+        await this.store.remove(this.root + BLE_CONFIG_PATH);
+    }
+
+    /** Runs `work` between begin() and finish(); a failure aborts without finishing. */
+    async session(work: () => Promise<void>): Promise<void> {
+        await this.store.begin();
         try {
+            await work();
+        } catch (e) {
+            await this.store.abort();
+            throw e;
+        }
+        await this.store.finish();
+    }
+
+    /** Full upload: begin, runtime, program, optional Bluetooth switch file, finish. The caller restarts the board afterwards (USB). */
+    async upload(python: string, board: string, bundle: RuntimeBundle, bleConfig?: string): Promise<void> {
+        await this.session(async () => {
             await this.installRuntime(bundle);
             await this.installProgram(python, board);
-        } finally {
-            await this.repl.leave();
-        }
+            if (bleConfig) await this.installBleConfig(bleConfig);
+        });
     }
 }

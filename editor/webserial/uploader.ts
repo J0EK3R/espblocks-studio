@@ -31,6 +31,10 @@ export type Log = (message: string) => void;
 
 /** Path of the Bluetooth switch file on the board (written over USB only). */
 export const BLE_CONFIG_PATH = "/ble.json";
+/** Path of the ESP-NOW upload switch file (target boards; holds the master key, written over USB only). */
+export const ESPNOW_CONFIG_PATH = "/espnow.json";
+/** Path of the radio stick switch file (a board with this file relays between USB and ESP-NOW). */
+export const BRIDGE_CONFIG_PATH = "/bridge.json";
 
 /**
  * Uploads runtime and program through a FileStore (raw REPL over USB or the Bluetooth protocol).
@@ -88,6 +92,33 @@ export class Uploader {
     async removeBleConfig(): Promise<void> {
         if (!this.store.remove) throw new Error("this connection cannot change the Bluetooth setting");
         await this.store.remove(this.root + BLE_CONFIG_PATH);
+    }
+
+    /** Writes /espnow.json (enables ESP-NOW upload on a board; USB only, the board refuses it over the radio). */
+    async installEspnowConfig(json: string): Promise<void> {
+        this.log("enabling radio (ESP-NOW) upload ...");
+        await this.store.putText(this.root + ESPNOW_CONFIG_PATH, json);
+    }
+
+    /** Deletes /espnow.json (disables ESP-NOW upload; USB only). */
+    async removeEspnowConfig(): Promise<void> {
+        await this.remove(ESPNOW_CONFIG_PATH);
+    }
+
+    /** Writes /bridge.json (the board becomes a radio stick after the next restart; USB only). */
+    async installBridgeConfig(json: string): Promise<void> {
+        this.log("making this board a radio stick ...");
+        await this.store.putText(this.root + BRIDGE_CONFIG_PATH, json);
+    }
+
+    /** Deletes /bridge.json (the board runs programs again; USB only). */
+    async removeBridgeConfig(): Promise<void> {
+        await this.remove(BRIDGE_CONFIG_PATH);
+    }
+
+    private async remove(path: string): Promise<void> {
+        if (!this.store.remove) throw new Error("this connection cannot change the wireless settings");
+        await this.store.remove(this.root + path);
     }
 
     /** Runs `work` between begin() and finish(); a failure aborts without finishing. */

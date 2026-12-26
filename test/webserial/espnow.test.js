@@ -1,0 +1,204 @@
+// espnow.test.js - ESP-NOW upload end to end (no browser): the editor's stick client, secure channel and plugin against
+// the REAL radio stick code and REAL target board code (transport, secure channel, protocol session) running in
+// test/webserial/enow_sim.py on a fake ESP-NOW air, with faults injected on the air.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { EnowSim, PROFILE, master, tmpFlash } = require("./enow_sim");
+const { SerialBridge, BridgeParser, encodeBridgeFrame } = require("../../built/editor/espnow/serial-bridge");
+const { StickManager } = require("../../built/editor/espnow/stick");
+const { StickPipe } = require("../../built/editor/espnow/espnow-pipe");
+const { espnowPlugin, scanBoards, parseBeacon, bars } = require("../../built/editor/espnow/espnow-plugin");
+const { SecureChannelLink } = require("../../built/editor/secure/channel");
+const { ProfileStore } = require("../../built/editor/secure/profile");
+const { LinkFileStore } = require("../../built/editor/upload/linkstore");
+const { Uploader, MAIN_PY, programHeader } = require("../../built/editor/webserial/uploader");
+const { autoChoice } = require("../../built/editor/transport/registry");
+const { buildBundle } = require("../../scripts/build-runtime-bundle");
+
+const MAC_A = "a1b2c3d4e5f6", MAC_B = "a1b2c3d4e5f7", MAC_C = "a1b2c3d4e5f8";
+const sims = [];
+test.after(() => sims.forEach(s => s.dispose()));
+
+function memoryStorage(init = {}) {
+    const data = new Map(Object.entries(init));
+    return { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+}
+
+/** Starts a simulation and a StickManager on its fake serial port. */
+async function rig(targets, faults) {
+    const sim = await EnowSim.start(targets.map(t => ({ flash: tmpFlash(), ...t })), faults);
+    sims.push(sim);
+    const api = sim.serial();
+    const stick = new StickManager(() => api, memoryStorage());
+    const profile = new ProfileStore(memoryStorage({ "espblocks.profile": JSON.stringify(PROFILE) }));
+    return { sim, stick, profile, targets: targets.map((t, i) => ({ ...t, flash: sim.config[i].flash })) };
+}
+
+/** A secure link to a target through the stick. */
+async function connectTo(r, mac, channel, opts = {}) {
+    const bridge = await r.stick.ensure();
+    const link = new SecureChannelLink(new StickPipe(bridge, mac, channel), await master(), mac, "Radio: test", { maxFrame: 200, timeoutMs: 4000, handshakeMs: 800, handshakeTries: 3, ...opts });
+    await link.connect();
+    return link;
+}
+
+test("serial bridge frames: CRC, resync after garbage, split reads", () => {
+    const f = encodeBridgeFrame(4, new Uint8Array([1, 2, 3]));
+    const p = new BridgeParser();
+    const bad = f.slice(); bad[bad.length - 1] ^= 1;
+    assert.deepEqual(p.push(new Uint8Array([0, 9, 0xE5])), []);
+    assert.deepEqual(p.push(bad), []);
+    assert.equal(p.bad, 1);
+    assert.deepEqual(p.push(f.slice(0, 5)), []);
+    const got = p.push(f.slice(5));
+    assert.deepEqual(got.map(x => [x.type, Array.from(x.payload)]), [[4, [1, 2, 3]]]);
+});
+
+test("beacon parsing and signal bars", () => {
+    const body = new Uint8Array([1, 6, ...Buffer.from("Desk 3"), 5, ...Buffer.from("abc12"), 6]);
+    assert.deepEqual(parseBeacon(body), { board: 1, name: "Desk 3", fw: "abc12", channel: 6 });
+    assert.equal(bars(-50), "||||");
+    assert.equal(bars(-90), "....");
+});
+
+test("scan: lists only boards with the same access code, finds them on any channel, counts the others", async () => {
+    const other = Buffer.alloc(32, 7).toString("hex");
+    const r = await rig([
+        { mac: MAC_A, name: "Desk 3", channel: 6 },
+        { mac: MAC_B, name: "Shelf", channel: 11, board: "webbitv2" },
+        { mac: MAC_C, name: "Neighbour", channel: 2, key: other }
+    ]);
+    const hello = await (await r.stick.ensure()).hello();
+    assert.equal(hello.role, 1);
+    assert.equal(hello.mac, "0102030405ff");
+    const res = await scanBoards(await r.stick.ensure(), await master(), 1);
+    assert.deepEqual(res.entries.map(e => [e.id, e.label, e.data.channel]), [[MAC_A, "Desk 3", 6], [MAC_B, "Shelf", 11]]);
+    assert.match(res.entries[1].detail, /Web-bit V2, channel 11/);
+    assert.equal(res.foreign, 1);
+});
+
+test("a port that is not a radio stick is refused with a clear message", async () => {
+    const { SilentTransport } = require("./helpers");
+    const port = { readable: new ReadableStream({ start() { } }), writable: new WritableStream({ write() { } }), open: async () => { }, close: async () => { }, getInfo: () => ({}) };
+    const stick = new StickManager(() => ({ getPorts: async () => [port], requestPort: async () => port }), memoryStorage());
+    const orig = SerialBridge.prototype.hello;
+    SerialBridge.prototype.hello = function () { return Promise.reject(new Error("silent")); };
+    try {
+        await assert.rejects(stick.ensure(), /not a radio stick/);
+    } finally { SerialBridge.prototype.hello = orig; }
+    assert.ok(SilentTransport);
+});
+
+test("full upload through the stick: runtime + program arrive intact, the board restarts and answers again", { timeout: 120000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const flash = r.targets[0].flash;
+    const bundle = buildBundle();
+    const link = await connectTo(r, MAC_A, 6, { timeoutMs: 15000 });
+    const store = new LinkFileStore(link);
+    const logs = [];
+    await new Uploader(store, "", m => logs.push(m)).upload("basic.show_string('hi')\n", "iotbit", bundle);
+    for (const rel of Object.keys(bundle.files)) assert.equal(fs.readFileSync(path.join(flash, "lib/espbits", rel), "utf8"), bundle.files[rel], rel);
+    assert.equal(fs.readFileSync(path.join(flash, "lib/espbits/VERSION"), "utf8"), bundle.version);
+    assert.equal(fs.readFileSync(path.join(flash, "program.py"), "utf8"), programHeader("iotbit") + "basic.show_string('hi')\n");
+    assert.equal(fs.readFileSync(path.join(flash, "main.py"), "utf8"), MAIN_PY);
+    assert.ok(!fs.readdirSync(path.join(flash, "lib/espbits")).some(n => n.endsWith(".part")));
+    assert.ok(!link.connected);
+    // the board restarted (fresh session state): a new handshake works and a second upload skips the runtime
+    await link.reconnect(10000);
+    await link.sayHello();
+    const store2 = new LinkFileStore(link);
+    const logs2 = [];
+    await new Uploader(store2, "", m => logs2.push(m)).upload("pass\n", "iotbit", bundle);
+    assert.ok(logs2.includes("runtime is up to date"), logs2.join("|"));
+});
+
+test("lost, duplicated and corrupted secure messages are repaired by the transfer protocol", { timeout: 120000 }, async () => {
+    // message numbers count every secure message to the board: 1 HS1, 2 HELLO, 3 BEGIN, 4 STAT, 5 FILE_BEGIN, 6.. DATA
+    for (const fault of ["lose", "duplicate", "corrupt"]) {
+        const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { [fault]: [20] });
+        const link = await connectTo(r, MAC_A, 6);
+        const store = new LinkFileStore(link);
+        const retries = [];
+        store.onProgress = m => retries.push(m);
+        const big = "x = 1\n".repeat(1500);
+        await new Uploader(store, "", () => { }).upload(big, "iotbit", { version: "v", files: {} });
+        assert.equal(fs.readFileSync(path.join(r.targets[0].flash, "program.py"), "utf8"), programHeader("iotbit") + big, fault);
+        if (fault !== "duplicate") assert.ok(retries.some(m => /retrying/.test(m)), fault + ": " + retries.join("|"));
+        assert.ok(!fs.existsSync(path.join(r.targets[0].flash, "program.py.part")));
+    }
+});
+
+test("a burst of lost messages that swallows the end of a DATA window is asked for again (sync frame)", { timeout: 120000 }, async () => {
+    const lost = Array.from({ length: 12 }, (_, i) => 20 + i);
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: lost });
+    const link = await connectTo(r, MAC_A, 6, { ackWaitMs: 400 });
+    const big = "y = 2\n".repeat(1500);
+    await new Uploader(new LinkFileStore(link), "", () => { }).upload(big, "iotbit", { version: "v", files: {} });
+    assert.equal(fs.readFileSync(path.join(r.targets[0].flash, "program.py"), "utf8"), programHeader("iotbit") + big);
+});
+
+test("a different access code gets no answer and a clear message", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const bridge = await r.stick.ensure();
+    const wrong = new SecureChannelLink(new StickPipe(bridge, MAC_A, 6), new Uint8Array(32), MAC_A, "Radio: Desk 3", { maxFrame: 200, handshakeMs: 400, handshakeTries: 2 });
+    await assert.rejects(wrong.connect(), /did not answer.*different access code/);
+});
+
+test("a second editor gets BUSY while the first session is alive", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const first = await connectTo(r, MAC_A, 6);
+    await first.sayHello();                                  // the first DATA establishes the session on the board
+    await assert.rejects(connectTo(r, MAC_A, 6), /in use by another editor/);
+    first.disconnect();
+});
+
+test("plugin: discover + open, picks the board, uploads; a moved board is searched again", { timeout: 120000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const plugin = espnowPlugin({ profile: r.profile, stick: r.stick, linkOptions: { handshakeMs: 500, handshakeTries: 2, timeoutMs: 5000 } });
+    const env = { board: "iotbit", boardTitle: "iot:bit", nav: { serial: {} }, storage: null, profile: r.profile };
+    const logs = [];
+    const ui = { log: m => logs.push(m), status() { }, pickTarget: async () => null, askPin: async () => null };
+    const found = await plugin.discover(env, ui);
+    assert.equal(found.entries.length, 1);
+    // pretend the board was heard on channel 3 (it moved): the first connect fails, the search finds channel 6
+    const stale = { ...found.entries[0], data: { channel: 3 } };
+    const conn = await plugin.open(env, stale, ui);
+    assert.equal(conn.id, "espnow");
+    assert.equal(conn.label, "Radio: Desk 3");
+    assert.ok(logs.some(m => /searching on all channels/.test(m)));
+    await new Uploader(conn.store, conn.uploadRoot, () => { }).upload("pass\n", "iotbit", { version: "v", files: {} });
+    await conn.afterUpload();                                // restart + new handshake + HELLO
+    assert.ok(conn.alive());
+    await conn.close();
+});
+
+test("plugin availability: boards, Web Serial, access code and stick decide ready / needs setup / unavailable", async () => {
+    const stickKnown = memoryStorage({ "espblocks.stick": "{}" });
+    const withProfile = new ProfileStore(memoryStorage({ "espblocks.profile": JSON.stringify(PROFILE) }));
+    const mk = (profile, storage) => espnowPlugin({ profile, stick: new StickManager(() => null, storage) });
+    const env = (board, serial) => ({ board, boardTitle: board, nav: serial ? { serial: {} } : {}, storage: null, profile: withProfile });
+    assert.equal(mk(withProfile, stickKnown).availability(env("iotbit", true)).state, "ready");
+    assert.equal(mk(withProfile, stickKnown).availability(env("webbitv2", true)).state, "ready");
+    assert.equal(mk(withProfile, stickKnown).availability(env("other", true)).state, "unavailable");
+    assert.match(mk(withProfile, stickKnown).availability(env("iotbit", false)).reason, /Web Serial/);
+    assert.match(mk(new ProfileStore(memoryStorage()), stickKnown).availability(env("iotbit", true)).reason, /access code/);
+    assert.match(mk(withProfile, memoryStorage()).availability(env("iotbit", true)).reason, /radio stick/);
+    assert.equal(mk(withProfile, memoryStorage()).availability(env("iotbit", true)).state, "needs-setup");
+});
+
+test("autoChoice: USB only stays USB, a ready wireless transport asks, a remembered choice wins", () => {
+    const p = id => ({ id, label: id });
+    const mk = (usb, ble, enow) => [
+        { plugin: p("usb"), availability: { state: usb } },
+        { plugin: p("ble"), availability: { state: ble, configured: ble === "ready" } },
+        { plugin: p("espnow"), availability: { state: enow, configured: enow === "ready" } }];
+    assert.equal(autoChoice(mk("ready", "needs-setup", "needs-setup"), null).id, "usb");
+    assert.equal(autoChoice(mk("ready", "ready", "needs-setup"), null), null);
+    assert.equal(autoChoice(mk("ready", "ready", "ready"), null), null);
+    assert.equal(autoChoice(mk("unavailable", "ready", "needs-setup"), null).id, "ble");
+    assert.equal(autoChoice(mk("ready", "ready", "ready"), "espnow").id, "espnow");
+    assert.equal(autoChoice(mk("ready", "ready", "ready"), "gone"), null);
+});

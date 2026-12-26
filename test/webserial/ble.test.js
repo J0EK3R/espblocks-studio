@@ -225,16 +225,17 @@ test("an unreachable board gives a clear timeout instead of hanging", async () =
     state.dispose();
 });
 
-test("BOARD_HAS_BLE equals the HAS_BLE constants of the board tables", () => {
-    const { BOARD_HAS_BLE } = require("../../built/editor/board-ble");
+test("BOARD_TRANSPORTS equals the TRANSPORTS tuples of the board tables", () => {
+    const { BOARD_TRANSPORTS, boardHasBle } = require("../../built/editor/transport/board-transports");
     const dir = path.join(__dirname, "../../runtime/espbits/boards");
     const found = {};
     for (const f of fs.readdirSync(dir).filter(n => n.endsWith(".py") && n !== "__init__.py")) {
-        const m = /^HAS_BLE = (True|False)/m.exec(fs.readFileSync(path.join(dir, f), "utf8"));
-        assert.ok(m, f + " defines HAS_BLE");
-        found[f.replace(".py", "")] = m[1] === "True";
+        const m = /^TRANSPORTS = \(([^)]*)\)/m.exec(fs.readFileSync(path.join(dir, f), "utf8"));
+        assert.ok(m, f + " defines TRANSPORTS");
+        found[f.replace(".py", "")] = m[1].split(",").map(x => x.trim().replace(/"/g, "")).filter(Boolean);
     }
-    assert.deepEqual(BOARD_HAS_BLE, found);
+    assert.deepEqual(BOARD_TRANSPORTS, found);
+    assert.deepEqual([boardHasBle("iotbit"), boardHasBle("matrixbit"), boardHasBle("webbitv2"), boardHasBle("unknown")], [true, true, false, false]);
 });
 
 test("support check explains each reason", () => {

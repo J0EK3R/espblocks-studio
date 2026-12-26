@@ -4,10 +4,11 @@
 /// <reference path="../node_modules/pxt-core/localtypings/pxteditor.d.ts" />
 // extension.ts - editor extension of the ESPBlocks target.
 //
-// PXT calls pxt.editor.initExtensionsAsync once. We replace the Download button action
-// (onDownloadButtonClick): convert the project to Python, check it, then upload it over
-// Web Serial (raw REPL) - or, when Bluetooth upload was set up, over Web Bluetooth (docs/ble-upload.md) - or offer a
-// ZIP when neither is available. It also adds the header buttons "Flash firmware", "Board" (hardware chooser) and "Bluetooth".
+// PXT calls pxt.editor.initExtensionsAsync once. We replace the Download button action (onDownloadButtonClick):
+// convert the project to Python, check it, then upload it through a transport plugin (editor/transport): USB (Web
+// Serial raw REPL), Bluetooth (docs/ble-upload.md) or radio through a stick (docs/espnow-upload.md) - or offer a ZIP
+// when no Web Serial is available. It also adds the header buttons "Flash firmware", "Board" (hardware chooser),
+// "Bluetooth" and "Radio".
 
 import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
 import { RawRepl } from "./webserial/rawrepl";
@@ -19,12 +20,19 @@ import { tsToPython } from "./pyconvert";
 import { buildFallbackZip, downloadBytes } from "./fallback";
 import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
 import { installBoardButton } from "./board-button";
-import { BleLink, BleError, BluetoothDeviceLike, BluetoothLike, requestBoard } from "./ble/bletransport";
-import { BleFileStore, authenticate } from "./ble/blestore";
-import { T, bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
+import { BleError } from "./upload/protocol-link";
+import { bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
 import { PinStore } from "./ble/pin-store";
-import { BleHost, askPin, chooseConnection, describeBleSupport, explainBleError, openBluetoothDialog } from "./ble/ble-ui";
-import { boardHasBle } from "./board-ble";
+import { BleHost, askPin, describeBleSupport, explainBleError, openBluetoothDialog } from "./ble/ble-ui";
+import { boardHasBle, boardSupports } from "./transport/board-transports";
+import { Connection, Env, TargetEntry, TransportUi, autoChoice, getTransport, listTransports } from "./transport/registry";
+import { chooseTransport } from "./transport/chooser-ui";
+import { chooseTarget } from "./transport/target-ui";
+import { registerBuiltinTransports } from "./transport/index";
+import { ProfileStore } from "./secure/profile";
+import { hex } from "./secure/crypto";
+import { StickManager } from "./espnow/stick";
+import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
 const WCH_VENDOR_ID = 0x1A86;
@@ -68,9 +76,13 @@ interface ProjectViewLike {
 let transport: SerialTransport | null = null;
 let consolePanel: ConsolePanel | null = null;
 let busy = false;
-/** The Bluetooth connection (null = none). Console frames of the board arrive through it. */
-let bleLink: BleLink | null = null;
-/** localStorage key of the Download connection preference ("usb" | "ble"). */
+/** The serial port of the USB connection (the radio stick setup remembers its identity). */
+let usbPort: SerialPortLike | null = null;
+/** The wireless connection (null = none). Console frames of the board arrive through it. */
+let activeConn: Connection | null = null;
+/** Log lines of a transport before its console panel exists (flushed into the panel when it opens). */
+let pendingLog: string[] = [];
+/** localStorage key of the Download connection preference (a transport id, "usb" | "ble" | "espnow"). */
 const CONNECTION_KEY = "espblocks.connection";
 
 /** The browser's localStorage or null when blocked. */
@@ -78,11 +90,8 @@ function storage(): Storage | null {
     try { return localStorage; } catch (e) { return null; }
 }
 const pins = new PinStore(storage());
-
-/** Web Bluetooth API of the browser or null. */
-function bluetoothApi(): BluetoothLike | null {
-    return (navigator as any).bluetooth || null;
-}
+const profile = new ProfileStore(storage());
+const stick = new StickManager(serialApi, storage());
 
 /** Readable name of the selected board for messages. */
 function boardTitle(): string {
@@ -90,20 +99,24 @@ function boardTitle(): string {
     return ({ iotbit: "iot:bit", matrixbit: "Matrix-bit", webbitv2: "Web-bit V2" } as { [k: string]: string })[id] || id;
 }
 
+/** What the transport plugins look at: the board and the browser. */
+function env(): Env {
+    return { board: selectedBoard(), boardTitle: boardTitle(), nav: navigator as any, storage: storage(), profile };
+}
+
 /** Whether Bluetooth upload can be offered for the selected board in this browser (with the reason when not). */
 function bleSupport() {
     return describeBleSupport(boardHasBle(selectedBoard()), boardTitle(), navigator as any);
 }
 
-/** The remembered connection mode of the Download button. */
-function connectionPref(): "usb" | "ble" | null {
-    const v = storage()?.getItem(CONNECTION_KEY);
-    return v === "usb" || v === "ble" ? v : null;
+/** The remembered transport of the Download button. */
+function connectionPref(): string | null {
+    return storage()?.getItem(CONNECTION_KEY) || null;
 }
 
-/** Remembers (or forgets) the connection mode. */
-function setConnectionPref(mode: "usb" | "ble" | null): void {
-    try { if (mode) storage()?.setItem(CONNECTION_KEY, mode); else storage()?.removeItem(CONNECTION_KEY); } catch (e) { /* ignore */ }
+/** Remembers (or forgets) the transport. */
+function setConnectionPref(id: string | null): void {
+    try { if (id) storage()?.setItem(CONNECTION_KEY, id); else storage()?.removeItem(CONNECTION_KEY); } catch (e) { /* ignore */ }
 }
 
 /** Returns the serial API of the browser or null. */
@@ -150,25 +163,52 @@ async function choosePort(): Promise<SerialPortLike> {
 /** Opens (or reuses) the connection and shows the console. */
 async function connect(): Promise<SerialTransport> {
     if (transport) return transport;
-    const t = new SerialTransport(await choosePort());
+    usbPort = await choosePort();
+    const t = new SerialTransport(usbPort);
     await t.open();
     transport = t;
     consolePanel = new ConsolePanel({
         stop: () => void t.write(new Uint8Array([0x03, 0x03])),
         reset: () => void (t.hardReset ? t.hardReset() : Promise.resolve()),
-        disconnect: () => void disconnect()
+        disconnect: () => void disconnectUsb()
     });
     consolePanel.setStatus("Board console (connected)");
     return t;
 }
 
-/** Closes the connection and removes the console. */
-async function disconnect(): Promise<void> {
+/** Closes the USB connection and removes the console. */
+async function disconnectUsb(): Promise<void> {
     const t = transport;
     transport = null;
     consolePanel?.dispose();
     consolePanel = null;
     if (t) await t.close();
+}
+
+/** Closes whatever connection is open (USB console or wireless link). */
+async function disconnectAll(): Promise<void> {
+    if (activeConn) {
+        const c = activeConn;
+        activeConn = null;
+        consolePanel?.dispose();
+        consolePanel = null;
+        await c.close();
+    } else {
+        await disconnectUsb();
+    }
+}
+
+/** Runs `work` in one raw REPL session over USB, restarts the board afterwards and returns to the console. */
+async function usbSession(title: string, work: (up: Uploader, board: string) => Promise<void>): Promise<void> {
+    const t = await connect();
+    consolePanel!.appendText(`--- ${title} ---\n`);
+    const repl = new RawRepl(t);
+    const up = new Uploader(repl, uploadRoot(), m => consolePanel!.appendText(m + "\n"));
+    await up.session(() => work(up, selectedBoard()));
+    repl.detach();
+    t.setDataHandler(d => consolePanel?.appendBytes(d));
+    await repl.softReset();                                      // boot.py reads the switch files again
+    consolePanel!.setStatus("Board console (running)");
 }
 
 /**
@@ -205,12 +245,8 @@ async function newBleConfig(board: string): Promise<{ pin: string; json: string 
 async function setBleOverUsb(enable: boolean): Promise<string> {
     const board = selectedBoard();
     if (enable && !boardHasBle(board)) throw new BleError(bleSupport().reason);
-    const t = await connect();
-    consolePanel!.appendText(enable ? "--- enable Bluetooth upload ---\n" : "--- disable Bluetooth upload ---\n");
-    const repl = new RawRepl(t);
-    const up = new Uploader(repl, uploadRoot(), m => consolePanel!.appendText(m + "\n"));
     const ble = enable ? await newBleConfig(board) : null;
-    await up.session(async () => {
+    await usbSession(enable ? "enable Bluetooth upload" : "disable Bluetooth upload", async up => {
         if (ble) {
             await up.installRuntime(RUNTIME_BUNDLE);
             await up.installBootstrap(board);
@@ -219,10 +255,6 @@ async function setBleOverUsb(enable: boolean): Promise<string> {
             await up.removeBleConfig();
         }
     });
-    repl.detach();
-    t.setDataHandler(d => consolePanel?.appendBytes(d));
-    await repl.softReset();                                      // boot.py reads /ble.json again
-    consolePanel!.setStatus("Board console (running)");
     if (ble) pins.setPending(ble.pin); else pins.clear();
     return ble ? ble.pin : "";
 }
@@ -232,124 +264,153 @@ const bleHost: BleHost = {
     support: bleSupport,
     enableOverUsb: () => setBleOverUsb(true),
     disableOverUsb: async () => { await setBleOverUsb(false); },
-    connectionPref,
-    setConnectionPref,
+    connectionPref: () => { const p = connectionPref(); return p === "ble" || p === "usb" ? p : null; },
+    setConnectionPref: (mode: "usb" | "ble" | null) => setConnectionPref(mode),
     forgetPins: () => pins.clear()
+};
+
+/** What the radio dialog may ask of the editor. */
+const radioHost: RadioHost = {
+    profile,
+    boardProblem: () => boardSupports(selectedBoard(), "espnow") ? "" : `The ${boardTitle()} cannot use ESP-NOW.`,
+    async enableOnBoard(name: string): Promise<void> {
+        const master = await profile.master();
+        if (!master) throw new BleError("Create an access code first.");
+        const json = JSON.stringify({ enabled: true, board: selectedBoard(), name, key: hex(master), rfchan: 1 });
+        await usbSession("enable radio upload", async (up, board) => {
+            await up.removeBridgeConfig();                      // a board is a stick OR a target, never both
+            await up.installRuntime(RUNTIME_BUNDLE);
+            await up.installBootstrap(board);
+            await up.installEspnowConfig(json);
+        });
+    },
+    async disableOnBoard(): Promise<void> {
+        await usbSession("disable radio upload", up => up.removeEspnowConfig());
+    },
+    async setupStick(): Promise<void> {
+        await usbSession("set up radio stick", async (up, board) => {
+            await up.removeEspnowConfig();                      // the stick holds no key
+            await up.installRuntime(RUNTIME_BUNDLE);
+            await up.installBootstrap(board);
+            await up.installBridgeConfig(JSON.stringify({ enabled: true, rfchan: 1 }));
+        });
+        if (usbPort) stick.remember(usbPort);
+        await disconnectUsb();                                   // the board now speaks the stick protocol, not the REPL
+    },
+    async disableStick(): Promise<void> {
+        await stick.close();                                     // the editor must not hold the port
+        await usbSession("leave radio stick role", up => up.removeBridgeConfig());   // the raw REPL entry ends the stick role (3 x Ctrl-C)
+        stick.forget();
+    },
+    connectionPref,
+    setConnectionPref
 };
 
 /** What the flasher dialog may ask of the editor. */
 const flasherHost: FlasherHost = {
-    choosePort, disconnect, installRuntime: installRuntimeNow, boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
+    choosePort, disconnect: disconnectAll, installRuntime: installRuntimeNow, boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
 };
 
-/** Adds the header button that opens the Bluetooth dialog (next to the board button). */
-function installBleButton(): HTMLButtonElement {
+/** Adds a header button (next to the board button). */
+function installHeaderButton(id: string, text: string, title: string, left: number, color: string, onClick: () => void): HTMLButtonElement {
     const b = document.createElement("button");
-    b.id = "esp-ble-button";
-    b.textContent = "Bluetooth";
-    b.title = "Upload programs over Bluetooth (set up once over USB)";
-    b.style.cssText = "position:fixed;left:490px;top:14px;z-index:1000;padding:6px 10px;border-radius:4px;border:0;" +
-        "background:#6a3d9a;color:#fff;font:bold 12px sans-serif;cursor:pointer";
-    b.addEventListener("click", () => openBluetoothDialog(bleHost));
+    b.id = id;
+    b.textContent = text;
+    b.title = title;
+    b.style.cssText = `position:fixed;left:${left}px;top:14px;z-index:1000;padding:6px 10px;border-radius:4px;border:0;` +
+        `background:${color};color:#fff;font:bold 12px sans-serif;cursor:pointer`;
+    b.addEventListener("click", onClick);
     document.body.appendChild(b);
     return b;
 }
 
-// ---- Bluetooth download -----------------------------------------------------------------------------------------------
+// ---- wireless download ------------------------------------------------------------------------------------------------
 
-/** Creates the console panel for a Bluetooth session (stop / reset / disconnect go over the link). */
-function openBleConsole(link: BleLink): ConsolePanel {
+/** Services the transport plugins use: log into the console, status line, boards list, PIN dialog. */
+const transportUi: TransportUi = {
+    log: m => { if (consolePanel) consolePanel.appendText(m + "\n"); else pendingLog.push(m); },
+    status: t => consolePanel?.setStatus(t),
+    async pickTarget(title: string, entries: TargetEntry[], note?: string) { return chooseTarget(title, entries, note); },
+    askPin: (name, wrong) => askPin(name, wrong)
+};
+
+/** Creates the console panel of a wireless connection (stop / reset / disconnect go over the link). */
+function openWirelessConsole(conn: Connection): ConsolePanel {
     consolePanel?.dispose();
     const panel = new ConsolePanel({
-        stop: () => void link.send(T.STOP).catch(() => { }),
-        reset: () => void resetBleBoard(link),
-        disconnect: () => void disconnectBle()
+        stop: () => void conn.stopProgram(),
+        reset: () => void conn.resetBoard().catch(e => consolePanel?.appendText("ERROR: " + explainBleError(e) + "\n")),
+        disconnect: () => void disconnectAll()
     });
-    panel.setStatus("Bluetooth: " + link.name);
+    panel.setStatus(conn.label);
     consolePanel = panel;
-    link.onConsole = d => consolePanel?.appendBytes(d);
-    link.onDisconnect = () => consolePanel?.setStatus("Bluetooth: connection lost (" + link.name + ")");
+    pendingLog.forEach(m => panel.appendText(m + "\n"));
+    pendingLog = [];
+    conn.attachConsole({
+        data: d => consolePanel?.appendBytes(d),
+        lost: () => consolePanel?.setStatus(`${conn.label}: connection lost`),
+        status: t => consolePanel?.setStatus(t)
+    });
     return panel;
 }
 
-/** Closes the Bluetooth connection and removes the console. */
-async function disconnectBle(): Promise<void> {
-    const l = bleLink;
-    bleLink = null;
-    consolePanel?.dispose();
-    consolePanel = null;
-    l?.disconnect();
-}
-
-/** PIN provider: the saved PIN is tried by the caller; this asks the user. */
-const pinPrompt = (name: string, wrong: boolean) => askPin(name, wrong);
-
-/** Re-opens the link after the board restarted and signs in again, so that program output reaches the console. */
-async function reconnectBle(link: BleLink): Promise<void> {
-    consolePanel?.setStatus("Bluetooth: board restarting ...");
-    await link.reconnect(15000);
-    const pin = await authenticate(link, pinPrompt, pins.get(link.name));
-    pins.set(link.name, pin);
-    consolePanel?.setStatus("Bluetooth: " + link.name + " (running)");
-}
-
-/** Console "Reset" button over Bluetooth: FINISH restarts the board, then the link comes back. */
-async function resetBleBoard(link: BleLink): Promise<void> {
-    try {
-        await link.request(T.FINISH, new Uint8Array(0), "restarting the board");
-        await link.waitForDisconnect(5000);
-        await reconnectBle(link);
-    } catch (e) {
-        consolePanel?.appendText("ERROR: " + explainBleError(e) + "\n");
+/** Opens a wireless connection: discovers boards when the transport does, lets the user pick one. */
+async function openWireless(id: string): Promise<Connection> {
+    const plugin = getTransport(id)!;
+    let target: TargetEntry | null = null;
+    if (plugin.discover) {
+        const found = await plugin.discover(env(), transportUi);
+        if (found.entries.length === 0) throw new BleError(`No board answered. Is it powered, in range and enabled for radio upload with this browser's access code?${found.note ? " " + found.note : ""}`);
+        target = found.entries.length === 1 ? found.entries[0] : await chooseTarget("Which board?", found.entries, found.note);
+        if (!target) throw new BleError("Cancelled: no board chosen.");
     }
+    return plugin.open(env(), target, transportUi);
 }
 
-/** Connects (choosing the board when needed) and returns an open link. */
-async function ensureBleLink(bt: BluetoothLike): Promise<BleLink> {
-    if (bleLink && bleLink.connected) return bleLink;
-    let device: BluetoothDeviceLike;
-    if (bleLink) device = bleLink.device;                       // same board: no chooser again
-    else device = await requestBoard(bt);
-    const link = bleLink || new BleLink(device);
-    await link.connect();
-    bleLink = link;
-    return link;
-}
-
-/** Uploads over Bluetooth: connect, PIN, runtime when needed, program, restart, console. */
-async function uploadOverBle(python: string, opts: pxt.editor.ExtensionOptions): Promise<void> {
-    const bt = bluetoothApi()!;
-    const link = await ensureBleLink(bt);
-    const panel = openBleConsole(link);
-    panel.setStatus("Uploading over Bluetooth ...");
-    panel.appendText("--- upload over Bluetooth to " + link.name + " ---\n");
-    const store = new BleFileStore(link, pinPrompt, pins.get(link.name));
-    store.onProgress = m => panel.appendText(m + "\n");
-    await new Uploader(store, "", m => panel.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
-    if (store.acceptedPin) pins.set(link.name, store.acceptedPin);
+/** Uploads over a wireless transport: connect, runtime when needed, program, restart, console. */
+async function uploadWireless(id: string, python: string, opts: pxt.editor.ExtensionOptions): Promise<void> {
+    const plugin = getTransport(id)!;
+    let conn = activeConn && activeConn.alive() && activeConn.id === id ? activeConn : null;
+    if (!conn) {
+        await disconnectAll();
+        conn = await openWireless(id);
+        activeConn = conn;
+    }
+    const panel = openWirelessConsole(conn);
+    panel.setStatus(`Uploading over ${plugin.label} ...`);
+    panel.appendText(`--- upload over ${plugin.label} to ${conn.label.replace(/^[^:]*: /, "")} ---\n`);
+    await new Uploader(conn.store, conn.uploadRoot, m => panel.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
     panel.appendText("Program sent. The board restarts ...\n");
     try {
-        await reconnectBle(link);
-        notify(opts, "Program uploaded over Bluetooth.");
+        await conn.afterUpload();
+        notify(opts, `Program uploaded over ${plugin.label}.`);
     } catch (e) {
-        panel.setStatus("Bluetooth: uploaded, console not reconnected");
-        notify(opts, "Program uploaded over Bluetooth, but the console could not reconnect: " + explainBleError(e));
+        panel.setStatus(`${plugin.label}: uploaded, console not reconnected`);
+        notify(opts, `Program uploaded over ${plugin.label}, but the console could not reconnect: ${explainBleError(e)}`);
     }
 }
 
-/** Decides USB or Bluetooth for this Download; null = cancelled. */
-async function pickConnection(): Promise<"usb" | "ble" | null> {
+/** Uploads over the USB cable (raw REPL), like the Download button always did. */
+async function uploadUsb(python: string, opts: pxt.editor.ExtensionOptions): Promise<void> {
+    const conn = await getTransport("usb")!.open(env(), null, transportUi);
+    consolePanel!.setStatus("Uploading ...");
+    consolePanel!.appendText("--- upload ---\n");
+    await new Uploader(conn.store, conn.uploadRoot, m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
+    await conn.afterUpload();
+    notify(opts, "Program uploaded.");
+}
+
+/** Decides the transport of this Download (id); null = cancelled. */
+async function pickTransport(): Promise<string | null> {
     if (transport) return "usb";                                  // a USB console is open: keep using it
-    if (bleLink && bleLink.connected) return "ble";
-    const support = bleSupport();
-    const pref = connectionPref();
-    if (pref === "ble") return "ble";
-    if (pref === "usb" || !pins.hasAny()) return "usb";           // Bluetooth was never set up: behave exactly as before
-    if (!serialApi()) return "ble";
-    const answer = await chooseConnection({ ble: support, serialOk: true });
+    if (activeConn && activeConn.alive()) return activeConn.id;
+    const list = listTransports(env());
+    const auto = autoChoice(list, connectionPref());
+    if (auto) return auto.id;
+    const answer = await chooseTransport(list, id => id === "ble" ? openBluetoothDialog(bleHost) : openRadioDialog(radioHost));
     if (!answer) return null;
-    if (answer.remember) setConnectionPref(answer.mode);
-    return answer.mode;
+    if (answer.remember) setConnectionPref(answer.id);
+    return answer.id;
 }
 
 /** Shows a notification and records it for the tests (window.__espNotices). */
@@ -364,6 +425,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
     if (busy) return;
     busy = true;
     const pv = opts.projectView as unknown as ProjectViewLike;
+    let id: string | null = null;
     try {
         const { python, errors } = await currentPython(pv);
         if (python === undefined) {
@@ -375,36 +437,28 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
             notify(opts, "Not supported on the board yet: " + issues.map(i => `line ${i.line}: ${i.message}`).join("; "));
             return;
         }
-        const mode = await pickConnection();
-        if (mode === null) return;
-        if (mode === "ble") {
-            if (!bleSupport().ok || !bluetoothApi()) {
-                notify(opts, "Bluetooth upload is not available: " + bleSupport().reason);
+        id = await pickTransport();
+        if (id === null) return;
+        if (id !== "usb") {
+            const a = listTransports(env()).find(e => e.plugin.id === id)!.availability;
+            if (a.state === "unavailable") {
+                notify(opts, `${getTransport(id)!.label} upload is not available: ${a.reason}`);
                 return;
             }
-            await uploadOverBle(python, opts);
+            await uploadWireless(id, python, opts);
             return;
         }
         if (!serialApi()) {
             downloadBytes("espblocks-program.zip", buildFallbackZip(python, selectedBoard(), RUNTIME_BUNDLE));
             notify(opts, "This browser has no Web Serial: downloaded a ZIP with the program and instructions." +
-                (boardHasBle(selectedBoard()) && !bluetoothApi() ? " " + bleSupport().reason : ""));
+                (boardHasBle(selectedBoard()) && !(navigator as any).bluetooth ? " " + bleSupport().reason : ""));
             return;
         }
-        const t = await connect();
-        consolePanel!.setStatus("Uploading ...");
-        consolePanel!.appendText("--- upload ---\n");
-        const repl = new RawRepl(t);
-        await new Uploader(repl, uploadRoot(), m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
-        repl.detach();
-        t.setDataHandler(d => consolePanel?.appendBytes(d));       // console takes over the stream
-        await repl.softReset();                                      // runs main.py -> the program
-        consolePanel!.setStatus("Board console (running)");
-        notify(opts, "Program uploaded.");
+        await uploadUsb(python, opts);
     } catch (e) {
-        const viaBle = !transport && (bleLink !== null || connectionPref() === "ble");
-        notify(opts, "Upload failed: " + (viaBle ? explainBleError(e) : (e && (e as Error).message || e)) +
-            (viaBle ? "" : ". A new board needs MicroPython first: use the Flash firmware button."));
+        const wireless = id !== null && id !== "usb";
+        notify(opts, "Upload failed: " + (wireless ? explainBleError(e) : (e && (e as Error).message || e)) +
+            (wireless ? "" : ". A new board needs MicroPython first: use the Flash firmware button."));
         consolePanel?.appendText("ERROR: " + e + "\n");
     } finally {
         busy = false;
@@ -414,10 +468,20 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
 pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
     pxt.debug("loading ESPBlocks target extensions...");
     installBoardMemory();
+    registerBuiltinTransports({
+        usb: {
+            connect, uploadRoot,
+            consoleSink: () => ({ data: d => consolePanel?.appendBytes(d), lost: () => { }, status: t => consolePanel?.setStatus(t) }),
+            disconnect: disconnectUsb
+        },
+        ble: { pins },
+        espnow: { profile, stick }
+    });
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
-    installBleButton();
-    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect: () => bleLink ? disconnectBle() : disconnect(), projectView: opts.projectView };   // test hook
+    installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", 490, "#6a3d9a", () => openBluetoothDialog(bleHost));
+    installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", 580, "#2e7d32", () => openRadioDialog(radioHost));
+    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)
     });

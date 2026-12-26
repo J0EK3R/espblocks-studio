@@ -44,18 +44,18 @@ export function explainBleError(e: unknown): string {
 }
 
 /** Creates an element with a style string and children. */
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = "", props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = "", props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
     const e = Object.assign(document.createElement(tag), props);
     if (css) e.style.cssText = css;
     e.append(...kids);
     return e;
 }
 
-const BOX_CSS = "background:#fff;color:#1b2a2a;border-radius:8px;width:440px;max-width:94vw;padding:16px 20px;font:14px/1.45 sans-serif;box-shadow:0 4px 24px rgba(0,0,0,.5)";
-const BTN_CSS = "padding:6px 12px;border-radius:4px;border:0;background:#0b7a75;color:#fff;font:bold 13px sans-serif;cursor:pointer";
+export const BOX_CSS = "background:#fff;color:#1b2a2a;border-radius:8px;width:440px;max-width:94vw;padding:16px 20px;font:14px/1.45 sans-serif;box-shadow:0 4px 24px rgba(0,0,0,.5)";
+export const BTN_CSS = "padding:6px 12px;border-radius:4px;border:0;background:#0b7a75;color:#fff;font:bold 13px sans-serif;cursor:pointer";
 
 /** Opens a modal overlay (z-index above the editor) holding `box`; returns a function that removes it. */
-function modal(id: string, box: HTMLElement): () => void {
+export function modal(id: string, box: HTMLElement): () => void {
     const overlay = el("div", "position:fixed;inset:0;z-index:2100;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center", { id });
     overlay.appendChild(box);
     document.body.appendChild(overlay);
@@ -76,31 +76,6 @@ export function askPin(deviceName: string, wrong: boolean): Promise<string | nul
         cancel.addEventListener("click", () => done(null));
         input.addEventListener("keydown", ev => { if (ev.key === "Enter") ok.click(); });
         input.focus();
-    });
-}
-
-/** What the connection chooser needs to know. */
-export interface ChooserState {
-    ble: BleSupport;
-    serialOk: boolean;
-}
-
-/** Asks "USB cable" or "Bluetooth". `remember` tells whether to keep the answer. Resolves null when cancelled. */
-export function chooseConnection(state: ChooserState): Promise<{ mode: "usb" | "ble"; remember: boolean } | null> {
-    return new Promise(resolve => {
-        const remember = el("input", "", { id: "esp-conn-remember", type: "checkbox", checked: false });
-        const usb = el("button", BTN_CSS, { id: "esp-conn-usb", textContent: "USB cable", disabled: !state.serialOk });
-        const ble = el("button", BTN_CSS, { id: "esp-conn-ble", textContent: "Bluetooth", disabled: !state.ble.ok, title: state.ble.reason });
-        const cancel = el("button", BTN_CSS + ";background:#777", { id: "esp-conn-cancel", textContent: "Cancel" });
-        const why = el("p", "color:#7a4a00;margin:6px 0", { id: "esp-conn-why", textContent: state.ble.ok ? "" : "Bluetooth: " + state.ble.reason });
-        const box = el("div", BOX_CSS, {}, el("h3", "margin:0 0 8px", { textContent: "Send the program how?" }),
-            el("div", "display:flex;gap:6px", {}, usb, ble, cancel), why,
-            el("label", "display:block;margin-top:6px", {}, remember, " Remember my choice (change it in the Bluetooth dialog)"));
-        const close = modal("esp-conn", box);
-        const done = (mode: "usb" | "ble" | null) => { close(); resolve(mode ? { mode, remember: remember.checked } : null); };
-        usb.addEventListener("click", () => done("usb"));
-        ble.addEventListener("click", () => done("ble"));
-        cancel.addEventListener("click", () => done(null));
     });
 }
 

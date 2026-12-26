@@ -84,11 +84,14 @@ export class RawRepl {
         }
     }
 
-    /** Interrupts a running program and switches the board into raw REPL mode. */
+    /**
+     * Interrupts a running program and switches the board into raw REPL mode. Three Ctrl-C: the third one also ends the
+     * radio stick role of a board (docs/espnow-bridge-protocol.md), which only listens for three in a row.
+     */
     async enter(): Promise<void> {
         this.attach();
         this.buffer = new Uint8Array(0);
-        await this.transport.write(new Uint8Array([0x0D, CTRL_C, CTRL_C]));
+        await this.transport.write(new Uint8Array([0x0D, CTRL_C, CTRL_C, CTRL_C]));
         await new Promise(r => setTimeout(r, 100));
         this.buffer = new Uint8Array(0);            // drop the banner/echo of the interrupt
         await this.transport.write(new Uint8Array([CTRL_A]));

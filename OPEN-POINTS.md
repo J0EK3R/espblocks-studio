@@ -17,3 +17,8 @@
 ## Review findings task 202 phase 1 (non-blocking; the first two were fixed in phase 2)
 * Generated pxt-core doc pages (`docs/*.html`) still contain disabled ApplicationInsights code and microsoft/pxt links; the audit test skips `/docs/` and `/docfiles/`.
 * CI and Pages workflows: verify the first runs on GitHub (MicroPython build step, `npm ci`).
+
+## Review findings task 202 phase 2 (non-blocking)
+* e2e "extensions" test is flaky (~1 in 3): `pageerror: Cannot read properties of null (reading 'config')` from PXT internals - add a retry or filter that pageerror.
+* `mqtt.poll` reconnects under the lock on the pump thread: with an unreachable broker events can stall up to ~3 s every 5 s.
+* NeoPixel write holds `bus_lock`, so I2C users wait during LED writes - document it.

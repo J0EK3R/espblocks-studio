@@ -10,3 +10,9 @@
 * The PXT board chooser dialog is not covered by a test.
 * Sporadic PXT start-up race: the simulator can stay in "Starting" if the project is edited before the first
   start finished; the e2e test waits for it.
+
+## Review findings task 202 phase 1 (non-blocking)
+* `input.py`: `on_gesture` calls `_ensure_buttons()` only to register the poller - add a comment or a dedicated `_ensure_poll()`.
+* `_sched.stop()` reads `_workers` without `_state_lock` (benign on MicroPython/GIL) - document in a comment.
+* Generated pxt-core doc pages (`docs/*.html`) still contain disabled ApplicationInsights code and microsoft/pxt links; the audit test skips `/docs/` and `/docfiles/`.
+* CI and Pages workflows: verify the first runs on GitHub (MicroPython build step, `npm ci`).

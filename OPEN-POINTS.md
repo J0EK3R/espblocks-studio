@@ -33,3 +33,8 @@
 ## Review findings task 202 flasher (non-blocking)
 * Notice texts of the bundled esptool stub, pako and atob-lite are named in THIRD_PARTY.md but not shipped.
 * The `/Sync/` error regex is broad and may mislabel unrelated errors.
+
+## Review findings task 202 boards (non-blocking)
+* Old projects without the `hw` dependency: simulator shows iot:bit while upload uses the remembered board - show a notification in `downloadFlow` (extension.ts ~158).
+* Web-bit V2: `light_level()` (ADC2) raises a raw OSError while WiFi is active - give a clear message in `_adc_level` (input.py).
+* Running `npm test` after `npm run build:pages` without a fresh `npm run build` fails conformance ("pxsim is not defined") - document the order build -> test -> pages.

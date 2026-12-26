@@ -1,0 +1,8 @@
+{
+ "duration": 480,
+ "actions": [],
+ "perKind": {
+  "led.set": 12,
+  "oled.text": 2
+ }
+}

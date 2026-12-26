@@ -16,6 +16,7 @@ def use(name):
     _name = name
     _cfg = None
     _i2c = None
+    cfg()   # import the pin table now, in the main thread (imports are not thread safe)
 
 
 def cfg():

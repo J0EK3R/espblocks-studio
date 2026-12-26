@@ -29,6 +29,8 @@ class Stopped(Exception):
 
 # one lock for all I2C traffic and NeoPixel writes
 bus_lock = _thread.allocate_lock()
+# serialises the lazy creation of hardware objects (imports are not thread safe)
+init_lock = _thread.allocate_lock()
 _state_lock = _thread.allocate_lock()
 _stop = False
 _workers = 0

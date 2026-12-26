@@ -1,0 +1,12 @@
+// hello: text, number, OLED drawing and LED colours from the "on start" code.
+basic.showString("Hello")
+basic.showNumber(42)
+oled.showText("Hi", 10, 20)
+oled.drawRect(1, 2, 30, 10, true)
+oled.drawLine(0, 0, 127, 63)
+oled.setPixel(5, 6, true)
+led.setColor(0, Colors.Red)
+led.showColor(led.rgb(0, 128, 255))
+led.setBrightness(64)
+led.rainbow()
+led.clear()

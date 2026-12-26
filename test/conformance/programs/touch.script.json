@@ -1,0 +1,3 @@
+{ "duration": 400, "actions": [
+  { "t": 100, "do": "touch", "arg": 3 }, { "t": 200, "do": "untouch", "arg": 3 }
+] }

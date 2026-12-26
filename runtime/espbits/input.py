@@ -33,10 +33,13 @@ def _ensure_buttons():
     """Creates the button pins on first use."""
     global _pins
     if _pins is None:
-        c = _board.cfg()
-        _pins = {1: machine.Pin(c.BUTTON_A, machine.Pin.IN, machine.Pin.PULL_UP),
-                 2: machine.Pin(c.BUTTON_B, machine.Pin.IN, machine.Pin.PULL_UP)}
-        _sched.add_poller(poll)
+        with _sched.init_lock:
+            if _pins is None:
+                c = _board.cfg()
+                pins = {1: machine.Pin(c.BUTTON_A, machine.Pin.IN, machine.Pin.PULL_UP),
+                        2: machine.Pin(c.BUTTON_B, machine.Pin.IN, machine.Pin.PULL_UP)}
+                _sched.add_poller(poll)
+                _pins = pins
     return _pins
 
 
@@ -44,9 +47,12 @@ def _ensure_pads():
     """Creates the touch pads and records their idle level."""
     global _pad_objs, _pad_base
     if _pad_objs is None:
-        _pad_objs = [machine.TouchPad(machine.Pin(p)) for p in _board.cfg().TOUCH_PINS]
-        _pad_base = [t.read() for t in _pad_objs]
-        _sched.add_poller(poll)
+        with _sched.init_lock:
+            if _pad_objs is None:
+                pads = [machine.TouchPad(machine.Pin(p)) for p in _board.cfg().TOUCH_PINS]
+                _pad_base = [t.read() for t in pads]
+                _sched.add_poller(poll)
+                _pad_objs = pads
     return _pad_objs
 
 

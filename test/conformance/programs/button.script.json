@@ -1,0 +1,5 @@
+{ "duration": 700, "actions": [
+  { "t": 100, "do": "press", "arg": 1 }, { "t": 160, "do": "release", "arg": 1 },
+  { "t": 250, "do": "press", "arg": 1 }, { "t": 310, "do": "release", "arg": 1 },
+  { "t": 400, "do": "press", "arg": 2 }, { "t": 460, "do": "release", "arg": 2 }
+] }

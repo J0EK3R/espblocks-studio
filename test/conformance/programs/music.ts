@@ -1,0 +1,10 @@
+// music: tones, rests and a melody at a very fast tempo, then stop.
+music.setTempo(6000)
+music.playTone(Note.C, 40)
+music.rest(20)
+music.playMelody(Melodies.PowerUp)
+music.ringTone(Note.A)
+basic.pause(30)
+music.stopAllSounds()
+serial.writeLine("done")
+serial.writeValue("x", 1.5)

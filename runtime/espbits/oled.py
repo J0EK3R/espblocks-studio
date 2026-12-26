@@ -59,17 +59,17 @@ def _ensure():
     """Creates frame buffer and device on first use."""
     global _fb, _buf, _dev
     if _fb is None:
-        c = _board.cfg()
-        _buf = bytearray(c.OLED_WIDTH * c.OLED_HEIGHT // 8)
-        _fb = framebuf.FrameBuffer(_buf, c.OLED_WIDTH, c.OLED_HEIGHT, framebuf.MONO_VLSB)
-        _dev = Display(_board.i2c(), c.OLED_ADDR, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
-        _sched.bus_lock.acquire()
-        try:
-            _dev.init()
-        finally:
-            _sched.bus_lock.release()
-        _sched.add_poller(flush_poll)
-        _sched.add_cleanup(flush)
+        with _sched.init_lock:
+            if _fb is None:
+                c = _board.cfg()
+                _buf = bytearray(c.OLED_WIDTH * c.OLED_HEIGHT // 8)
+                fb = framebuf.FrameBuffer(_buf, c.OLED_WIDTH, c.OLED_HEIGHT, framebuf.MONO_VLSB)
+                _dev = Display(_board.i2c(), c.OLED_ADDR, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
+                with _sched.bus_lock:
+                    _dev.init()
+                _sched.add_poller(flush_poll)
+                _sched.add_cleanup(flush)
+                _fb = fb    # published last: other threads test _fb without the lock
     return _fb
 
 

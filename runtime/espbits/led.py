@@ -13,10 +13,12 @@ def _ensure():
     """Creates the NeoPixel object on first use."""
     global _np, _colors
     if _np is None:
-        c = _board.cfg()
-        _np = neopixel.NeoPixel(machine.Pin(c.LED_PIN), c.LED_COUNT)
-        _colors = [0] * c.LED_COUNT
-        _sched.add_cleanup(clear)
+        with _sched.init_lock:
+            if _np is None:
+                c = _board.cfg()
+                _colors = [0] * c.LED_COUNT
+                _sched.add_cleanup(_off)
+                _np = neopixel.NeoPixel(machine.Pin(c.LED_PIN), c.LED_COUNT)   # published last
     return _np
 
 
@@ -75,6 +77,13 @@ def rainbow():
     set_color(0, 0xFF0000)
     set_color(1, 0x00FF00)
     set_color(2, 0x0000FF)
+
+
+def _off():
+    """Switches all LEDs off without a trace entry (used when the program stops)."""
+    for i in range(len(_colors)):
+        _colors[i] = 0
+    _show()
 
 
 def clear():

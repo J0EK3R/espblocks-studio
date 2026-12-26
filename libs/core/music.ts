@@ -57,7 +57,7 @@ namespace music {
     //% blockId=music_play_tone block="play tone %frequency|for %ms|ms"
     //% ms.shadow=timePicker
     //% weight=100
-    //% shim=music::playTone
+    //% shim=music::playTone async
     export function playTone(frequency: number, ms: number): void { }
 
     /**
@@ -76,7 +76,7 @@ namespace music {
     //% blockId=music_rest block="rest (ms) %ms"
     //% ms.shadow=timePicker
     //% weight=80
-    //% shim=music::rest
+    //% shim=music::rest async
     export function rest(ms: number): void { }
 
     /**
@@ -93,7 +93,7 @@ namespace music {
      */
     //% blockId=music_play_melody block="play melody %melody"
     //% weight=60
-    //% shim=music::playMelody
+    //% shim=music::playMelody async
     export function playMelody(melody: Melodies): void { }
 
     /**

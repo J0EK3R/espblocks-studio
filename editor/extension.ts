@@ -2,13 +2,135 @@
 /// <reference path="../node_modules/pxt-core/built/pxtcompiler.d.ts" />
 /// <reference path="../node_modules/pxt-core/built/pxtlib.d.ts" />
 /// <reference path="../node_modules/pxt-core/localtypings/pxteditor.d.ts" />
-pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
-    (window as any).__espOpts = opts;
-    return Promise.resolve({
-        onDownloadButtonClick: async () => { console.log("DOWNLOAD CLICKED"); },
-        deployAsync: async (r: pxtc.CompileResult) => {
-            (window as any).__espDeploy = r;
-            console.log("DEPLOY", Object.keys(r), Object.keys(r.outfiles || {}));
+// extension.ts - editor extension of the ESPBlocks target.
+//
+// PXT calls pxt.editor.initExtensionsAsync once. We replace the Download button action
+// (onDownloadButtonClick): convert the project to Python, check it, then upload it over
+// Web Serial (raw REPL) - or offer a ZIP when Web Serial is unavailable.
+
+import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
+import { RawRepl } from "./webserial/rawrepl";
+import { Uploader } from "./webserial/uploader";
+import { SerialTransport, SerialPortLike } from "./webserial/transport";
+import { lintPython } from "./webserial/lint";
+import { ConsolePanel } from "./console";
+import { tsToPython } from "./pyconvert";
+import { buildFallbackZip, downloadBytes } from "./fallback";
+
+/** USB vendor id of the WCH CH340/CH9102 USB-serial chips used on these boards. */
+const WCH_VENDOR_ID = 0x1A86;
+const DEFAULT_BOARD = "iotbit";
+
+/** The part of the project view API we call (not all of it is in the public typings). */
+interface ProjectViewLike {
+    editor: { saveToTypeScriptAsync(): Promise<string> };
+    editorFile: { content: string };
+    isPythonActive(): boolean;
+    saveFileAsync(): Promise<void>;
+    saveCurrentSourceAsync(): Promise<void>;
+}
+
+let transport: SerialTransport | null = null;
+let consolePanel: ConsolePanel | null = null;
+let busy = false;
+
+/** Returns the serial API of the browser or null. */
+function serialApi(): { getPorts(): Promise<SerialPortLike[]>; requestPort(o?: any): Promise<SerialPortLike> } | null {
+    return (navigator as any).serial || null;
+}
+
+/** Name of the selected board variant (defaults to the iot:bit). */
+function selectedBoard(): string {
+    return pxt.hwVariant || DEFAULT_BOARD;
+}
+
+/** Returns the Python text of the current project (what the Python tab shows). */
+async function currentPython(pv: ProjectViewLike): Promise<{ python?: string; errors: string[] }> {
+    await pv.saveFileAsync();
+    if (pv.isPythonActive()) {
+        await pv.saveCurrentSourceAsync();
+        return { python: pv.editorFile.content, errors: [] };
+    }
+    const ts = await pv.editor.saveToTypeScriptAsync();
+    return tsToPython(ts);
+}
+
+/** Lets the user pick the port (remembered ports are reused without a dialog). */
+async function choosePort(): Promise<SerialPortLike> {
+    const api = serialApi()!;
+    const known = await api.getPorts();
+    if (known.length === 1) return known[0];
+    return api.requestPort({ filters: [{ usbVendorId: WCH_VENDOR_ID }] }).catch(() => api.requestPort());
+}
+
+/** Opens (or reuses) the connection and shows the console. */
+async function connect(): Promise<SerialTransport> {
+    if (transport) return transport;
+    const t = new SerialTransport(await choosePort());
+    await t.open();
+    transport = t;
+    consolePanel = new ConsolePanel({
+        stop: () => void t.write(new Uint8Array([0x03, 0x03])),
+        reset: () => void (t.hardReset ? t.hardReset() : Promise.resolve()),
+        disconnect: () => void disconnect()
+    });
+    consolePanel.setStatus("Board console (connected)");
+    return t;
+}
+
+/** Closes the connection and removes the console. */
+async function disconnect(): Promise<void> {
+    const t = transport;
+    transport = null;
+    consolePanel?.dispose();
+    consolePanel = null;
+    if (t) await t.close();
+}
+
+/** The Download button. */
+async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
+    if (busy) return;
+    busy = true;
+    const pv = opts.projectView as unknown as ProjectViewLike;
+    try {
+        const { python, errors } = await currentPython(pv);
+        if (python === undefined) {
+            opts.showNotification("Cannot convert the program to Python: " + errors.join("; "));
+            return;
         }
+        const issues = lintPython(python);
+        if (issues.length) {
+            opts.showNotification("Not supported on the board yet: " + issues.map(i => `line ${i.line}: ${i.message}`).join("; "));
+            return;
+        }
+        if (!serialApi()) {
+            downloadBytes("espblocks-program.zip", buildFallbackZip(python, selectedBoard(), RUNTIME_BUNDLE));
+            opts.showNotification("This browser has no Web Serial: downloaded a ZIP with the program and instructions.");
+            return;
+        }
+        const t = await connect();
+        consolePanel!.setStatus("Uploading ...");
+        consolePanel!.appendText("--- upload ---\n");
+        const repl = new RawRepl(t);
+        await new Uploader(repl, "", m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
+        repl.detach();
+        t.setDataHandler(d => consolePanel?.appendBytes(d));       // console takes over the stream
+        await repl.softReset();                                      // runs main.py -> the program
+        consolePanel!.setStatus("Board console (running)");
+        opts.showNotification("Program uploaded.");
+    } catch (e) {
+        opts.showNotification("Upload failed: " + (e && (e as Error).message || e));
+        consolePanel?.appendText("ERROR: " + e + "\n");
+    } finally {
+        busy = false;
+    }
+}
+
+pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
+    pxt.debug("loading ESPBlocks target extensions...");
+    if (!pxt.hwVariant) pxt.setHwVariant(DEFAULT_BOARD);
+    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect };   // test hook
+    return Promise.resolve({
+        onDownloadButtonClick: () => downloadFlow(opts)
     });
 };

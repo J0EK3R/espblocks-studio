@@ -23,7 +23,15 @@ def _init():
     global _ready, _ok
     if _ready:
         return _ok
-    _ready = True
+    with _sched.init_lock:
+        if not _ready:
+            _ok = _probe()
+            _ready = True
+    return _ok
+
+
+def _probe():
+    """Talks to the sensor; returns True when it answers."""
     i2c = _board.i2c()
     addr = _board.cfg().IMU_ADDR
     _sched.bus_lock.acquire()
@@ -33,12 +41,11 @@ def _init():
         i2c.writeto_mem(addr, CTRL1, b"\x40")   # address auto increment
         i2c.writeto_mem(addr, CTRL2, b"\x16")   # +-4 g, 125 Hz
         i2c.writeto_mem(addr, CTRL7, b"\x01")   # accelerometer on
-        _ok = True
+        return True
     except OSError:
-        _ok = False
+        return False
     finally:
         _sched.bus_lock.release()
-    return _ok
 
 
 def read_mg():

@@ -13,6 +13,9 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 
+/** Libraries every test program may use (the bundled non-hardware packages). */
+const DEFAULT_DEPS = { core: "*", oled: "*", led: "*" };
+
 let initialised = false;
 
 /**
@@ -36,6 +39,7 @@ class MemoryHost {
     /** @param {Object<string,string>} files user project files */
     constructor(files) {
         this.files = files;
+        this.deps = null;
         this.common = JSON.parse(fs.readFileSync(
             path.join(ROOT, "node_modules/pxt-core/built/pxt-common.json"), "utf8"));
     }
@@ -44,7 +48,7 @@ class MemoryHost {
             if (filename === "pxt.json") {
                 return JSON.stringify({
                     name: "program", description: "", public: true,
-                    dependencies: this.deps || { core: "*" },
+                    dependencies: this.deps || DEFAULT_DEPS,
                     files: Object.keys(this.files)
                 });
             }

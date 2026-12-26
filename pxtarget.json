@@ -38,7 +38,7 @@
     },
     "simulator": {
         "autoRun": true,
-        "aspectRatio": 1.3
+        "aspectRatio": 0.95
     },
     "appTheme": {
         "boardName": "ESP32 board",
@@ -51,7 +51,24 @@
         "hasReferenceDocs": false,
         "allowPackageExtensions": true,
         "docMenu": [],
-        "extendEditor": true
+        "extendEditor": true,
+        "logo": "./static/logo.svg",
+        "portraitLogo": "./static/logo.svg",
+        "docsLogo": "./static/logo.svg",
+        "cardLogo": "./static/icon.svg",
+        "appLogo": "./static/icon.svg",
+        "footerLogo": "./static/logo.svg",
+        "logoUrl": "./",
+        "organization": "",
+        "organizationUrl": "",
+        "organizationLogo": "",
+        "organizationWideLogo": "",
+        "privacyUrl": "",
+        "termsOfUseUrl": "",
+        "githubUrl": "https://github.com/J0EK3R/espblocks-studio",
+        "invertedMenu": false,
+        "selectLanguage": false,
+        "showProjectSettings": true
     },
     "uploadDocs": false,
     "variants": {

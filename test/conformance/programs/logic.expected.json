@@ -1,0 +1,32 @@
+[
+ [
+  "oled.clear"
+ ],
+ [
+  "oled.text",
+  0,
+  0,
+  "6"
+ ],
+ [
+  "oled.clear"
+ ],
+ [
+  "oled.text",
+  0,
+  0,
+  "4"
+ ],
+ [
+  "oled.text",
+  0,
+  16,
+  "n=4"
+ ],
+ [
+  "oled.text",
+  0,
+  24,
+  "3"
+ ]
+]

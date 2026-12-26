@@ -41,7 +41,7 @@ namespace basic {
     //% blockId=basic_pause block="pause (ms) %ms"
     //% ms.shadow=timePicker
     //% weight=70 blockGap=8
-    //% shim=basic::pause
+    //% shim=basic::pause async
     export function pause(ms: number): void { }
 
     /**

@@ -19,8 +19,10 @@ def _ensure():
     """Creates the PWM output on first use."""
     global _pwm
     if _pwm is None:
-        _pwm = machine.PWM(machine.Pin(_board.cfg().BUZZER_PIN), freq=1000, duty_u16=0)
-        _sched.add_cleanup(_silence)
+        with _sched.init_lock:
+            if _pwm is None:
+                _sched.add_cleanup(_silence)
+                _pwm = machine.PWM(machine.Pin(_board.cfg().BUZZER_PIN), freq=1000, duty_u16=0)
     return _pwm
 
 

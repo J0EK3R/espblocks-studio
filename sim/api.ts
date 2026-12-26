@@ -166,10 +166,24 @@ namespace pxsim {
             [[587, 1], [494, 1], [392, 2]]
         ];
         let tempoBpm = 120;
+        /**
+         * Plays a melody. A blocking shim may only call getResume() once, so the notes are
+         * chained with timeouts instead of calling thread.pause() repeatedly.
+         */
         export function playMelody(melody: number): void {
             const notes = MELODIES[melody] || [];
             const beatMs = 60000 / tempoBpm;
-            for (const n of notes) playTone(n[0], Math.round(beatMs * n[1] / 4));
+            const resume = getResume();
+            let i = 0;
+            const next = () => {
+                if (i >= notes.length) { board().setTone(0); resume(); return; }
+                const n = notes[i++];
+                const ms = Math.round(beatMs * n[1] / 4);
+                board().record("tone", n[0], ms);
+                board().setTone(n[0]);
+                setTimeout(() => { board().setTone(0); next(); }, ms);
+            };
+            next();
         }
         export function setTempo(bpm: number): void { tempoBpm = bpm; }
         export function tempo(): number { return tempoBpm; }

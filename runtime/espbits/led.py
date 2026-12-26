@@ -63,6 +63,11 @@ def rgb(red, green, blue):
     return (_clamp(red) << 16) | (_clamp(green) << 8) | _clamp(blue)
 
 
+def colors(color):
+    """Colour picker block: returns the chosen colour unchanged."""
+    return int(color)
+
+
 def set_brightness(brightness):
     """Sets the global brightness 0..255."""
     global _brightness

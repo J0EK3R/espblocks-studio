@@ -1,0 +1,34 @@
+# iot:bit pin map and verification
+
+Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6 (task reference material).
+"Confirmed" means: read from the pin map and the schematic. Nothing here is verified on real hardware yet
+(see `docs/hardware-test.md`).
+
+## On-board peripherals
+
+| Function | GPIO / address | Status |
+| --- | --- | --- |
+| I2C SDA / SCL | GPIO23 (P20) / GPIO22 (P19) | confirmed |
+| OLED | I2C 0x3C, **SSD1306** per schematic (SH1106 is the alternate, 2 column offset) | confirmed by schematic; chip fitted on the user board unverified |
+| IMU QMI8658C | I2C 0x6B | confirmed; register init values written from memory, unverified |
+| Magnetometer MMC5603NJ | I2C 0x30 | confirmed, unused |
+| Unknown device | I2C 0x7E | unknown, ignored |
+| WS2812 x3 (RGB) | GPIO17 (P7 "PIXELS") | confirmed |
+| Buzzer (NPN driven) | GPIO16 (P6 "BUZZ") | confirmed |
+| Button A / B (active low) | GPIO0 (P5) / GPIO2 (P11) | confirmed; GPIO0 is a strapping pin (boot), B is held at boot for safe mode |
+| Light sensor ALS-PT19 | GPIO39 (P4) | confirmed, ADC polarity unverified |
+| Microphone / sound | GPIO36 (P10, input only) | confirmed, level scaling unverified |
+| Touch P / Y / T / H / O / N | GPIO27 / 14 / 12 / 13 / 15 / 4 | confirmed; thresholds (idle * 0.7) unverified; GPIO12 is a strapping pin |
+
+## Edge connector (micro:bit style names)
+
+P0=33, P1=32, P2=35, P3=34, P4=39, P5=0, P6=16, P7=17, P8=26, P9=25, P10=36, P11=2, P13=18, P14=19,
+P15=21, P16=5, P19=22, P20=23, P23=27, P24=14, P25=12, P26=13, P27=15, P28=4.
+
+**P12 is not connected on the iot:bit** ("no P12"). Add-ons that expect P12 (Super:bit RGB) need an
+alternative pin, see `OPEN-POINTS.md`.
+
+## Flashing
+
+DTR/RTS are wired to IO0/EN through the auto-program circuit of the CH9102F USB bridge (vendor id 0x1A86), so
+`esptool` and the Web Serial reset work without pressing buttons. 8 MB flash.

@@ -1,0 +1,31 @@
+# ci.yml - build and test on every push / pull request.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: npm ci
+      # MicroPython unix port, same tag as docs/versions.md
+      - name: Build MicroPython unix port
+        run: |
+          git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython.git "$RUNNER_TEMP/mp"
+          make -C "$RUNNER_TEMP/mp/mpy-cross" -j2
+          make -C "$RUNNER_TEMP/mp/ports/unix" -j2 submodules
+          make -C "$RUNNER_TEMP/mp/ports/unix" -j2
+          echo "MICROPYTHON=$RUNNER_TEMP/mp/ports/unix/build-standard/micropython" >> "$GITHUB_ENV"
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build
+      - run: npm test

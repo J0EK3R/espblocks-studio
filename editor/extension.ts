@@ -26,6 +26,7 @@ interface ProjectViewLike {
     editor: { saveToTypeScriptAsync(): Promise<string> };
     editorFile: { content: string };
     isPythonActive(): boolean;
+    isBlocksActive(): boolean;
     saveFileAsync(): Promise<void>;
     saveCurrentSourceAsync(): Promise<void>;
 }
@@ -37,6 +38,11 @@ let busy = false;
 /** Returns the serial API of the browser or null. */
 function serialApi(): { getPorts(): Promise<SerialPortLike[]>; requestPort(o?: any): Promise<SerialPortLike> } | null {
     return (navigator as any).serial || null;
+}
+
+/** Directory prefix for the uploaded files: always "" on a real board (tests redirect it). */
+function uploadRoot(): string {
+    return (window as any).__espUploadRoot || "";
 }
 
 /** Name of the selected board variant (defaults to the iot:bit). */
@@ -51,8 +57,15 @@ async function currentPython(pv: ProjectViewLike): Promise<{ python?: string; er
         await pv.saveCurrentSourceAsync();
         return { python: pv.editorFile.content, errors: [] };
     }
-    const ts = await pv.editor.saveToTypeScriptAsync();
-    return tsToPython(ts);
+    // blocks are decompiled to TypeScript by the editor; the JavaScript editor already holds it
+    let ts: string;
+    if (pv.isBlocksActive()) {
+        ts = await pv.editor.saveToTypeScriptAsync();
+    } else {
+        await pv.saveCurrentSourceAsync();
+        ts = pv.editorFile.content;
+    }
+    return tsToPython(ts || "");
 }
 
 /** Lets the user pick the port (remembered ports are reused without a dialog). */
@@ -112,7 +125,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         consolePanel!.setStatus("Uploading ...");
         consolePanel!.appendText("--- upload ---\n");
         const repl = new RawRepl(t);
-        await new Uploader(repl, "", m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
+        await new Uploader(repl, uploadRoot(), m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
         repl.detach();
         t.setDataHandler(d => consolePanel?.appendBytes(d));       // console takes over the stream
         await repl.softReset();                                      // runs main.py -> the program

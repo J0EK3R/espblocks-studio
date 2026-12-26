@@ -7,4 +7,4 @@ PXT="node node_modules/pxt-core/built/pxt.js"
 rm -rf built
 node scripts/build-runtime-bundle.js
 if [ -n "$1" ]; then $PXT staticpkg --route "$1"; else $PXT staticpkg; fi
-node scripts/postbuild-static.js
+if [ -n "$1" ]; then node scripts/postbuild-static.js "built/packaged/$1"; else node scripts/postbuild-static.js; fi

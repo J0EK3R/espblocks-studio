@@ -4,6 +4,7 @@
 // Insights telemetry loader. ESPBlocks Studio must not phone home, so this script
 //   * replaces the telemetry loader in every HTML page by a no-op,
 //   * deletes the bundled ai.2.min.js,
+//   * removes third-party artwork and installs our own favicon,
 //   * makes the cloud "region" lookup a no-op (the app is fully static).
 // Usage: node scripts/postbuild-static.js [packagedDir]   (default built/packaged)
 "use strict";
@@ -27,4 +28,11 @@ for (const file of fs.readdirSync(dir)) {
     if (out !== html) { fs.writeFileSync(full, out); patched++; }
 }
 fs.rmSync(path.join(dir, "ai.2.min.js"), { force: true });
+
+// Third-party artwork shipped by pxt-core that is not part of ESPBlocks Studio (store badge, Kodu / VS Code
+// cards, docs logo). None of it is referenced by the editor; the favicon is replaced by our own.
+for (const asset of ["images/windowsstorebag.png", "images/newkodu.png", "images/microbit.bw.svg", "images/newvisualstudiocode.png", "docfiles/logo.png", "codeembed.html", "runnertest.html", "skillmap.html"]) {
+    fs.rmSync(path.join(dir, asset), { force: true });
+}
+fs.copyFileSync(path.join(__dirname, "..", "docs", "static", "favicon.ico"), path.join(dir, "favicon.ico"));
 console.log(`postbuild-static: patched ${patched} html file(s) in ${dir}`);

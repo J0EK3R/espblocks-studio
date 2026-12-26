@@ -38,7 +38,7 @@
     },
     "simulator": {
         "autoRun": true,
-        "aspectRatio": 0.95
+        "aspectRatio": 0.85
     },
     "appTheme": {
         "boardName": "ESP32 board",
@@ -84,6 +84,7 @@
     },
     "noSimShims": true,
     "cloud": {
-        "maxFileSize": 30000000
+        "maxFileSize": 30000000,
+        "packages": true
     }
 }

@@ -25,5 +25,17 @@
     "react-dom": "16.11.0",
     "semantic-ui-less": "2.4.1",
     "typescript": "4.8.3"
+  },
+  "scripts": {
+    "build": "sh scripts/build.sh",
+    "build:pages": "sh scripts/build.sh espblocks-studio",
+    "serve": "node scripts/serve-static.js built/packaged 8123",
+    "check:api": "node scripts/gen-python-api.js --check",
+    "docs:api": "node scripts/gen-python-api.js",
+    "test:runtime": "python -m pytest runtime/tests -q && sh runtime/tests/run_mp.sh",
+    "test:webserial": "node --test test/webserial/webserial.test.js",
+    "test:conformance": "node --test test/conformance/run.test.js",
+    "test:e2e": "node --test --test-timeout=300000 test/e2e/e2e.test.js test/e2e/audit.test.js",
+    "test": "npm run check:api && npm run test:runtime && npm run test:webserial && npm run test:conformance && npm run test:e2e"
   }
 }

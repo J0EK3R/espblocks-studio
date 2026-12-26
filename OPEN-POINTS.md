@@ -22,3 +22,9 @@
 * e2e "extensions" flake: the PXT pageerror `Cannot read properties of null (reading 'config')` is now filtered in the e2e tests (fixed).
 * `mqtt.poll` reconnects under the lock on the pump thread: with an unreachable broker events can stall up to ~3 s every 5 s.
 * NeoPixel write holds `bus_lock`, so I2C users wait during LED writes - document it.
+
+## Review findings task 202 flasher (non-blocking)
+* `flasher.ts` ~l.126: no `checkCancel` between backup and `writeFlash` - a Cancel during the last backup packet still erases the chip.
+* CI/Pages workflows do not cache `.cache/firmware`; every run downloads ~3.3 MB from micropython.org.
+* Notice texts of the bundled esptool stub, pako and atob-lite are named in THIRD_PARTY.md but not shipped.
+* The `/Sync/` error regex is broad and may mislabel unrelated errors.

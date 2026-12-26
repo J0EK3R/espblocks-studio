@@ -1,0 +1,10 @@
+{
+    "packages": {
+        "approvedOrgs": [],
+        "approvedRepos": [],
+        "bannedOrgs": [],
+        "bannedRepos": [],
+        "releases": {}
+    },
+    "galleries": {}
+}

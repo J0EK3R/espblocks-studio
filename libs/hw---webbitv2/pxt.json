@@ -1,0 +1,16 @@
+{
+    "name": "hw---webbitv2",
+    "description": "Board for Web-bit V2 (not yet available)",
+    "card": {
+        "name": "Board for Web-bit V2 (not yet available)",
+        "description": "Board for Web-bit V2 (not yet available)"
+    },
+    "experimentalHw": true,
+    "files": [
+        "hw.ts"
+    ],
+    "public": true,
+    "dependencies": {
+        "core": "file:../core"
+    }
+}

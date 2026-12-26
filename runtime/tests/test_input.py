@@ -1,0 +1,99 @@
+# test_input.py - buttons (debounce, A+B), touch pads, ADC sensors, IMU gestures.
+import time
+import support
+
+
+def _setup():
+    support.fresh()
+    import machine
+    from espbits import api, input, _sched
+    return machine, api, input, _sched
+
+
+def _pump_polls(input, n=6):
+    for _ in range(n):
+        input.poll()
+        time.sleep_ms(6)
+
+
+def test_button_press_fires_handler_after_debounce():
+    machine, api, input, _sched = _setup()
+    seen = []
+    input.on_button_pressed(api.Button.A, lambda: seen.append("A"))
+    machine.Pin.levels[0] = 0            # A pressed (active low)
+    input.poll()                          # first sample: not stable yet
+    assert not input.button_is_pressed(api.Button.A)
+    _pump_polls(input)
+    assert input.button_is_pressed(api.Button.A)
+    assert support.wait_for(lambda: seen == ["A"])
+    _sched.stop()
+
+
+def test_a_plus_b_event_and_state():
+    machine, api, input, _sched = _setup()
+    seen = []
+    input.on_button_pressed(api.Button.AB, lambda: seen.append("AB"))
+    machine.Pin.levels[0] = 0
+    machine.Pin.levels[2] = 0
+    _pump_polls(input)
+    assert input.button_is_pressed(api.Button.AB)
+    assert support.wait_for(lambda: seen == ["AB"])
+    _sched.stop()
+
+
+def test_touch_pad_below_threshold_is_touched():
+    machine, api, input, _sched = _setup()
+    machine.TouchPad.values[27] = 500    # P idle
+    seen = []
+    input.on_pad_touched(api.TouchPad.P, lambda: seen.append("P"))
+    machine.TouchPad.values[27] = 200    # touched: far below 70% of idle
+    time.sleep_ms(25)
+    input.poll()
+    assert input.pad_is_touched(api.TouchPad.P)
+    assert support.wait_for(lambda: seen == ["P"])
+    _sched.stop()
+
+
+def test_light_and_sound_scale_to_0_255():
+    machine, api, input, _sched = _setup()
+    machine.ADC.values[39] = 65535
+    machine.ADC.values[36] = 0
+    assert input.light_level() == 255
+    assert input.sound_level() == 0
+    machine.ADC.values[39] = 32768
+    assert input.light_level() == 127
+
+
+def _imu_regs(machine, x, y, z):
+    machine.I2C.mem[(0x6B, 0x00)] = b"\x05"
+    raw = b""
+    for v in (x, y, z):
+        v = v * 8192 // 1000
+        raw += (v & 0xFFFF).to_bytes(2, "little")
+    machine.I2C.mem[(0x6B, 0x35)] = raw
+
+
+def test_acceleration_converts_to_milli_g_and_configures_imu():
+    machine, api, input, _sched = _setup()
+    _imu_regs(machine, 0, 0, 1000)
+    assert input.acceleration(api.Dimension.Z) == 1000
+    _imu_regs(machine, -500, 250, 900)
+    assert input.acceleration(api.Dimension.X) == -500
+    assert ("m", 0x6B, 0x08, b"\x01") in machine.I2C.log   # accelerometer enabled
+
+
+def test_missing_imu_reports_flat_board():
+    machine, api, input, _sched = _setup()
+    assert input.acceleration(api.Dimension.Z) == 1000
+    assert input.acceleration(api.Dimension.X) == 0
+
+
+def test_shake_gesture_fires():
+    machine, api, input, _sched = _setup()
+    seen = []
+    input.on_gesture(api.Gesture.SHAKE, lambda: seen.append("shake"))
+    _imu_regs(machine, 3000, 0, 1000)    # > 2.5 g
+    time.sleep_ms(25)
+    input.poll()
+    assert support.wait_for(lambda: seen == ["shake"])
+    _sched.stop()

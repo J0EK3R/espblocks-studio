@@ -1,0 +1,12 @@
+{
+  "oled.clear|block": "oled clear",
+  "oled.drawLine|block": "oled draw line x1 %x1|y1 %y1|x2 %x2|y2 %y2",
+  "oled.drawRect|block": "oled draw rectangle x %x|y %y|width %width|height %height|filled %fill",
+  "oled.invert|block": "oled invert %on",
+  "oled.setPixel|block": "oled set pixel x %x|y %y|on %on",
+  "oled.showNumber|block": "oled show number %value|at x %x|y %y",
+  "oled.showText|block": "oled show text %text|at x %x|y %y",
+  "oled.showText|param|text|defl": "Hello",
+  "oled|block": "OLED",
+  "{id:category}Oled": "Oled"
+}

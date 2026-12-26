@@ -1,0 +1,10 @@
+#!/bin/sh
+# build.sh - builds the editor: clean, pxt buildtarget, staticpkg, post-processing.
+# Usage: scripts/build.sh [route]   (route = URL path prefix, e.g. espblocks-studio for GitHub Pages)
+set -e
+cd "$(dirname "$0")/.."
+PXT="node node_modules/pxt-core/built/pxt.js"
+rm -rf built
+node scripts/build-runtime-bundle.js
+if [ -n "$1" ]; then $PXT staticpkg --route "$1"; else $PXT staticpkg; fi
+node scripts/postbuild-static.js

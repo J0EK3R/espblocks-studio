@@ -1,0 +1,156 @@
+# oled.py - 128x64 monochrome OLED (SSD1306 / SH1106) on the shared I2C bus.
+#
+# Drawing only modifies a framebuf frame buffer and sets a dirty flag; the pump polls
+# flush_poll() (max 20 fps) so drawing blocks stay cheap and several threads can draw.
+
+import framebuf
+from espbits import _board, _sched, _trace, _fmt
+
+_fb = None
+_buf = None
+_dev = None
+_dirty = False
+_last_flush = 0
+_invert = False
+
+
+class Display:
+    """Low level driver: init sequence and page-wise transfer for both controllers."""
+
+    def __init__(self, i2c, addr, width, height, controller):
+        self.i2c = i2c
+        self.addr = addr
+        self.width = width
+        self.pages = height // 8
+        # SH1106 RAM is 132 columns wide, the visible area starts at column 2
+        self.col_offset = 2 if controller == "sh1106" else 0
+        self.controller = controller
+
+    def command(self, *cmds):
+        """Sends command bytes (control byte 0x00)."""
+        self.i2c.writeto(self.addr, bytes((0x00,) + cmds))
+
+    def init(self):
+        """Runs the init sequence (page addressing for both controllers)."""
+        if self.controller == "sh1106":
+            seq = (0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
+                   0xDA, 0x12, 0x81, 0xCF, 0xD9, 0x22, 0xDB, 0x35, 0xA4, 0xA6, 0xAF)
+        else:
+            seq = (0xAE, 0x20, 0x02, 0x40, 0xA1, 0xC8, 0xA8, 0x3F, 0xD3, 0x00, 0xDA, 0x12,
+                   0xD5, 0x80, 0xD9, 0xF1, 0xDB, 0x30, 0x81, 0xFF, 0xA4, 0xA6, 0x8D, 0x14, 0xAF)
+        for c in seq:
+            self.command(c)
+
+    def invert(self, on):
+        """Hardware colour inversion."""
+        self.command(0xA7 if on else 0xA6)
+
+    def show(self, buf):
+        """Transfers the frame buffer page by page."""
+        lo = self.col_offset & 0x0F
+        hi = 0x10 | (self.col_offset >> 4)
+        for page in range(self.pages):
+            self.command(0xB0 | page, lo, hi)
+            start = page * self.width
+            self.i2c.writeto(self.addr, b"\x40" + bytes(buf[start:start + self.width]))
+
+
+def _ensure():
+    """Creates frame buffer and device on first use."""
+    global _fb, _buf, _dev
+    if _fb is None:
+        c = _board.cfg()
+        _buf = bytearray(c.OLED_WIDTH * c.OLED_HEIGHT // 8)
+        _fb = framebuf.FrameBuffer(_buf, c.OLED_WIDTH, c.OLED_HEIGHT, framebuf.MONO_VLSB)
+        _dev = Display(_board.i2c(), c.OLED_ADDR, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
+        _sched.bus_lock.acquire()
+        try:
+            _dev.init()
+        finally:
+            _sched.bus_lock.release()
+        _sched.add_poller(flush_poll)
+        _sched.add_cleanup(flush)
+    return _fb
+
+
+def flush():
+    """Sends the frame buffer to the display if something changed."""
+    global _dirty
+    if not _dirty or _dev is None:
+        return
+    _dirty = False
+    _sched.bus_lock.acquire()
+    try:
+        _dev.show(_buf)
+    finally:
+        _sched.bus_lock.release()
+
+
+def flush_poll():
+    """Pump hook: flush at most every 50 ms."""
+    global _last_flush
+    import time
+    now = time.ticks_ms()
+    if _dirty and time.ticks_diff(now, _last_flush) >= 50:
+        _last_flush = now
+        flush()
+
+
+def _touch():
+    global _dirty
+    _dirty = True
+
+
+def clear():
+    """Clears the display."""
+    _trace.rec("oled.clear")
+    _ensure().fill(0)
+    _touch()
+
+
+def show_text(text, x, y):
+    """Draws text with the built-in 8x8 font."""
+    _trace.rec("oled.text", x, y, text)
+    _ensure().text(text, int(x), int(y), 1)
+    _touch()
+
+
+def show_number(value, x, y):
+    """Draws a number."""
+    show_text(_fmt.num(value), x, y)
+
+
+def draw_line(x1, y1, x2, y2):
+    """Draws a line."""
+    _trace.rec("oled.line", x1, y1, x2, y2)
+    _ensure().line(int(x1), int(y1), int(x2), int(y2), 1)
+    _touch()
+
+
+def draw_rect(x, y, width, height, fill):
+    """Draws a rectangle outline or a filled rectangle."""
+    _trace.rec("oled.rect", x, y, width, height, bool(fill))
+    fb = _ensure()
+    if fill:
+        fb.fill_rect(int(x), int(y), int(width), int(height), 1)
+    else:
+        fb.rect(int(x), int(y), int(width), int(height), 1)
+    _touch()
+
+
+def set_pixel(x, y, on):
+    """Sets or clears one pixel."""
+    _trace.rec("oled.pixel", x, y, bool(on))
+    _ensure().pixel(int(x), int(y), 1 if on else 0)
+    _touch()
+
+
+def invert(on):
+    """Inverts the whole display."""
+    _trace.rec("oled.invert", bool(on))
+    _ensure()
+    _sched.bus_lock.acquire()
+    try:
+        _dev.invert(on)
+    finally:
+        _sched.bus_lock.release()

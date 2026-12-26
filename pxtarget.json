@@ -1,0 +1,72 @@
+{
+    "id": "espblocks",
+    "nickname": "espblocks",
+    "platformid": "espblocks",
+    "name": "ESPBlocks Studio",
+    "title": "ESPBlocks Studio",
+    "description": "Block editor for ESP32 boards. Programs run in a simulator and as MicroPython on the board.",
+    "corepkg": "core",
+    "bundleddirs": [
+        "libs/core",
+        "libs/oled",
+        "libs/led",
+        "libs/blocksprj",
+        "libs/tsprj",
+        "libs/hw---iotbit",
+        "libs/hw---matrixbit",
+        "libs/hw---webbitv2"
+    ],
+    "compile": {
+        "isNative": false,
+        "hasHex": false,
+        "floatingPoint": true,
+        "useUF2": false,
+        "jsRefCounting": false,
+        "deployFallback": true
+    },
+    "runtime": {
+        "mathBlocks": true,
+        "loopsBlocks": true,
+        "logicBlocks": true,
+        "variablesBlocks": true,
+        "textBlocks": true,
+        "listsBlocks": true,
+        "functionBlocks": true,
+        "onStartNamespace": "basic",
+        "onStartColor": "#1E90FF",
+        "onStartWeight": 54
+    },
+    "simulator": {
+        "autoRun": true,
+        "aspectRatio": 1.3
+    },
+    "appTheme": {
+        "boardName": "ESP32 board",
+        "boardNickname": "board",
+        "homeUrl": "./",
+        "accentColor": "#0b7a75",
+        "python": true,
+        "monacoToolbox": true,
+        "coloredToolbox": true,
+        "hasReferenceDocs": false,
+        "allowPackageExtensions": true,
+        "docMenu": [],
+        "extendEditor": true
+    },
+    "uploadDocs": false,
+    "variants": {
+        "iotbit": {
+            "compile": {}
+        },
+        "matrixbit": {
+            "compile": {}
+        },
+        "webbitv2": {
+            "compile": {}
+        }
+    },
+    "noSimShims": true,
+    "cloud": {
+        "maxFileSize": 30000000
+    }
+}

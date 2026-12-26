@@ -1,0 +1,17 @@
+{
+    "compilerOptions": {
+        "target": "es2020",
+        "noImplicitAny": true,
+        "noImplicitReturns": true,
+        "noImplicitThis": true,
+        "module": "commonjs",
+        "moduleResolution": "node",
+        "outDir": "../built/editor",
+        "rootDir": ".",
+        "newLine": "LF",
+        "sourceMap": false,
+        "lib": ["dom", "dom.iterable", "scripthost", "es2020"],
+        "types": []
+    },
+    "include": ["*.ts", "webserial/*.ts"]
+}

@@ -1,0 +1,16 @@
+{
+    "name": "hw---iotbit",
+    "description": "Board for iot:bit",
+    "card": {
+        "name": "Board for iot:bit",
+        "description": "Board for iot:bit"
+    },
+    "experimentalHw": false,
+    "files": [
+        "hw.ts"
+    ],
+    "public": true,
+    "dependencies": {
+        "core": "file:../core"
+    }
+}

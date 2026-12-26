@@ -1,0 +1,19 @@
+{
+  "Colors": "Common LED colours (0xRRGGBB).",
+  "led": "RGB LED blocks for the three LEDs on the board.",
+  "led.clear": "Turns all LEDs off.",
+  "led.colors": "A named colour (use it in the \"set LED\" and \"show color\" blocks).",
+  "led.colors|param|color": "the colour",
+  "led.rainbow": "Shows a rainbow across the three LEDs.",
+  "led.rgb": "Makes a colour from red, green and blue parts.",
+  "led.rgb|param|blue": "blue part 0-255, eg: 128",
+  "led.rgb|param|green": "green part 0-255, eg: 0",
+  "led.rgb|param|red": "red part 0-255, eg: 255",
+  "led.setBrightness": "Sets the brightness of the LEDs.",
+  "led.setBrightness|param|brightness": "0 (off) to 255 (full), eg: 64",
+  "led.setColor": "Sets one LED to a colour.",
+  "led.setColor|param|color": "the colour to show",
+  "led.setColor|param|index": "which LED, 0 to 2, eg: 0",
+  "led.showColor": "Shows one colour on all three LEDs.",
+  "led.showColor|param|color": "the colour to show"
+}

@@ -1,0 +1,7 @@
+{
+    "name": "oled",
+    "description": "128x64 OLED display blocks",
+    "files": ["oled.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core" }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "makecode-esp32",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Block editor (own PXT target) for ESP32 boards, runs MicroPython over Web Serial",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "pxt-core": "13.3.3"
+  },
+  "overrides": {
+    "pxt-core": "13.3.3"
+  },
+  "devDependencies": {
+    "@types/marked": "0.3.0",
+    "@types/node": "22.10.2",
+    "@types/react": "16.4.7",
+    "@types/react-dom": "16.0.3",
+    "@types/web-bluetooth": "0.0.4",
+    "less": "3.13.1",
+    "playwright-core": "1.65.2",
+    "react": "16.8.3",
+    "react-dom": "16.11.0",
+    "semantic-ui-less": "2.4.1",
+    "typescript": "4.8.3"
+  }
+}

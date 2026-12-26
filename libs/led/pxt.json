@@ -1,0 +1,7 @@
+{
+    "name": "led",
+    "description": "On-board RGB LED blocks",
+    "files": ["led.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core" }
+}

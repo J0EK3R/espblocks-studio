@@ -1,0 +1,18 @@
+{
+    "name": "core",
+    "description": "Core API of the ESP32 board target",
+    "files": [
+        "pxt-core.d.ts",
+        "pxt-helpers.ts",
+        "pxt-python.d.ts",
+        "pxt-python-helpers.ts",
+        "math.ts",
+        "basic.ts",
+        "input.ts",
+        "music.ts",
+        "control.ts",
+        "console.ts"
+    ],
+    "public": true,
+    "dependencies": {}
+}

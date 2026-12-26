@@ -1,0 +1,16 @@
+{
+    "name": "hw---matrixbit",
+    "description": "Board for Matrix-bit (not yet available)",
+    "card": {
+        "name": "Board for Matrix-bit (not yet available)",
+        "description": "Board for Matrix-bit (not yet available)"
+    },
+    "experimentalHw": true,
+    "files": [
+        "hw.ts"
+    ],
+    "public": true,
+    "dependencies": {
+        "core": "file:../core"
+    }
+}

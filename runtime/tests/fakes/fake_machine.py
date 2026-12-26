@@ -1,0 +1,109 @@
+# fake_machine.py - fake of MicroPython's `machine` module for the runtime tests.
+#
+# Everything the runtime touches is recorded or scripted so tests can assert on it:
+#   Pin.levels   - dict gpio -> level read by Pin.value() (default 1 = not pressed)
+#   I2C.log      - list of ("w", addr, bytes) writes; I2C.mem[(addr, reg)] scripted reads
+#   PWM.instances / ADC.values / TouchPad.values - recorded and scripted peripherals
+# reset_all() restores the pristine state between tests.
+
+
+class Pin:
+    IN = 0
+    OUT = 1
+    PULL_UP = 2
+    levels = {}
+
+    def __init__(self, num, mode=-1, pull=-1):
+        self.num = num
+
+    def value(self, v=None):
+        if v is not None:
+            Pin.levels[self.num] = v
+            return None
+        return Pin.levels.get(self.num, 1)
+
+
+class I2C:
+    log = []
+    mem = {}
+
+    def __init__(self, id, sda=None, scl=None, freq=400000):
+        self.id = id
+        self.sda = sda
+        self.scl = scl
+        self.freq = freq
+
+    def writeto(self, addr, buf):
+        I2C.log.append(("w", addr, bytes(buf)))
+
+    def writeto_mem(self, addr, reg, buf):
+        I2C.log.append(("m", addr, reg, bytes(buf)))
+
+    def readfrom_mem(self, addr, reg, n):
+        data = I2C.mem.get((addr, reg))
+        if data is None:
+            raise OSError(19)
+        return bytes(data[:n])
+
+
+class PWM:
+    instances = []
+
+    def __init__(self, pin, freq=0, duty_u16=0):
+        self.pin = pin
+        self.freq_hz = freq
+        self.duty = duty_u16
+        self.history = [(freq, duty_u16)]
+        PWM.instances.append(self)
+
+    def freq(self, f=None):
+        if f is None:
+            return self.freq_hz
+        self.freq_hz = f
+        self.history.append((f, self.duty))
+
+    def duty_u16(self, d):
+        self.duty = d
+        self.history.append((self.freq_hz, d))
+
+
+class ADC:
+    ATTN_11DB = 3
+    values = {}
+
+    def __init__(self, pin):
+        self.pin = pin
+
+    def atten(self, a):
+        pass
+
+    def read_u16(self):
+        return ADC.values.get(self.pin.num, 0)
+
+
+class TouchPad:
+    values = {}
+
+    def __init__(self, pin):
+        self.pin = pin
+
+    def read(self):
+        return TouchPad.values.get(self.pin.num, 500)
+
+
+_resets = []
+
+
+def reset():
+    _resets.append(1)
+
+
+def reset_all():
+    """Restores the pristine fake state (called by support.fresh())."""
+    Pin.levels.clear()
+    I2C.log[:] = []
+    I2C.mem.clear()
+    PWM.instances[:] = []
+    ADC.values.clear()
+    TouchPad.values.clear()
+    del _resets[:]

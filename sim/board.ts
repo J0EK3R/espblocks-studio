@@ -1,0 +1,187 @@
+// board.ts - the simulated board: owns the State and draws the simulator view
+// (own artwork: OLED canvas, three RGB LEDs, buttons, touch pads, buzzer indicator,
+// light/sound sliders, motion buttons).
+
+/// <reference path="./state.ts" />
+/// <reference path="./font.ts" />
+
+namespace pxsim {
+    /**
+     * The simulator board. One instance exists per simulator run.
+     */
+    export class Board extends pxsim.BaseBoard {
+        bus: pxsim.EventBus;
+        state = new espsim.State();
+        private root: HTMLDivElement;
+        private canvas: HTMLCanvasElement;
+        private ledEls: SVGCircleElement[] = [];
+        private buzzerEl: SVGElement;
+        private audio: AudioContext;
+        private osc: OscillatorNode;
+
+        constructor() {
+            super();
+            this.bus = new pxsim.EventBus(runtime, this);
+        }
+
+        /** Records a hardware trace entry (and mirrors it to window.__espTrace). */
+        record(...entry: espsim.TraceEntry): void {
+            this.state.trace.push(entry);
+            (window as any).__espTrace = this.state.trace;
+        }
+
+        /** Builds the DOM of the simulator. */
+        initAsync(msg: pxsim.SimulatorRunMessage): Promise<void> {
+            document.body.innerHTML = "";
+            (window as any).__espTrace = this.state.trace = [];
+            this.root = document.createElement("div");
+            this.root.id = "esp-board";
+            this.root.style.cssText = "font:12px sans-serif;padding:6px;box-sizing:border-box;user-select:none";
+            document.body.appendChild(this.root);
+            this.root.innerHTML = this.boardSvg();
+            this.canvas = document.createElement("canvas");
+            this.canvas.width = espsim.OLED_W;
+            this.canvas.height = espsim.OLED_H;
+            this.canvas.id = "esp-oled";
+            this.canvas.style.cssText = "width:100%;image-rendering:pixelated;background:#000;border:3px solid #223;border-radius:4px";
+            this.root.insertBefore(this.canvas, this.root.firstChild);
+            this.ledEls = [0, 1, 2].map(i => this.root.querySelector("#esp-led" + i) as SVGCircleElement);
+            this.buzzerEl = this.root.querySelector("#esp-buzzer") as SVGElement;
+            this.wireInputs();
+            this.updateView();
+            return Promise.resolve();
+        }
+
+        /** SVG artwork (drawn from scratch) plus the HTML controls. */
+        private boardSvg(): string {
+            return `
+<svg id="esp-svg" viewBox="0 0 260 70" style="width:100%;display:block;margin:4px 0">
+  <rect x="2" y="2" width="256" height="66" rx="8" fill="#0b4f4a" stroke="#06312e" stroke-width="2"/>
+  <circle id="esp-led0" cx="30" cy="20" r="9" fill="#222" stroke="#000"/>
+  <circle id="esp-led1" cx="58" cy="20" r="9" fill="#222" stroke="#000"/>
+  <circle id="esp-led2" cx="86" cy="20" r="9" fill="#222" stroke="#000"/>
+  <g id="esp-btnA" style="cursor:pointer"><circle cx="30" cy="52" r="10" fill="#d8d8d8" stroke="#555"/><text x="30" y="56" font-size="11" text-anchor="middle">A</text></g>
+  <g id="esp-btnB" style="cursor:pointer"><circle cx="64" cy="52" r="10" fill="#d8d8d8" stroke="#555"/><text x="64" y="56" font-size="11" text-anchor="middle">B</text></g>
+  <g id="esp-buzzer"><circle cx="232" cy="22" r="13" fill="#111" stroke="#666"/><circle cx="232" cy="22" r="4" fill="#444"/></g>
+  <text x="232" y="48" font-size="8" fill="#fff" text-anchor="middle">buzzer</text>
+  ${["P", "Y", "T", "H", "O", "N"].map((l, i) =>
+                `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${110 + i * 20}" y="38" width="16" height="22" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${118 + i * 20}" y="53" font-size="10" text-anchor="middle">${l}</text></g>`).join("")}
+</svg>
+<div style="display:grid;grid-template-columns:auto 1fr auto;gap:2px 6px;align-items:center">
+  <label for="esp-light">light</label><input id="esp-light" type="range" min="0" max="255" value="128"><span id="esp-light-v">128</span>
+  <label for="esp-sound">sound</label><input id="esp-sound" type="range" min="0" max="255" value="20"><span id="esp-sound-v">20</span>
+</div>
+<div style="margin-top:4px">
+  <button id="esp-shake">shake</button> <button id="esp-tl">tilt left</button> <button id="esp-tr">tilt right</button>
+  <button id="esp-up">logo up</button> <button id="esp-down">logo down</button>
+</div>`;
+        }
+
+        /** Hooks mouse/touch/keyboard to the simulated inputs. */
+        private wireInputs(): void {
+            const hold = (el: Element, down: () => void, up: () => void) => {
+                el.addEventListener("pointerdown", e => { e.preventDefault(); down(); });
+                el.addEventListener("pointerup", up);
+                el.addEventListener("pointerleave", up);
+            };
+            const button = (id: number, sel: string) => {
+                const el = this.root.querySelector(sel);
+                hold(el, () => this.pressButton(id, true), () => this.pressButton(id, false));
+            };
+            button(1, "#esp-btnA");
+            button(2, "#esp-btnB");
+            this.root.querySelectorAll(".esp-pad").forEach(el => {
+                const pad = parseInt(el.getAttribute("data-pad"));
+                hold(el, () => this.touchPad(pad, true), () => this.touchPad(pad, false));
+            });
+            const slider = (id: string, set: (v: number) => void) => {
+                const el = this.root.querySelector("#" + id) as HTMLInputElement;
+                el.addEventListener("input", () => {
+                    set(parseInt(el.value));
+                    this.root.querySelector("#" + id + "-v").textContent = el.value;
+                });
+            };
+            slider("esp-light", v => this.state.light = v);
+            slider("esp-sound", v => this.state.sound = v);
+            const gesture = (id: string, g: number) =>
+                this.root.querySelector(id).addEventListener("click", () => this.bus.queue(espsim.ID_GESTURE, g));
+            gesture("#esp-shake", 1); gesture("#esp-tl", 2); gesture("#esp-tr", 3);
+            gesture("#esp-up", 4); gesture("#esp-down", 5);
+        }
+
+        /** Presses or releases button A (1) / B (2); A+B (3) fires when both are down. */
+        pressButton(id: number, down: boolean): void {
+            const wasA = this.state.buttons[1], wasB = this.state.buttons[2];
+            this.state.buttons[id] = down;
+            if (down) {
+                this.bus.queue(espsim.ID_BUTTON, id);
+                if (this.state.buttons[1] && this.state.buttons[2] && !(wasA && wasB)) this.bus.queue(espsim.ID_BUTTON, 3);
+            }
+            this.updateView();
+        }
+
+        /** Touches or releases a touch pad. */
+        touchPad(pad: number, down: boolean): void {
+            this.state.pads[pad] = down;
+            if (down) this.bus.queue(espsim.ID_TOUCH, pad);
+            this.updateView();
+        }
+
+        /** Starts (freq > 0) or stops (0) the buzzer, including audible output when possible. */
+        setTone(freq: number): void {
+            this.state.tone = freq;
+            try {
+                if (!this.audio) { this.audio = new AudioContext(); }
+                if (this.osc) { this.osc.stop(); this.osc = null; }
+                if (freq > 0) {
+                    this.osc = this.audio.createOscillator();
+                    this.osc.frequency.value = freq;
+                    const gain = this.audio.createGain();
+                    gain.gain.value = 0.05;
+                    this.osc.connect(gain).connect(this.audio.destination);
+                    this.osc.start();
+                }
+            } catch (e) { /* audio is optional */ }
+            this.runtimeUpdate();
+        }
+
+        private runtimeUpdate(): void { runtime && runtime.queueDisplayUpdate(); }
+
+        /** Redraws OLED, LEDs and indicators from the state. */
+        updateView(): void {
+            if (!this.canvas) return;
+            const ctx = this.canvas.getContext("2d");
+            const img = ctx.createImageData(espsim.OLED_W, espsim.OLED_H);
+            for (let i = 0; i < this.state.oled.length; i++) {
+                const on = (this.state.oled[i] ? 1 : 0) ^ (this.state.oledInvert ? 1 : 0);
+                const v = on ? 235 : 0;
+                img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = on ? 255 : 0; img.data[i * 4 + 3] = 255;
+            }
+            ctx.putImageData(img, 0, 0);
+            this.ledEls.forEach((el, i) => {
+                const c = this.state.leds[i];
+                const k = this.state.brightness / 255;
+                const r = Math.round(((c >> 16) & 255) * k), g = Math.round(((c >> 8) & 255) * k), b = Math.round((c & 255) * k);
+                el.setAttribute("fill", c ? `rgb(${r},${g},${b})` : "#222");
+            });
+            this.buzzerEl.setAttribute("opacity", this.state.tone ? "1" : "0.5");
+            this.root.querySelectorAll(".esp-pad rect").forEach((el, i) =>
+                el.setAttribute("fill", this.state.pads[i] ? "#ffe08a" : "#c9a24a"));
+        }
+
+        kill(): void {
+            super.kill();
+            this.setTone(0);
+        }
+    }
+
+    /** Installs the board as the simulator's hardware. */
+    initCurrentRuntime = () => {
+        runtime.board = new Board();
+    };
+
+    /** Returns the current board. */
+    export function board(): Board {
+        return runtime && runtime.board as Board;
+    }
+}

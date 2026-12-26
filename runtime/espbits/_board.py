@@ -1,0 +1,35 @@
+# _board.py - selects the board pin table and creates shared hardware lazily.
+#
+# Hardware objects (I2C bus, ...) are created on first use so that programs which never
+# touch the OLED do not pay RAM or time for it.
+
+import machine
+
+_name = "iotbit"
+_cfg = None
+_i2c = None
+
+
+def use(name):
+    """Selects the board by id (called by the generated program header)."""
+    global _name, _cfg, _i2c
+    _name = name
+    _cfg = None
+    _i2c = None
+
+
+def cfg():
+    """Returns the pin table module of the selected board."""
+    global _cfg
+    if _cfg is None:
+        _cfg = __import__("espbits.boards." + _name, None, None, ("x",))
+    return _cfg
+
+
+def i2c():
+    """Returns the shared I2C bus."""
+    global _i2c
+    if _i2c is None:
+        c = cfg()
+        _i2c = machine.I2C(c.I2C_ID, sda=machine.Pin(c.I2C_SDA), scl=machine.Pin(c.I2C_SCL), freq=c.I2C_FREQ)
+    return _i2c

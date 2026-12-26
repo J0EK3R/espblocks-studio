@@ -1,0 +1,21 @@
+{
+  "Colors.Black|block": "black",
+  "Colors.Blue|block": "blue",
+  "Colors.Green|block": "green",
+  "Colors.Indigo|block": "indigo",
+  "Colors.Orange|block": "orange",
+  "Colors.Purple|block": "purple",
+  "Colors.Red|block": "red",
+  "Colors.Violet|block": "violet",
+  "Colors.White|block": "white",
+  "Colors.Yellow|block": "yellow",
+  "led.clear|block": "clear LEDs",
+  "led.colors|block": "%color",
+  "led.rainbow|block": "show rainbow",
+  "led.rgb|block": "red %red|green %green|blue %blue",
+  "led.setBrightness|block": "set LED brightness %brightness",
+  "led.setColor|block": "set LED %index|to %color",
+  "led.showColor|block": "show color %color",
+  "led|block": "LED",
+  "{id:category}Led": "Led"
+}

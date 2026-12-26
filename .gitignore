@@ -1,0 +1,9 @@
+node_modules/
+built/
+temp/
+libs/**/built/
+.venv/
+__pycache__/
+*.pyc
+runtime-bundle.generated.ts
+test-results/

@@ -27,3 +27,6 @@ is next). Everything above the transport (runtime diff, file transfer, resume, c
 4. Setup UI: a dialog like `editor/espnow/espnow-ui.ts`; the chooser (`chooser-ui.ts`) lists the transport automatically.
 5. Tests: a node test with the real board code (see `test/webserial/enow_sim.*`), an e2e test, and hardware items in
    `docs/hardware-test.md`.
+
+Examples to copy: ESP-NOW (`_enow.py`, `editor/espnow/`) for a link with a relay device, MQTT (`_wifiup.py`, `editor/mqtt/`) for a
+connection oriented transport with presence, back-off and a shared WLAN.

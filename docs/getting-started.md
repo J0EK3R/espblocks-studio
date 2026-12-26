@@ -61,4 +61,10 @@ board in range, encrypted with your access code. Set it up with the **Radio** bu
 stick over USB), then **Download** -> *Radio (ESP-NOW)*. Details: `docs/espnow-upload.md`. The **Radio** blocks (`docs/radio.md`)
 let boards talk to each other.
 
+## 5. Wireless upload over WiFi and an MQTT broker (optional, all boards)
+
+The board joins your WiFi and reaches an MQTT broker; the editor uploads through the same broker, encrypted with your access code.
+Choose a broker (a public test broker is preselected; your own: `docs/broker-setup.md`), press **WiFi**, enter WiFi name and password
+with the board on USB, then **Download** -> *WiFi (MQTT broker)*. Details: `docs/mqtt-upload.md`.
+
 See `docs/hardware-test.md` for the checklist of things that still need verification on real hardware.

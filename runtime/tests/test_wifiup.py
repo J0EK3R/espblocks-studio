@@ -255,3 +255,10 @@ def test_transports_gating_incomplete_config_and_board_without_support():
     assert r["t"] is None
     r = _rig(board="no_such_board")
     assert r["t"] is None
+
+
+def test_config_files_with_secrets_cannot_be_read_or_written_over_the_protocol():
+    support.fresh()
+    from espbits import _bleproto as bp
+    for path in ("/mqtt.json", "/espnow.json", "/ble.json", "/bridge.json", "/lib/espbits/../../mqtt.json"):
+        assert bp.path_allowed(path) is False

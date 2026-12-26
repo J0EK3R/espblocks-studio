@@ -55,4 +55,4 @@ same text; the blocks stay visible in the toolbox (PXT cannot hide blocks per va
 * `pxt staticpkg` output is post-processed (`scripts/postbuild-static.js`): telemetry removed, third-party artwork
   removed, own favicon. `test/e2e/audit.test.js` guards this.
 * Wireless upload (task 203): `Uploader` works on a `FileStore` (`editor/upload/filestore.ts`); USB uses the raw REPL, Bluetooth uses
-  `editor/ble/*` against `runtime/espbits/_ble.py` + `_bleproto.py`. See `docs/ble-upload.md`, `docs/ble-protocol.md` and decision D5. Transports are plugins of a framework (`_xport.py`, `editor/transport/`); ESP-NOW upload and the Radio blocks are described in `docs/espnow-upload.md`, `docs/radio.md` and decision D6.
+  `editor/ble/*` against `runtime/espbits/_ble.py` + `_bleproto.py`. See `docs/ble-upload.md`, `docs/ble-protocol.md` and decision D5. Transports are plugins of a framework (`_xport.py`, `editor/transport/`); ESP-NOW upload, the MQTT relay upload and the Radio blocks are described in `docs/espnow-upload.md`, `docs/mqtt-upload.md`, `docs/radio.md` and decision D6.

@@ -2,6 +2,7 @@
 // register it here (docs/how-to-add-a-transport.md).
 
 import { espnowPlugin, EspNowHost } from "../espnow/espnow-plugin";
+import { MqttHost, mqttPlugin } from "../mqtt/mqtt-plugin";
 import { BlePluginHost, blePlugin } from "./ble-plugin";
 import { registerTransport } from "./registry";
 import { UsbHost, usbPlugin } from "./usb-plugin";
@@ -11,11 +12,13 @@ export interface TransportHosts {
     usb: UsbHost;
     ble: BlePluginHost;
     espnow: EspNowHost;
+    mqtt: MqttHost;
 }
 
-/** Registers USB, Bluetooth and ESP-NOW (in the order the chooser lists them). */
+/** Registers USB, Bluetooth, ESP-NOW and MQTT (in the order the chooser lists them). */
 export function registerBuiltinTransports(hosts: TransportHosts): void {
     registerTransport(usbPlugin(hosts.usb));
     registerTransport(blePlugin(hosts.ble));
     registerTransport(espnowPlugin(hosts.espnow));
+    registerTransport(mqttPlugin(hosts.mqtt));
 }

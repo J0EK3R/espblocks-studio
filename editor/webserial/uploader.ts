@@ -35,6 +35,8 @@ export const BLE_CONFIG_PATH = "/ble.json";
 export const ESPNOW_CONFIG_PATH = "/espnow.json";
 /** Path of the radio stick switch file (a board with this file relays between USB and ESP-NOW). */
 export const BRIDGE_CONFIG_PATH = "/bridge.json";
+/** Path of the MQTT upload switch file (WiFi password, broker, master key; written over USB only). */
+export const MQTT_CONFIG_PATH = "/mqtt.json";
 
 /**
  * Uploads runtime and program through a FileStore (raw REPL over USB or the Bluetooth protocol).
@@ -114,6 +116,17 @@ export class Uploader {
     /** Deletes /bridge.json (the board runs programs again; USB only). */
     async removeBridgeConfig(): Promise<void> {
         await this.remove(BRIDGE_CONFIG_PATH);
+    }
+
+    /** Writes /mqtt.json (enables upload over a WiFi network and an MQTT broker; USB only, the board refuses it over any radio). */
+    async installMqttConfig(json: string): Promise<void> {
+        this.log("enabling WiFi (MQTT) upload ...");
+        await this.store.putText(this.root + MQTT_CONFIG_PATH, json);
+    }
+
+    /** Deletes /mqtt.json (disables MQTT upload and forgets the WiFi password; USB only). */
+    async removeMqttConfig(): Promise<void> {
+        await this.remove(MQTT_CONFIG_PATH);
     }
 
     private async remove(path: string): Promise<void> {

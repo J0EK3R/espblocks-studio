@@ -33,6 +33,8 @@ import { ProfileStore } from "./secure/profile";
 import { hex } from "./secure/crypto";
 import { StickManager } from "./espnow/stick";
 import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
+import { MqttSettingsStore } from "./mqtt/settings";
+import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
 const WCH_VENDOR_ID = 0x1A86;
@@ -92,6 +94,7 @@ function storage(): Storage | null {
 const pins = new PinStore(storage());
 const profile = new ProfileStore(storage());
 const stick = new StickManager(serialApi, storage());
+const mqttSettings = new MqttSettingsStore(storage());
 
 /** Readable name of the selected board for messages. */
 function boardTitle(): string {
@@ -306,6 +309,30 @@ const radioHost: RadioHost = {
     setConnectionPref
 };
 
+/** What the WiFi (MQTT) dialog may ask of the editor. */
+const wifiHost: WifiHost = {
+    profile,
+    settings: mqttSettings,
+    boardProblem: () => boardSupports(selectedBoard(), "mqtt") ? "" : `The ${boardTitle()} cannot upload over MQTT.`,
+    async enableOnBoard(name, ssid, password, s): Promise<void> {
+        const master = await profile.master();
+        if (!master) throw new BleError("Create an access code first (Radio dialog).");
+        const json = JSON.stringify({ enabled: true, board: selectedBoard(), name, ssid, password, host: s.boardHost, port: s.boardPort,
+            user: s.user, pass: s.password, root: s.root, channel: s.channel, key: hex(master) });
+        await usbSession("enable WiFi upload", async (up, board) => {
+            await up.removeBridgeConfig();                      // a stick never carries a WiFi password
+            await up.installRuntime(RUNTIME_BUNDLE);
+            await up.installBootstrap(board);
+            await up.installMqttConfig(json);
+        });
+    },
+    async disableOnBoard(): Promise<void> {
+        await usbSession("disable WiFi upload", up => up.removeMqttConfig());
+    },
+    connectionPref,
+    setConnectionPref
+};
+
 /** What the flasher dialog may ask of the editor. */
 const flasherHost: FlasherHost = {
     choosePort, disconnect: disconnectAll, installRuntime: installRuntimeNow, boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
@@ -407,7 +434,7 @@ async function pickTransport(): Promise<string | null> {
     const list = listTransports(env());
     const auto = autoChoice(list, connectionPref());
     if (auto) return auto.id;
-    const answer = await chooseTransport(list, id => id === "ble" ? openBluetoothDialog(bleHost) : openRadioDialog(radioHost));
+    const answer = await chooseTransport(list, id => id === "ble" ? openBluetoothDialog(bleHost) : id === "mqtt" ? openWifiDialog(wifiHost) : openRadioDialog(radioHost));
     if (!answer) return null;
     if (answer.remember) setConnectionPref(answer.id);
     return answer.id;
@@ -475,12 +502,14 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
             disconnect: disconnectUsb
         },
         ble: { pins },
-        espnow: { profile, stick }
+        espnow: { profile, stick },
+        mqtt: { profile, settings: mqttSettings }
     });
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", 490, "#6a3d9a", () => openBluetoothDialog(bleHost));
     installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", 580, "#2e7d32", () => openRadioDialog(radioHost));
+    installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", 650, "#00796b", () => openWifiDialog(wifiHost));
     (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)

@@ -68,3 +68,13 @@
 ## Review findings task 204 part A (non-blocking)
 * `_bridge.run()`: `SerialIO()` and `Bridge()` are created before the `try`; an exception in between would leave `kbd_intr` disabled (practically impossible).
 * `_enowcore.Core.poll/take` called from irq, runner and main thread without a lock (commented, low risk).
+
+## Task 204 part B (MQTT relay upload)
+* Nothing ran on real hardware (items 67-77 of `docs/hardware-test.md`): WiFi join, broker reconnect, RAM numbers, AES speed.
+* The board talks plain TCP to the broker; presence, topic names and sizes are visible to the broker operator (documented).
+* The offline last will is not authenticated: anybody who can publish can hide a board or flood it (denial of service only).
+* `_umqtt.Client.connect()` blocks the service thread up to the 3 s socket timeout while the broker is unreachable (back-off limits it).
+* A second editor sees "in use" for up to 30 s after a crashed editor session (shared with ESP-NOW).
+* The WiFi password lives in `/mqtt.json` on the board (readable over USB / REPL); flash encryption is not used.
+* Live test: `npm run test:live-mqtt` passed once against `broker.hivemq.com` (public broker, not part of `npm test`).
+* Home Assistant Mosquitto websockets configuration in `docs/broker-setup.md` is written from the app documentation, not tried.

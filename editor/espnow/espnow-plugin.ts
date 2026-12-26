@@ -19,7 +19,7 @@ import { StickManager } from "./stick";
 
 /** Largest protocol frame per ESP-NOW message (runtime/espbits/_enow.py MAX_FRAME). */
 export const ESPNOW_MAX_FRAME = 200;
-const BOARD_NAMES = ["?", "iot:bit", "Matrix-bit", "Web-bit V2", "Fox:bit"];
+export const BOARD_NAMES = ["?", "iot:bit", "Matrix-bit", "Web-bit V2", "Fox:bit"];
 
 /** What the plugin needs. */
 export interface EspNowHost {

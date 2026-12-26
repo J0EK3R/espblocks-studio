@@ -75,3 +75,20 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
 * **Unverified on hardware:** `sta.config(channel=)` while WiFi is active, power management, calling the ESP-NOW API from the service
   thread, the stick's binary stdin/stdout through `sys.stdin.buffer` / `sys.stdout.buffer`.
 * **Part B (WiFi / MQTT upload)** is planned on the same framework: a new transport and plugin reusing the secure channel.
+
+### D6 addendum: MQTT relay upload (task 204 part B)
+
+* **Broker relay, own browser client.** Browser `wss://` and board plain TCP meet at one broker; the secure channel of Part A runs
+  unchanged over topics `<root>/<channel>/<board id>/{hello,req,res}`. The browser client is ~200 lines (`editor/mqtt/mqtt-ws.ts`),
+  not mqtt.js (bundle size, Node polyfills, licence surface); QoS 0 everywhere (TCP is ordered, the transfer protocol repairs the rest).
+* **Presence = retained authenticated hello + last will.** The hello carries the same body and tag as an ESP-NOW beacon, so a broker
+  operator cannot forge a presence for a code it does not know; the offline will is unauthenticated (it can only hide a board).
+* **Board plain TCP**, no TLS (about 40 KB RAM); wss is enforced in the browser except for localhost.
+* **WiFi password only over USB**, in `/mqtt.json` next to the master key; never stored in the browser; the upload protocol cannot
+  read or write it (path whitelist). The user's `wifi` / `mqtt` blocks keep their own state; the upload service owns a default network
+  (`wifi.set_default`) that is joined again after `wifi.disconnect()`; a program's own `wifi.connect(other)` wins while it runs.
+* **Defaults per board:** `mqtt` is in `TRANSPORTS` of all three boards (opt-in over USB like the others). Frame 600 bytes, window 8.
+* **RAM gate unchanged:** WiFi + lwIP + client ~55-65 KB; below `WIFI_MIN_FREE` (30 KB free) the service waits and retries instead of
+  starting. Numbers still to be measured (hardware items 67+); BLE + WiFi on boards without PSRAM may be too tight.
+* **Live check:** `npm run test:live-mqtt` (opt-in, needs `ESPB_LIVE_WSS` and `ESPB_LIVE_TCP`) ran against `broker.hivemq.com` with the real
+  board code over TCP and the editor client over wss.

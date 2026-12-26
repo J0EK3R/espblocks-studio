@@ -181,6 +181,25 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * F15. Super:bit on I2C (0x40): motor, servo, stepper.
 * F16. Super:bit ultrasonic on ports P1 P2 and the RGB strip on P12 (NeoPixel block), buzzer on P0.
 * F17. Super:bit supply through the edge connector: direction and level of P0 at reset (check with a meter before connecting).
-* F18. Bluetooth upload (items 41 .. 53 above) and radio stick upload (items 54 .. 66 above, the Fox:bit is board code 4 and shows as "Fox:bit" in the stick list) on the Fox:bit, as target and as stick. `gc.mem_free()` with nothing, Bluetooth on, ESP-NOW on and 8 workers (no PSRAM); ADC2 pins stop working while ESP-NOW is on (F13).
+* F18. Bluetooth upload (items 41 .. 53 above) and WiFi / MQTT upload (items 67 .. 77 below) and radio stick upload (items 54 .. 66 above, the Fox:bit is board code 4 and shows as "Fox:bit" in the stick list) on the Fox:bit, as target and as stick. `gc.mem_free()` with nothing, Bluetooth on, ESP-NOW on and 8 workers (no PSRAM); ADC2 pins stop working while ESP-NOW is on (F13).
 * F19. 30 minute soak with two `forever` loops and a text animation on the matrix: no reset, no heat problem.
 * F20. Photograph the board front and back; compare the module marking and the edge labels with `docs/pins-foxbit.md` and update its status columns.
+
+## Phase 7: WiFi upload over an MQTT broker (docs/mqtt-upload.md, docs/broker-setup.md)
+
+67. Setup over USB on iot:bit, Matrix-bit, Web-bit V2 and Fox:bit: the board joins the WiFi (2.4 GHz) and its presence appears on the broker
+    (`mosquitto_sub -t 'espblocks/#' -v`); it turns `offline` about 45 s after you pull the power (LWT latency) and `online` again after boot.
+68. Upload over the public HiveMQ broker (preselected) from Chrome on Windows and on Android: runtime + program, restart, console
+    returns (`WiFi: <name> (running)`). Time the first (with runtime) and the second (program only) upload.
+69. Upload over your own Mosquitto (wss with Let's Encrypt, FritzBox port shares 8884 / 80, MyFRITZ! name); also from outside the LAN
+    (mobile data). If you have DS-Lite: the IPv6 case works, the IPv4 share does not.
+70. Wrong access code: the board is not listed (counted as another code); second editor tab: "in use by another editor".
+71. Pull the power or the WiFi in the middle of an upload, then upload again: no `.part` file, the old program still runs until FINISH.
+72. Router reboot and broker restart: the board reconnects by itself (back-off 5 s to 60 s) and the presence returns.
+73. A program with `wifi.connect` + `mqtt` blocks runs while the board is uploaded to over MQTT (different client ids, no disconnect);
+    `wifi.disconnect()` in the program: the upload network is joined again within about 5 s.
+74. Safe mode (hold B while resetting): the program does not start but the WiFi upload still works.
+75. Memory: `gc.mem_free()` with WiFi upload only / BLE only / both / with ESP-NOW / with 8 workers / during a full-runtime upload.
+    On `MemoryError` lower `_sched.MAX_WORKERS` to 6 while `/mqtt.json` is enabled and write the numbers into D6.
+76. Is the pure Python AES fast enough over WiFi (time of the 22 KB runtime upload) and is `cryptolib` present in the firmware?
+77. `/mqtt.json` cannot be read or written through the upload protocol; *Disable (USB)* removes it and with it the WiFi password.

@@ -1,4 +1,4 @@
-// led.ts - blocks for the on-board RGB LEDs (three WS2812B, or the 5x5 matrix of the Web-bit V2).
+// led.ts - blocks for the on-board RGB LEDs (three WS2812B, or the LED matrix of the Web-bit V2 (5x5) and the Fox:bit (7x5)).
 
 /** Common LED colours (0xRRGGBB). */
 enum Colors {
@@ -25,7 +25,7 @@ enum Colors {
 }
 
 /**
- * RGB LED blocks for the on-board LEDs (three LEDs, or the 25 pixels of the Web-bit V2 matrix).
+ * RGB LED blocks for the on-board LEDs (three LEDs, or the 25 / 35 pixels of the Web-bit V2 / Fox:bit matrix).
  */
 //% color="#FF6A00" weight=88 icon="\uf0eb" block="LED"
 namespace led {
@@ -91,26 +91,26 @@ namespace led {
     export function rainbow(): void { }
 
     /**
-     * Lights one pixel of the LED matrix (Web-bit V2 only: 5 x 5, x = column, y = row, both from 0).
+     * Lights one pixel of the LED matrix (5 x 5 on the Web-bit V2, 7 x 5 on the Fox:bit; x = column, y = row, both from 0).
      * Other boards stop the program with a message.
-     * @param x column 0 to 4, eg: 2
+     * @param x column 0 to 4 (0 to 6 on the Fox:bit), eg: 2
      * @param y row 0 to 4, eg: 2
      * @param color the colour to show
      */
     //% blockId=led_plot_color block="plot x %x|y %y|color %color"
-    //% x.min=0 x.max=4 y.min=0 y.max=4
+    //% x.min=0 x.max=6 y.min=0 y.max=4
     //% color.shadow=led_colors
     //% weight=55 blockGap=8
     //% shim=led::plotColor
     export function plotColor(x: number, y: number, color: number): void { }
 
     /**
-     * Switches one pixel of the LED matrix off (Web-bit V2 only).
-     * @param x column 0 to 4, eg: 2
+     * Switches one pixel of the LED matrix off (Web-bit V2 and Fox:bit).
+     * @param x column 0 to 4 (0 to 6 on the Fox:bit), eg: 2
      * @param y row 0 to 4, eg: 2
      */
     //% blockId=led_unplot block="unplot x %x|y %y"
-    //% x.min=0 x.max=4 y.min=0 y.max=4
+    //% x.min=0 x.max=6 y.min=0 y.max=4
     //% weight=54 blockGap=8
     //% shim=led::unplot
     export function unplot(x: number, y: number): void { }

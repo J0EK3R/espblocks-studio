@@ -1,5 +1,5 @@
 // board.ts - the simulated board: owns the State and draws the simulator view
-// (own artwork per board: OLED canvas and three RGB LEDs, or the 5x5 LED matrix of the Web-bit V2;
+// (own artwork per board: OLED canvas and three RGB LEDs, or the LED matrix of the Web-bit V2 (5x5) and the Fox:bit (7x5);
 // buttons, touch pads, buzzer indicator, light/sound sliders, motion buttons).
 // The board profile (sim/profiles.ts) is chosen by the hardware package of the project
 // (espboard.select, see libs/hw---*/hw.ts) and redraws the view.
@@ -119,19 +119,31 @@ ${p.hasImu ? `<div style="margin-top:4px">
 </div>` : ""}`;
         }
 
-        /** Artwork of the Web-bit V2 (own drawing): 5x5 LED matrix, buttons A / B, buzzer, touch capable edge pins. */
+        /**
+         * Artwork of the matrix boards (own drawing, Web-bit V2 5x5 and Fox:bit 7x5): LED matrix drawn from the
+         * profile (columns x rows), buttons A / B, buzzer and the touch pads.
+         */
         private matrixBoardSvg(): string {
-            const leds = Array.from({ length: 25 }, (_, i) =>
-                `<circle id="esp-led${i}" cx="${80 + (i % 5) * 25}" cy="${22 + Math.floor(i / 5) * 25}" r="9" fill="#222" stroke="#000"/>`).join("");
-            const pads = this.state.profile.touchLabels.map((l, i) =>
-                `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${30 + i * 36}" y="140" width="30" height="24" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${45 + i * 36}" y="156" font-size="10" text-anchor="middle">${l}</text></g>`).join("");
+            const [cols, rows] = this.state.profile.matrix;
+            const pitch = cols > 5 ? 22 : 25;                       // LED pitch; the panel grows with the column count
+            const panelW = cols * pitch + 11, panelH = rows * pitch + 3;
+            const boardW = Math.max(260, panelW + 124);
+            const panelX = (boardW - panelW) / 2;
+            const x0 = panelX + (panelW - cols * pitch) / 2 + pitch / 2, y0 = 22;
+            const leds = Array.from({ length: cols * rows }, (_, i) =>
+                `<circle id="esp-led${i}" cx="${x0 + (i % cols) * pitch}" cy="${y0 + Math.floor(i / cols) * pitch}" r="${pitch * 0.36}" fill="#222" stroke="#000"/>`).join("");
+            const padW = 30, padGap = (boardW - 24 - 6 * padW) / 5;
+            const pads = this.state.profile.touchLabels.map((l, i) => {
+                const px = 12 + i * (padW + padGap);
+                return `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${px}" y="140" width="${padW}" height="24" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${px + padW / 2}" y="156" font-size="10" text-anchor="middle">${l}</text></g>`;
+            }).join("");
             return `
-<svg id="esp-svg" viewBox="0 0 260 170" style="width:100%;display:block;margin:4px 0">
-  <rect x="2" y="2" width="256" height="136" rx="8" fill="#12306e" stroke="#0a1b40" stroke-width="2"/>
-  <rect x="62" y="6" width="136" height="128" rx="6" fill="#0a1226"/>
+<svg id="esp-svg" viewBox="0 0 ${boardW} 170" style="width:100%;display:block;margin:4px 0">
+  <rect x="2" y="2" width="${boardW - 4}" height="136" rx="8" fill="#12306e" stroke="#0a1b40" stroke-width="2"/>
+  <rect x="${panelX}" y="6" width="${panelW}" height="${panelH}" rx="6" fill="#0a1226"/>
   ${leds}
   <g id="esp-btnA" style="cursor:pointer"><circle cx="30" cy="70" r="12" fill="#d8d8d8" stroke="#555"/><text x="30" y="74" font-size="11" text-anchor="middle">A</text></g>
-  <g id="esp-btnB" style="cursor:pointer"><circle cx="230" cy="70" r="12" fill="#d8d8d8" stroke="#555"/><text x="230" y="74" font-size="11" text-anchor="middle">B</text></g>
+  <g id="esp-btnB" style="cursor:pointer"><circle cx="${boardW - 30}" cy="70" r="12" fill="#d8d8d8" stroke="#555"/><text x="${boardW - 30}" y="74" font-size="11" text-anchor="middle">B</text></g>
   <g id="esp-buzzer"><circle cx="30" cy="22" r="9" fill="#111" stroke="#666"/><circle cx="30" cy="22" r="3" fill="#444"/></g>
   <text x="30" y="42" font-size="7" fill="#fff" text-anchor="middle">buzzer</text>
   ${pads}
@@ -188,7 +200,7 @@ ${p.hasImu ? `<div style="margin-top:4px">
         /** Touches or releases a touch pad. */
         touchPad(pad: number, down: boolean): void {
             this.state.pads[pad] = down;
-            if (down) this.bus.queue(espsim.ID_TOUCH, pad);
+            if (down) this.bus.queue(espsim.ID_TOUCH, pad + 1);     // pad + 1: event value 0 would mean "any pad"
             this.updateView();
         }
 

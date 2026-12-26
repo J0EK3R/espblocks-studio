@@ -18,9 +18,9 @@ from espbits.api import *
 | `input.rotation(kind)` | rotation (°) %kind | Reads the pitch or roll angle in degrees. |
 | `control.millis()` | millis (ms) | Returns the milliseconds since the program started. |
 | `music.tempo()` | tempo (bpm) | Returns the tempo in beats per minute. |
-| `basic.show_string(text)` | show string %text | Shows a text on the display. Long texts wrap to the next line (on the Web-bit V2 the text scrolls over the LED matrix and the block waits until it is done). |
+| `basic.show_string(text)` | show string %text | Shows a text on the display. Long texts wrap to the next line (on the Web-bit V2 and the Fox:bit the text scrolls over the LED matrix and the block waits until it is done). |
 | `basic.show_number(value)` | show number %value | Shows a number on the display. |
-| `basic.clear_screen()` | clear screen | Clears the display (the OLED, or the LED matrix of the Web-bit V2). |
+| `basic.clear_screen()` | clear screen | Clears the display (the OLED, or the LED matrix of the Web-bit V2 and the Fox:bit). |
 | `basic.pause(ms)` | pause (ms) %ms | Pauses the program for the given time. Other loops keep running. |
 | `basic.forever(body)` | forever | Repeats the code inside forever, in the background. |
 | `input.on_button_pressed(button, body)` | on button %button pressed | Does something when a button is pressed. |
@@ -49,8 +49,8 @@ from espbits.api import *
 | `led.colors(color)` | %color | A named colour (use it in the "set LED" and "show color" blocks). |
 | `led.set_brightness(brightness)` | set LED brightness %brightness | Sets the brightness of the LEDs. |
 | `led.rainbow()` | show rainbow | Shows a rainbow across the three LEDs. |
-| `led.plot_color(x, y, color)` | plot x %x y %y color %color | Lights one pixel of the LED matrix (Web-bit V2 only: 5 x 5, x = column, y = row, both from 0). Other boards stop the program with a message. |
-| `led.unplot(x, y)` | unplot x %x y %y | Switches one pixel of the LED matrix off (Web-bit V2 only). |
+| `led.plot_color(x, y, color)` | plot x %x y %y color %color | Lights one pixel of the LED matrix (5 x 5 on the Web-bit V2, 7 x 5 on the Fox:bit; x = column, y = row, both from 0). Other boards stop the program with a message. |
+| `led.unplot(x, y)` | unplot x %x y %y | Switches one pixel of the LED matrix off (Web-bit V2 and Fox:bit). |
 | `led.clear()` | clear LEDs | Turns all LEDs off. |
 | `pins.digital_read_pin(name)` | digital read pin %name | Reads a pin: 1 when it is high, 0 when it is low. |
 | `pins.analog_read_pin(name)` | analog read pin %name | Reads the voltage of a pin as a number from 0 (0 V) to 1023 (3.3 V). |

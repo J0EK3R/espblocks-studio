@@ -1,0 +1,6 @@
+{ "board": "foxbit", "duration": 700, "actions": [
+  { "t": 150, "do": "press", "arg": 1 }, { "t": 250, "do": "release", "arg": 1 },
+  { "t": 300, "do": "press", "arg": 2 }, { "t": 380, "do": "release", "arg": 2 },
+  { "t": 420, "do": "touch", "arg": 0 }, { "t": 500, "do": "untouch", "arg": 0 },
+  { "t": 540, "do": "touch", "arg": 1 }, { "t": 620, "do": "untouch", "arg": 1 }
+] }

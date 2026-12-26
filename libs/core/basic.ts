@@ -8,7 +8,7 @@
 //% color="#1E90FF" weight=100 icon="\uf00a" block="Basic"
 namespace basic {
     /**
-     * Shows a text on the display. Long texts wrap to the next line (on the Web-bit V2 the text
+     * Shows a text on the display. Long texts wrap to the next line (on the Web-bit V2 and the Fox:bit the text
      * scrolls over the LED matrix and the block waits until it is done).
      * @param text the text to show, eg: "Hello!"
      */
@@ -28,7 +28,7 @@ namespace basic {
     export function showNumber(value: number): void { }
 
     /**
-     * Clears the display (the OLED, or the LED matrix of the Web-bit V2).
+     * Clears the display (the OLED, or the LED matrix of the Web-bit V2 and the Fox:bit).
      */
     //% blockId=basic_clear_screen block="clear screen"
     //% weight=80 blockGap=8

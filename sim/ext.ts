@@ -19,10 +19,14 @@ namespace pxsim {
         const reserved = p.reserved[gpio];
         if (reserved && !(need !== "out" && reserved[1])) throw new Error(`pin P${edge} is used by the ${reserved[0]}`);
         if (need === "out" && p.inputOnly.indexOf(gpio) >= 0) throw new Error(`pin P${edge} is input only and cannot be an output`);
-        if (need === "out" && p.strapping.indexOf(gpio) >= 0)
+        if (need === "out" && p.strapping.indexOf(gpio) >= 0 && p.strappingOutOk.indexOf(gpio) < 0)
             throw new Error(`pin P${edge} is a boot strapping pin (GPIO${gpio}) and is not used as an output`);
-        if (need === "adc" && p.adcPins.indexOf(gpio) < 0)
-            throw new Error(`pin P${edge} has no analog input that works with WiFi (ADC1)`);
+        if (need === "adc" && p.adcPins.indexOf(gpio) < 0) {
+            // ADC2 pins work until WiFi is switched on (same wording as espbits.pins)
+            if (p.adc2Pins.indexOf(gpio) < 0) throw new Error(`pin P${edge} has no analog input that works with WiFi (ADC1)`);
+            if (board().state.wifi)
+                throw new Error(`pin P${edge} (GPIO${gpio}) is on ADC2, which does not work while WiFi is on; use an ADC1 pin or stop WiFi`);
+        }
     }
 
     function clampNum(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }

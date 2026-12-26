@@ -1,0 +1,16 @@
+{
+    "name": "hw---foxbit",
+    "description": "Board for Fox:bit",
+    "card": {
+        "name": "Board for Fox:bit",
+        "description": "Keyestudio Fox:bit, ESP32, 7x5 LED matrix, no OLED (pin map not verified)"
+    },
+    "experimentalHw": false,
+    "files": [
+        "hw.ts"
+    ],
+    "public": true,
+    "dependencies": {
+        "core": "file:../core"
+    }
+}

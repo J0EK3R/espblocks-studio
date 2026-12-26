@@ -45,7 +45,7 @@ namespace pxsim {
         }
     }
 
-    // ---- text on the 5x5 LED matrix (Web-bit V2), mirrors runtime/espbits/matrix.py ----
+    // ---- text on the LED matrix (Web-bit V2 5x5, Fox:bit 7x5), mirrors runtime/espbits/matrix.py ----
 
     const MATRIX_TEXT_COLOR = 0xFF0000;
     const MATRIX_SCROLL_MS = 100;
@@ -65,11 +65,12 @@ namespace pxsim {
         return out;
     }
 
-    /** Shows five column masks on the matrix. */
+    /** Shows one column mask per matrix column (bit 0 = top row). */
     function matrixDraw(window: number[]): void {
         const leds = board().state.leds;
+        const w = window.length;
         for (let y = 0; y < 5; y++)
-            for (let x = 0; x < 5; x++) leds[y * 5 + x] = (window[x] >> y) & 1 ? MATRIX_TEXT_COLOR : 0;
+            for (let x = 0; x < w; x++) leds[y * w + x] = (window[x] >> y) & 1 ? MATRIX_TEXT_COLOR : 0;
         runtime.queueDisplayUpdate();
     }
 
@@ -77,12 +78,19 @@ namespace pxsim {
     function matrixShow(text: string, done: () => void): void {
         board().record("matrix.text", text);
         const cols = matrixColumns(text);
-        if (Array.from(text).length === 1) { matrixDraw(cols.slice(0, 5)); done(); return; }
+        const width = board().state.profile.matrix[0];
+        if (Array.from(text).length === 1) {
+            // a single character stands still, horizontally centred (the glyph is 5 columns wide)
+            const left = Math.floor((width - 5) / 2);
+            const window: number[] = [];
+            for (let x = 0; x < width; x++) window.push(x >= left && x < left + 5 ? cols[x - left] : 0);
+            matrixDraw(window); done(); return;
+        }
         let offset = 0;
         const step = () => {
-            if (offset >= cols.length + 5) { done(); return; }
+            if (offset >= cols.length + width) { done(); return; }
             const window: number[] = [];
-            for (let x = 0; x < 5; x++) { const i = offset - 4 + x; window.push(i >= 0 && i < cols.length ? cols[i] : 0); }
+            for (let x = 0; x < width; x++) { const i = offset - (width - 1) + x; window.push(i >= 0 && i < cols.length ? cols[i] : 0); }
             matrixDraw(window);
             offset++;
             setTimeout(step, MATRIX_SCROLL_MS);
@@ -216,7 +224,8 @@ namespace pxsim {
             return button === 3 ? !!(s[1] && s[2]) : !!s[button];
         }
         export function onPadTouched(pad: number, handler: RefAction): void {
-            board().bus.listen(espsim.ID_TOUCH, pad, handler);
+            // event value 0 means "any event" in the PXT event bus: use pad + 1 so that pad P (0) only fires for itself
+            board().bus.listen(espsim.ID_TOUCH, pad + 1, handler);
         }
         export function padIsTouched(pad: number): boolean { return !!board().state.pads[pad]; }
         export function onGesture(gesture: number, handler: RefAction): void {

@@ -96,7 +96,7 @@ const stick = new StickManager(serialApi, storage());
 /** Readable name of the selected board for messages. */
 function boardTitle(): string {
     const id = selectedBoard();
-    return ({ iotbit: "iot:bit", matrixbit: "Matrix-bit", webbitv2: "Web-bit V2" } as { [k: string]: string })[id] || id;
+    return ({ iotbit: "iot:bit", matrixbit: "Matrix-bit", webbitv2: "Web-bit V2", foxbit: "Fox:bit" } as { [k: string]: string })[id] || id;
 }
 
 /** What the transport plugins look at: the board and the browser. */

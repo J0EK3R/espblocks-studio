@@ -1,0 +1,19 @@
+[
+ [
+  "matrix.text",
+  "HI"
+ ],
+ [
+  "matrix.text",
+  "I"
+ ],
+ [
+  "led.plot",
+  1,
+  1,
+  16777215
+ ],
+ [
+  "matrix.clear"
+ ]
+]

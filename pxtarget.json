@@ -20,7 +20,8 @@
         "libs/hw",
         "libs/hw---iotbit",
         "libs/hw---matrixbit",
-        "libs/hw---webbitv2"
+        "libs/hw---webbitv2",
+        "libs/hw---foxbit"
     ],
     "compile": {
         "isNative": false,
@@ -85,6 +86,9 @@
             "compile": {}
         },
         "webbitv2": {
+            "compile": {}
+        },
+        "foxbit": {
             "compile": {}
         }
     },

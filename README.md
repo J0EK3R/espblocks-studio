@@ -22,7 +22,7 @@ program and press Download (see `docs/getting-started.md`).
 
 ## Develop
 
-`npm install`, `npm run build`, `npm run serve` (http://localhost:8123), `npm test`. See `docs/versions.md` for the
+`npm install`, `npm run build`, `npm run serve` (http://localhost:8123), `npm test` (order: `npm run build`, then `npm test`, then `npm run build:pages`; pages replaces `built/`, so run `npm run build` again before the tests). See `docs/versions.md` for the
 pinned tools; tests need Python with pytest, the MicroPython unix port (`MICROPYTHON`) and Chromium libraries.
 
 ## Documents

@@ -34,3 +34,11 @@ dialog). Three consecutive `0x03` bytes outside a frame (what the editor's raw R
 board can be programmed over USB again. Holding button B while resetting (safe mode) skips the stick.
 
 The stick does not decrypt anything: it relays opaque secure channel messages (`docs/secure-channel.md`).
+
+## Ctrl-C and the way back to the REPL
+
+While the stick runs, `micropython.kbd_intr(-1)` is set (`SerialIO`), so the 0x03 bytes that occur by chance in binary frames
+are data and never raise `KeyboardInterrupt`; `kbd_intr(3)` is restored when the loop ends, also after an exception or a
+`KeyboardInterrupt`. The ways back to the REPL need no real Ctrl-C: the `EXIT` request, three 0x03 bytes outside a frame
+(what the editor's raw REPL entry sends), or button B held at power-up (safe mode skips the stick). SCAN is limited to 5 sweeps
+so a request cannot block the loop (and its EXIT) for long.

@@ -132,7 +132,11 @@ class Core:
             return None
 
     def poll(self):
-        """Moves every received packet into the queue of its magic byte (oldest dropped when full)."""
+        """Moves every received packet into the queue of its magic byte (oldest dropped when full).
+
+        Called from the service thread, the main thread (radio.poll) and the stick loop. The list operations are not atomic
+        in theory; with the interpreter lock a lost or duplicated packet is the worst case, which the protocols repair (upload
+        frames are resent) or tolerate (radio packets are best effort)."""
         if not self.ready:
             return
         esp = self._radio.esp

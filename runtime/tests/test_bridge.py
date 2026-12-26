@@ -190,3 +190,59 @@ def test_boot_runs_the_stick_instead_of_the_program_and_safe_mode_wins():
     calls[:] = []
     boot.run()
     assert calls == []
+
+
+def test_serial_io_switches_ctrl_c_off_and_restores_it_on_close_and_on_errors():
+    import sys
+    r = _rig(target_on=False)
+    _bridge = r["bridge_mod"]
+    calls = []
+
+    class FakeMicropython:
+        @staticmethod
+        def kbd_intr(c):
+            calls.append(c)
+
+    class FakePoll:
+        POLLIN = 1
+
+        @staticmethod
+        def poll():
+            return type("P", (), {"register": lambda self, *a: None, "poll": lambda self, t: []})()
+
+    saved = sys.modules.get("micropython")
+    saved_select = sys.modules.get("select")
+    sys.modules["micropython"] = FakeMicropython
+    sys.modules["select"] = FakePoll
+    try:
+        io = _bridge.SerialIO()
+        assert calls == [-1]
+        io.close()
+        io.close()                                   # a second close does nothing
+        assert calls == [-1, 3]
+
+        class BoomIO(_bridge.SerialIO):
+            def read(self):
+                raise KeyboardInterrupt
+
+        calls[:] = []
+        try:
+            _bridge.run({}, io=BoomIO(), core=r["core"])
+        except KeyboardInterrupt:
+            pass
+        assert calls == [-1, 3]                      # restored on the KeyboardInterrupt path too
+    finally:
+        for name, old in (("micropython", saved), ("select", saved_select)):
+            if old is not None:
+                sys.modules[name] = old
+            else:
+                sys.modules.pop(name, None)
+
+
+def test_scan_sweeps_are_clamped():
+    r = _rig(target_on=False)
+    seen = []
+    r["core"].set_channel = lambda ch: seen.append(ch)
+    r["core"].channel = lambda: 1
+    r["bridge"]._scan(255, 1)
+    assert len(seen) == 13 * r["bridge_mod"].MAX_SWEEPS + 1      # sweeps plus the return to the home channel

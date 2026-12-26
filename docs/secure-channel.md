@@ -40,3 +40,9 @@ The board beacon carries `HMAC(k_hs, "beacon" | bid | body)[:16]`, so the editor
   messages is possible; the 100000 PBKDF2 rounds slow it down, a generated code makes it infeasible.
 * Not hidden: that a board exists, its type, name and runtime version (the beacon is authenticated, not encrypted).
 * AES-CTR on the board uses `cryptolib` when the firmware has it, otherwise the pure Python `_aes.py` (slow, unmeasured on hardware).
+
+## Known weaknesses (denial of service only)
+
+* A replayed old `HS1` can replace a pending handshake slot; it cannot reveal or forge keys, it only makes the legitimate host retry.
+* The flood guard (20 bad messages per minute) also silences a legitimate host for the rest of that minute while someone floods
+  the board. Accepted: an attacker in radio range can jam ESP-NOW anyway.

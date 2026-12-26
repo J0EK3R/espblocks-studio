@@ -34,6 +34,9 @@ KIND_PROBE, KIND_BEACON, KIND_MSG = 1, 2, 3
 
 # indirections the tests replace (attributes of built-in modules cannot be assigned on the MicroPython unix port)
 _sleep_ms = time.sleep_ms
+MAX_SWEEPS = 5            # a SCAN request may not block the serial loop (and its EXIT) for minutes
+KBD_INTR_OFF = -1         # micropython.kbd_intr(-1): a 0x03 byte is data, not Ctrl-C
+KBD_INTR_ON = 3           # the default: 0x03 raises KeyboardInterrupt
 _ticks_ms = time.ticks_ms
 
 
@@ -169,7 +172,8 @@ class Bridge:
     def _scan(self, sweeps, dwell_ms):
         """Probes channels 1..13 `sweeps` times and forwards every beacon (the editor verifies the tags)."""
         home = self.core.channel()
-        for _ in range(max(1, sweeps)):
+        sweeps = min(max(1, sweeps), MAX_SWEEPS)
+        for _ in range(sweeps):
             for ch in range(1, SCAN_CHANNELS + 1):
                 self.core.set_channel(ch)
                 self._nonce = (self._nonce + 1) & 0xFFFFFFFF
@@ -207,6 +211,16 @@ class SerialIO:
         self._poll.register(sys.stdin, select.POLLIN)
         self._os = os
         self._saved = None
+        # Binary frames contain 0x03 bytes by chance; without this the port raises KeyboardInterrupt in the middle of a
+        # frame. The way back to the REPL is the EXIT request, three 0x03 bytes outside a frame (parsed by Bridge as data)
+        # or button B at power-up (safe mode), none of which needs a real Ctrl-C.
+        self._kbd = None
+        try:
+            import micropython
+            micropython.kbd_intr(KBD_INTR_OFF)
+            self._kbd = micropython
+        except (ImportError, AttributeError):
+            pass
         try:
             self._saved = os.dupterm(None)       # no REPL on the port: our binary frames must not be interpreted
         except (AttributeError, OSError):
@@ -231,7 +245,10 @@ class SerialIO:
             pass
 
     def close(self):
-        """Gives the port back to the REPL."""
+        """Gives the port back to the REPL (and Ctrl-C back to its normal meaning)."""
+        if self._kbd is not None:
+            self._kbd.kbd_intr(KBD_INTR_ON)
+            self._kbd = None
         try:
             self._os.dupterm(self._saved)
         except (AttributeError, OSError):

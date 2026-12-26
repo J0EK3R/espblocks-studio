@@ -59,3 +59,4 @@
 * Pure Python AES is slow; pre-compiled `.mpy` or `cryptolib` would help (measure first, item 62).
 * Radio blocks are unencrypted broadcast by design; packets are limited to 250 bytes.
 * Part B (WiFi / MQTT upload) is not started; the framework and secure channel are ready for it.
+* e2e tests need a fresh `npm run build` after `npm run build:pages` (pages wipes `built/`): order is build -> test -> pages.

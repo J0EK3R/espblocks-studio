@@ -44,3 +44,10 @@
 * Old projects without the `hw` dependency: simulator shows iot:bit while upload uses the remembered board - show a notification in `downloadFlow` (extension.ts ~158).
 * Web-bit V2: `light_level()` (ADC2) raises a raw OSError while WiFi is active - give a clear message in `_adc_level` (input.py).
 * Running `npm test` after `npm run build:pages` without a fresh `npm run build` fails conformance ("pxsim is not defined") - document the order build -> test -> pages.
+
+## Review findings task 203 BLE upload (non-blocking)
+* Console frames from program threads may interleave with multi-piece replies - add a `_thread` lock around `_notify`.
+* The 30 s transfer timeout is only checked on the next frame; adjust the TIMEOUT_MS comment or add a timer.
+* `os.dupterm` tee unverified on hardware - hardware test: "USB REPL still works with BLE on" + MAX_WORKERS gate.
+* Eavesdroppers can brute-force a short PIN offline (salt + HMAC visible) - document, recommend longer PINs.
+* `_notify_piece` can block up to 200 ms per piece and stall a fast-printing program on a bad link.

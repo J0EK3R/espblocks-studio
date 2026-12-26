@@ -10,6 +10,7 @@ Live: https://j0ek3r.github.io/espblocks-studio/
 
 * Blocks, JavaScript and Python editors, iot:bit simulator
 * Display (OLED), RGB LEDs, buttons, touch pads, buzzer and melodies, light, sound and motion sensors
+* Extensions: Super:bit (motors, servos, steppers), external NeoPixel strips, WiFi / MQTT, edge pins
 * One-click upload and console over Web Serial, ZIP download as fallback
 
 ## Use
@@ -24,7 +25,7 @@ pinned tools; tests need Python with pytest, the MicroPython unix port (`MICROPY
 
 ## Documents
 
-[Architecture](docs/architecture.md) - [Pins](docs/pins-iotbit.md) - [Python API](docs/python-api.md) -
+[Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - [Pins](docs/pins-iotbit.md) - [Python API](docs/python-api.md) -
 [Hardware test](docs/hardware-test.md) - [Open points](OPEN-POINTS.md) - [Third party](THIRD_PARTY.md)
 
 MIT licence.

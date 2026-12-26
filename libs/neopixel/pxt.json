@@ -1,0 +1,7 @@
+{
+    "name": "neopixel",
+    "description": "External WS2812 / NeoPixel strips on any free pin",
+    "files": ["shims.d.ts", "neopixel.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core", "pins": "file:../pins", "led": "file:../led" }
+}

@@ -11,6 +11,7 @@ namespace espsim {
     export const ID_BUTTON = 1;
     export const ID_TOUCH = 2;
     export const ID_GESTURE = 3;
+    export const ID_MQTT = 4;
 
     /** OLED size in pixels. */
     export const OLED_W = 128;
@@ -18,6 +19,22 @@ namespace espsim {
     /** Characters per line / lines on the OLED with the 8x8 font. */
     export const COLS = 16;
     export const ROWS = 8;
+
+    /** One external NeoPixel strip of the simulated board. */
+    export interface StripState {
+        /** Edge pin the strip is connected to. */
+        pin: number;
+        /** Colours (0xRRGGBB) before brightness; "show" copies them to `shown`. */
+        colors: number[];
+        /** Colours as sent to the strip (brightness applied), what the view draws. */
+        shown: number[];
+        brightness: number;
+    }
+
+    /** One MQTT subscription of the simulated board. */
+    export interface MqttSub {
+        topic: string;
+    }
 
     /** One trace entry: kind followed by arguments. */
     export type TraceEntry = (string | number | boolean)[];
@@ -42,6 +59,24 @@ namespace espsim {
         light = 128;
         sound = 20;
         accel = [0, 0, 1024];
+        /** Super:bit extension: DC motor speeds M1..M4 (-255..255). */
+        motors = [0, 0, 0, 0];
+        /** Super:bit servo state S1..S8: angle, "spin f/r/s" text or "" when off. */
+        servos: string[] = ["", "", "", "", "", "", "", ""];
+        /** Super:bit steppers: accumulated angle in degrees and whether the coils are energised. */
+        stepperAngle = [0, 0];
+        stepperBusy = [false, false];
+        /** Distance (cm) the simulated ultrasonic module reports. */
+        distance = 20;
+        /** True once a block of the Super:bit extension ran (the view shows its panel). */
+        superbitUsed = false;
+        /** Levels / duty values written to edge pins: pin -> text. */
+        pinInfo: { [pin: number]: string } = {};
+        /** External NeoPixel strips by id. */
+        strips: StripState[] = [];
+        wifi = false;
+        mqtt = false;
+        mqttSubs: MqttSub[] = [];
         /** Hardware trace, also exposed as window.__espTrace for tests. */
         trace: TraceEntry[] = [];
     }

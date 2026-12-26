@@ -11,7 +11,8 @@ import sys
 import json
 import time
 
-import support  # installs the fake machine/neopixel modules and time helpers
+import support  # installs the fake machine/neopixel/network modules and time helpers
+import fake_broker
 
 program_path = sys.argv[1]
 duration = int(sys.argv[2])
@@ -19,7 +20,9 @@ script = json.loads(open(sys.argv[3]).read()) if len(sys.argv) > 3 else []
 
 support.fresh()
 import machine
-from espbits import _sched, _trace
+from espbits import _sched, _trace, _umqtt
+
+_umqtt.SocketTransport = lambda host, port: fake_broker.LoopbackBroker()   # MQTT programs talk to the loopback broker
 
 BUTTON_PIN = {1: 0, 2: 2}
 TOUCH_PIN = {0: 27, 1: 14, 2: 12, 3: 13, 4: 15, 5: 4}

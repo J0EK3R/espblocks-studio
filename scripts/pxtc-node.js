@@ -14,7 +14,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
 /** Libraries every test program may use (the bundled non-hardware packages). */
-const DEFAULT_DEPS = { core: "*", oled: "*", led: "*" };
+const DEFAULT_DEPS = { core: "*", oled: "*", led: "*", pins: "*", superbit: "*", neopixel: "*", iot: "*" };
 
 let initialised = false;
 

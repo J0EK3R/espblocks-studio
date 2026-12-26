@@ -1,0 +1,7 @@
+{
+    "name": "pins",
+    "description": "Edge connector pins: digital, analog, servo",
+    "files": ["shims.d.ts", "pins.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core" }
+}

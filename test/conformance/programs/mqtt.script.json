@@ -1,0 +1,1 @@
+{ "duration": 250, "actions": [], "perKind": { "wifi.connect": 1, "mqtt.connect": 1, "mqtt.publish": 2, "oled.clear": 1, "oled.text": 1 } }

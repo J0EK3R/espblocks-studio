@@ -1,0 +1,12 @@
+// superbit: motors, servos, a very short stepper move and the ultrasonic sensor on port P1 P2.
+superbit.motorRun(Motors.M1, 150)
+superbit.motorRunDual(Motors.M2, -100, Motors.M3, 255)
+superbit.servo(Servos.S1, 90)
+superbit.servo270(Servos.S2, 200)
+superbit.servo360(Servos.S3, ServoDirection.Forward, 30)
+superbit.servoOff(Servos.S3)
+superbit.stepperDegree(Steppers.B1, 1)
+superbit.stepperDual(1, -2)
+basic.showNumber(superbit.ultrasonic(SensorPorts.P1P2))
+superbit.motorStop(Motors.M1)
+superbit.motorStopAll()

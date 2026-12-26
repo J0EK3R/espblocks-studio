@@ -1,0 +1,41 @@
+{
+ "wifi.connect": [
+  [
+   "wifi.connect",
+   "home"
+  ]
+ ],
+ "mqtt.connect": [
+  [
+   "mqtt.connect",
+   "broker.local",
+   1883,
+   "espblocks1"
+  ]
+ ],
+ "mqtt.publish": [
+  [
+   "mqtt.publish",
+   "espblocks/echo",
+   "hi"
+  ],
+  [
+   "mqtt.publish",
+   "espblocks/other",
+   "x"
+  ]
+ ],
+ "oled.clear": [
+  [
+   "oled.clear"
+  ]
+ ],
+ "oled.text": [
+  [
+   "oled.text",
+   0,
+   0,
+   "hi"
+  ]
+ ]
+}

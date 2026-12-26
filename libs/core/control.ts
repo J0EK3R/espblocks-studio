@@ -5,13 +5,6 @@
  */
 //% color="#444444" weight=10 icon="\uf085" block="Control" advanced=true
 namespace control {
-    /**
-     * Returns the milliseconds since the program started.
-     */
-    //% blockId=control_millis block="millis (ms)"
-    //% weight=50
-    //% shim=control::millis
-    export function millis(): number { return 0; }
 
     /**
      * Restarts the board.

@@ -99,6 +99,24 @@ test("editor: toolbox categories and Blocks/JavaScript/Python tabs", async () =>
     await page.close();
 });
 
+test("extensions: Super:bit, NeoPixel and MQTT can be added from the Extensions dialog", { timeout: 240000 }, async () => {
+    const page = await openPage();
+    await newProject(page);
+    for (const [card, category] of [["superbit", "Super:bit"], ["neopixel", "NeoPixel"], ["iot", "WiFi"]]) {
+        await page.locator('.blocklyTreeRow[data-ns="advancedcollapsed"]').click().catch(() => { });
+        await page.locator('.blocklyTreeRow[data-ns="addpackage"]').click();
+        await page.locator(".common-extension-card").filter({ hasText: card }).first().click();
+        await page.waitForSelector("#editortools", { timeout: 30000 });
+        await page.waitForTimeout(2500);
+        const labels = await page.locator(".blocklyTreeLabel").allTextContents();
+        assert.ok(labels.includes(category), `category ${category} missing after adding ${card}: ${labels}`);
+    }
+    const labels = await page.locator(".blocklyTreeLabel").allTextContents();
+    assert.ok(labels.includes("MQTT") && labels.includes("Pins"), "MQTT / Pins categories missing: " + labels);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+});
+
 /**
  * One attempt: edit the program and wait for the simulator to produce a trace. Returns the trace,
  * or null when the simulator is stuck in "Starting" (a sporadic PXT start-up race, see dev notes).

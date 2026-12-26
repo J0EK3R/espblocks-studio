@@ -4,7 +4,8 @@
 # led, oled, control, serial, console), the enum classes (member names are the TypeScript
 # names in UPPER_SNAKE_CASE, values equal the TypeScript enum values), the `Math` object
 # with PXT's function names, a JavaScript-compatible str() and the annotation aliases
-# that PXT writes into function signatures (number, string, boolean).
+# that PXT writes into function signatures (number, string, boolean). The extension
+# namespaces (pins, superbit, neopixel, wifi, mqtt) are imported on first use to save RAM.
 
 import math
 import random
@@ -14,6 +15,25 @@ from espbits import _board, _fmt, _sched
 from espbits import basic, input, music, led, oled, control, serial, console
 
 _builtin_str = str
+
+
+class _Lazy:
+    """Namespace placeholder: imports espbits.<name> when an attribute is used first."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, attr):
+        module = __import__("espbits." + self._name, None, None, ("x",))
+        return getattr(module, attr)
+
+
+# extension namespaces (see the libs/ packages pins, superbit, neopixel, iot)
+pins = _Lazy("pins")
+superbit = _Lazy("superbit")
+neopixel = _Lazy("neopixel")
+wifi = _Lazy("wifi")
+mqtt = _Lazy("mqtt")
 
 # annotation aliases: PXT writes "def f(a: number)"; MicroPython ignores annotations,
 # CPython (tests) evaluates them
@@ -236,3 +256,87 @@ class Colors:
     PURPLE = 0xFF00FF
     WHITE = 0xFFFFFF
     BLACK = 0x000000
+
+
+class DigitalPin:
+    P0 = 0
+    P1 = 1
+    P2 = 2
+    P3 = 3
+    P4 = 4
+    P5 = 5
+    P6 = 6
+    P7 = 7
+    P8 = 8
+    P9 = 9
+    P10 = 10
+    P11 = 11
+    P12 = 12
+    P13 = 13
+    P14 = 14
+    P15 = 15
+    P16 = 16
+    P19 = 19
+    P20 = 20
+
+
+class AnalogPin:
+    P0 = 0
+    P1 = 1
+    P2 = 2
+    P3 = 3
+    P4 = 4
+    P10 = 10
+
+
+class Motors:
+    M1 = 1
+    M2 = 2
+    M3 = 3
+    M4 = 4
+
+
+class Servos:
+    S1 = 1
+    S2 = 2
+    S3 = 3
+    S4 = 4
+    S5 = 5
+    S6 = 6
+    S7 = 7
+    S8 = 8
+
+
+class Steppers:
+    B1 = 1
+    B2 = 2
+
+
+class ServoDirection:
+    FORWARD = 1
+    REVERSE = 2
+    STOP = 3
+
+
+class StepperTurns:
+    QUARTER_TURN = 90
+    HALF_TURN = 180
+    ONE_TURN = 360
+    TWO_TURNS = 720
+    THREE_TURNS = 1080
+    FOUR_TURNS = 1440
+    FIVE_TURNS = 1800
+
+
+class SensorPorts:
+    P4P6 = 1
+    P1P2 = 2
+    P0P3 = 3
+    P10P9 = 4
+    P7P8 = 5
+    P5P11 = 6
+
+
+class NeoPixelColorOrder:
+    GRB = 1
+    RGB = 2

@@ -105,11 +105,4 @@ namespace music {
     //% shim=music::setTempo
     export function setTempo(bpm: number): void { }
 
-    /**
-     * Returns the tempo in beats per minute.
-     */
-    //% blockId=music_tempo block="tempo (bpm)"
-    //% weight=49
-    //% shim=music::tempo
-    export function tempo(): number { return 120; }
 }

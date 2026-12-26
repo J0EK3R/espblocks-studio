@@ -32,3 +32,11 @@ alternative pin, see `OPEN-POINTS.md`.
 
 DTR/RTS are wired to IO0/EN through the auto-program circuit of the CH9102F USB bridge (vendor id 0x1A86), so
 `esptool` and the Web Serial reset work without pressing buttons. 8 MB flash.
+
+## Pin safety rules of the edge pin API
+
+`espbits.pins.resolve()` applies these rules (tables `INPUT_ONLY`, `STRAPPING`, `RESERVED` in
+`runtime/espbits/boards/iotbit.py`, mirrored in `sim/ext.ts`): outputs are refused on input-only GPIO34..39 (P2, P3,
+P4, P10), on strapping pins GPIO0/2/12/15 (P5, P11, P25, P27) and on pins the board uses (P6 buzzer, P7 LEDs, P19/P20 I2C,
+buttons, light sensor, microphone); P12 is not routed. Buttons, light sensor and microphone may be read. Details in
+`docs/extensions.md`.

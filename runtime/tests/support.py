@@ -8,11 +8,14 @@ import time
 # port has built-in modules (e.g. `machine`) that win over MICROPYPATH, hence sys.modules.
 import fake_machine
 import fake_neopixel
+import fake_network
 sys.modules["machine"] = fake_machine
 sys.modules["neopixel"] = fake_neopixel
+sys.modules["network"] = fake_network
 
 if not hasattr(time, "sleep_ms"):  # CPython: add the MicroPython time functions
     time.sleep_ms = lambda ms: time.sleep(ms / 1000)
+    time.sleep_us = lambda us: time.sleep(us / 1000000)
     time.ticks_ms = lambda: int(time.monotonic() * 1000) & 0x3FFFFFFF
     time.ticks_add = lambda t, d: (t + d) & 0x3FFFFFFF
     time.ticks_diff = lambda a, b: ((a - b + 0x20000000) & 0x3FFFFFFF) - 0x20000000
@@ -24,6 +27,7 @@ def fresh():
         del sys.modules[name]
     fake_machine.reset_all()
     fake_neopixel.NeoPixel.instances[:] = []
+    fake_network.WLAN.instances[:] = []
     from espbits import _trace, _sched
     _trace.sink = []
     _sched.reset()
@@ -43,3 +47,12 @@ def wait_for(cond, timeout_ms=1000):
 def trace():
     """Returns the hardware trace list of the current (fresh) runtime."""
     return sys.modules["espbits._trace"].sink
+
+
+def raises(exc, fn, *args):
+    """Calls fn(*args), asserts that it raises exc and returns the message text."""
+    try:
+        fn(*args)
+    except exc as e:
+        return str(e)
+    raise AssertionError("expected %s" % exc)

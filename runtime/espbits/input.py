@@ -56,6 +56,11 @@ def _ensure_pads():
     return _pad_objs
 
 
+def _ensure_poll():
+    """Registers poll() with the pump (idempotent); gestures need only the poller, no pins."""
+    _sched.add_poller(poll)
+
+
 def button_is_pressed(button):
     """True while the button (1=A, 2=B, 3=A+B) is held (debounced)."""
     _ensure_buttons()
@@ -84,7 +89,7 @@ def pad_is_touched(pad):
 
 def on_gesture(gesture, handler):
     """Registers a handler for a gesture and starts IMU polling."""
-    _ensure_buttons()
+    _ensure_poll()
     _sched.on(("gesture", gesture), handler)
 
 

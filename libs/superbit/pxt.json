@@ -1,0 +1,7 @@
+{
+    "name": "superbit",
+    "description": "Super:bit style motor/servo/stepper expansion board (PCA9685 on I2C 0x40)",
+    "files": ["shims.d.ts", "superbit.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core", "pins": "file:../pins" }
+}

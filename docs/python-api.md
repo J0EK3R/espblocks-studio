@@ -10,46 +10,85 @@ from espbits.api import *
 
 | Python | Block | Description |
 | --- | --- | --- |
+| `input.button_is_pressed(button)` | button %button is pressed | Returns true while the button is held down. |
+| `input.pad_is_touched(pad)` | touch pad %pad is touched | Returns true while the touch pad is touched. |
+| `input.light_level()` | light level | Reads the light level (0 = dark, 255 = bright). |
+| `input.sound_level()` | sound level | Reads the sound level (0 = quiet, 255 = loud). |
+| `input.acceleration(dimension)` | acceleration (mg) %dimension | Reads the acceleration along an axis in milli-g. |
+| `input.rotation(kind)` | rotation (°) %kind | Reads the pitch or roll angle in degrees. |
+| `control.millis()` | millis (ms) | Returns the milliseconds since the program started. |
+| `music.tempo()` | tempo (bpm) | Returns the tempo in beats per minute. |
 | `basic.show_string(text)` | show string %text | Shows a text on the display. Long texts wrap to the next line. |
 | `basic.show_number(value)` | show number %value | Shows a number on the display. |
 | `basic.clear_screen()` | clear screen | Clears the display. |
 | `basic.pause(ms)` | pause (ms) %ms | Pauses the program for the given time. Other loops keep running. |
 | `basic.forever(body)` | forever | Repeats the code inside forever, in the background. |
 | `input.on_button_pressed(button, body)` | on button %button pressed | Does something when a button is pressed. |
-| `input.button_is_pressed(button)` | button %button is pressed | Returns true while the button is held down. |
 | `input.on_pad_touched(pad, body)` | on touch pad %pad touched | Does something when a touch pad is touched. |
-| `input.pad_is_touched(pad)` | touch pad %pad is touched | Returns true while the touch pad is touched. |
 | `input.on_gesture(gesture, body)` | on %gesture | Does something when a gesture happens. |
-| `input.light_level()` | light level | Reads the light level (0 = dark, 255 = bright). |
-| `input.sound_level()` | sound level | Reads the sound level (0 = quiet, 255 = loud). |
-| `input.acceleration(dimension)` | acceleration (mg) %dimension | Reads the acceleration along an axis in milli-g. |
-| `input.rotation(kind)` | rotation (°) %kind | Reads the pitch or roll angle in degrees. |
-| `music.play_tone(frequency, ms)` | play tone %frequencyfor %msms | Plays a tone for the given time and waits until it is finished. |
+| `music.play_tone(frequency, ms)` | play tone %frequency for %ms ms | Plays a tone for the given time and waits until it is finished. |
 | `music.ring_tone(frequency)` | ring tone (Hz) %frequency | Starts a tone that keeps playing until stopped. |
 | `music.rest(ms)` | rest (ms) %ms | Waits without making sound. |
 | `music.stop_all_sounds()` | stop sound | Stops any sound. |
 | `music.play_melody(melody)` | play melody %melody | Plays a built-in melody and waits until it is finished. |
 | `music.set_tempo(bpm)` | set tempo to (bpm) %bpm | Sets the tempo in beats per minute. |
-| `music.tempo()` | tempo (bpm) | Returns the tempo in beats per minute. |
-| `control.millis()` | millis (ms) | Returns the milliseconds since the program started. |
 | `control.reset()` | reset | Restarts the board. |
 | `control.in_background(body)` | run in background | Runs code once in the background, in parallel to the other code. |
 | `serial.write_line(text)` | serial write line %text | Writes a line of text to the serial port. |
-| `serial.write_value(name, value)` | serial write value %name= %value | Writes a name and value pair to the serial port. |
-| `oled.show_text(text, x, y)` | oled show text %textat x %xy %y | Writes a text at a pixel position (8x8 pixel characters, 16 per line). |
-| `oled.show_number(value, x, y)` | oled show number %valueat x %xy %y | Writes a number at a pixel position. |
+| `serial.write_value(name, value)` | serial write value %name = %value | Writes a name and value pair to the serial port. |
+| `oled.show_text(text, x, y)` | oled show text %text at x %x y %y | Writes a text at a pixel position (8x8 pixel characters, 16 per line). |
+| `oled.show_number(value, x, y)` | oled show number %value at x %x y %y | Writes a number at a pixel position. |
 | `oled.clear()` | oled clear | Clears the whole OLED display. |
-| `oled.draw_line(x1, y1, x2, y2)` | oled draw line x1 %x1y1 %y1x2 %x2y2 %y2 | Draws a line. |
-| `oled.draw_rect(x, y, width, height, fill)` | oled draw rectangle x %xy %ywidth %widthheight %heightfilled %fill | Draws a rectangle. |
-| `oled.set_pixel(x, y, on)` | oled set pixel x %xy %yon %on | Turns one pixel on or off. |
+| `oled.draw_line(x1, y1, x2, y2)` | oled draw line x1 %x1 y1 %y1 x2 %x2 y2 %y2 | Draws a line. |
+| `oled.draw_rect(x, y, width, height, fill)` | oled draw rectangle x %x y %y width %width height %height filled %fill | Draws a rectangle. |
+| `oled.set_pixel(x, y, on)` | oled set pixel x %x y %y on %on | Turns one pixel on or off. |
 | `oled.invert(on)` | oled invert %on | Inverts the colours of the whole display. |
-| `led.set_color(index, color)` | set LED %indexto %color | Sets one LED to a colour. |
+| `led.set_color(index, color)` | set LED %index to %color | Sets one LED to a colour. |
 | `led.show_color(color)` | show color %color | Shows one colour on all three LEDs. |
-| `led.rgb(red, green, blue)` | red %redgreen %greenblue %blue | Makes a colour from red, green and blue parts. |
+| `led.rgb(red, green, blue)` | red %red green %green blue %blue | Makes a colour from red, green and blue parts. |
 | `led.colors(color)` | %color | A named colour (use it in the "set LED" and "show color" blocks). |
 | `led.set_brightness(brightness)` | set LED brightness %brightness | Sets the brightness of the LEDs. |
 | `led.rainbow()` | show rainbow | Shows a rainbow across the three LEDs. |
 | `led.clear()` | clear LEDs | Turns all LEDs off. |
+| `pins.digital_read_pin(name)` | digital read pin %name | Reads a pin: 1 when it is high, 0 when it is low. |
+| `pins.analog_read_pin(name)` | analog read pin %name | Reads the voltage of a pin as a number from 0 (0 V) to 1023 (3.3 V). |
+| `pins.digital_write_pin(name, value)` | digital write pin %name to %value | Sets a pin to high (1) or low (0). |
+| `pins.analog_write_pin(name, value)` | analog write pin %name to %value | Outputs a PWM signal; 0 is always low, 1023 always high. |
+| `pins.servo_write_pin(name, value)` | servo write pin %name to %value | Moves a hobby servo on a pin to an angle (50 Hz pulses, 0.6 to 2.4 ms). |
+| `superbit.ultrasonic(port)` | ultrasonic distance (cm) on %port | Measures a distance with an ultrasonic module (HC-SR04 style) in centimetres. Returns -1 when no echo arrives. The module answers with 5 V: use a level shifter. |
+| `superbit.motor_run(motor, speed)` | motor %motor speed %speed | Runs a DC motor. |
+| `superbit.motor_run_dual(motor1, speed1, motor2, speed2)` | motor %motor1 speed %speed1 motor %motor2 speed %speed2 | Runs two DC motors at the same time. |
+| `superbit.motor_stop(motor)` | motor stop %motor | Stops one DC motor. |
+| `superbit.motor_stop_all()` | motor stop all | Stops all DC motors. |
+| `superbit.servo(servo, angle)` | servo %servo angle %angle | Moves a 180 degree servo. |
+| `superbit.servo270(servo, angle)` | servo 270 %servo angle %angle | Moves a 270 degree servo. |
+| `superbit.servo360(servo, direction, speed)` | servo 360 %servo %direction speed %speed | Spins a continuous rotation (360 degree) servo. |
+| `superbit.servo_off(servo)` | servo off %servo | Stops the pulses of a servo so that it can be turned by hand. |
+| `superbit.stepper_degree(stepper, degrees)` | stepper %stepper turn %degrees degrees | Turns a stepper motor by an angle and waits until it is done. |
+| `superbit.stepper_turn(stepper, turns)` | stepper %stepper turn %turns turns | Turns a stepper motor by full or part turns and waits until it is done. |
+| `superbit.stepper_dual(degrees1, degrees2)` | stepper B1 %degrees1 degrees B2 %degrees2 degrees | Turns both stepper motors at the same time and waits until both are done. |
+| `neopixel.Strip.show_color(rgb)` | %strip show color %rgb=led_colors | Shows one colour on the whole strip. |
+| `neopixel.Strip.set_pixel_color(pixeloffset, rgb)` | %strip set pixel color at %pixeloffset to %rgb=led_colors | Sets one pixel (use "show" to make it visible). |
+| `neopixel.Strip.show()` | %strip show | Sends the pixel data to the strip. |
+| `neopixel.Strip.clear()` | %strip clear | Turns every pixel off (use "show" to make it visible). |
+| `neopixel.Strip.set_brightness(brightness)` | %strip set brightness %brightness | Sets the brightness of the strip (use "show" to apply it). |
+| `neopixel.Strip.show_rainbow(startHue, endHue)` | %strip show rainbow from %startHue to %endHue | Shows a rainbow along the strip. |
+| `neopixel.Strip.show_gradient(fromColor, toColor)` | %strip show gradient from %fromColor=led_colors to %toColor=led_colors | Shows a colour gradient along the strip. |
+| `neopixel.Strip.shift(offset)` | %strip shift pixels by %offset | Shifts the pixels towards the end and fills with black (use "show" to apply it). |
+| `neopixel.Strip.rotate(offset)` | %strip rotate pixels by %offset | Rotates the pixels around the strip (use "show" to apply it). |
+| `neopixel.create(pin, numleds, mode)` | NeoPixel at pin %pin with %numleds LEDs as %mode | Creates a NeoPixel strip on a pin. The pin must be free: not a button, the buzzer, the I2C pins or the on-board LED pin, no strapping pin and not input only. |
+| `wifi.connect(ssid, password)` | connect to WiFi %ssid password %password | Connects to a WiFi network and waits up to 15 seconds. The board reconnects by itself later. Returns true when connected. |
+| `wifi.is_connected()` | WiFi connected | Returns true when the board is connected to the network. |
+| `wifi.ip_address()` | WiFi IP address | Returns the IP address of the board ("" when not connected). |
+| `wifi.rssi()` | WiFi signal strength | Returns the signal strength in dBm (about -30 is very good, -90 is very weak). |
+| `wifi.http_get(url)` | HTTP get %url | Downloads a web page (HTTP, not HTTPS) and returns the text, or "" on failure. |
+| `mqtt.connect(host, port, clientId)` | MQTT connect to %host port %port client id %clientId | Connects to an MQTT broker (needs WiFi). Returns true when connected; the board reconnects by itself and subscribes again. |
+| `mqtt.is_connected()` | MQTT connected | Returns true when the MQTT connection is open. |
+| `wifi.disconnect()` | disconnect WiFi | Disconnects from the network and stops reconnecting. |
+| `mqtt.set_last_will(topic, message)` | MQTT last will topic %topic message %message | Sets a message the broker publishes when the board disappears. Call it before "connect". |
+| `mqtt.publish(topic, message)` | MQTT publish %topic message %message | Sends a text message to a topic. |
+| `mqtt.on_message(topic, handler)` | on MQTT message %topic %message | Runs the blocks inside when a message arrives on a topic (subscribes automatically). |
+| `mqtt.disconnect()` | MQTT disconnect | Closes the MQTT connection. |
 
 ## Enums
 
@@ -62,3 +101,12 @@ from espbits.api import *
 - `BeatFraction`: `WHOLE`, `HALF`, `QUARTER`, `EIGHTH`
 - `Melodies`: `DADADUM`, `ODE`, `POWER_UP`, `POWER_DOWN`
 - `Colors`: `RED`, `ORANGE`, `YELLOW`, `GREEN`, `BLUE`, `INDIGO`, `VIOLET`, `PURPLE`, `WHITE`, `BLACK`
+- `DigitalPin`: `P0`, `P1`, `P2`, `P3`, `P4`, `P5`, `P6`, `P7`, `P8`, `P9`, `P10`, `P11`, `P12`, `P13`, `P14`, `P15`, `P16`, `P19`, `P20`
+- `AnalogPin`: `P0`, `P1`, `P2`, `P3`, `P4`, `P10`
+- `Motors`: `M1`, `M2`, `M3`, `M4`
+- `Servos`: `S1`, `S2`, `S3`, `S4`, `S5`, `S6`, `S7`, `S8`
+- `Steppers`: `B1`, `B2`
+- `ServoDirection`: `FORWARD`, `REVERSE`, `STOP`
+- `StepperTurns`: `QUARTER_TURN`, `HALF_TURN`, `ONE_TURN`, `TWO_TURNS`, `THREE_TURNS`, `FOUR_TURNS`, `FIVE_TURNS`
+- `SensorPorts`: `P4P6`, `P1P2`, `P0P3`, `P10P9`, `P7P8`, `P5P11`
+- `NeoPixelColorOrder`: `GRB`, `RGB`

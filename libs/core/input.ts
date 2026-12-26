@@ -74,14 +74,6 @@ namespace input {
     //% shim=input::onButtonPressed
     export function onButtonPressed(button: Button, body: () => void): void { }
 
-    /**
-     * Returns true while the button is held down.
-     * @param button the button to check
-     */
-    //% blockId=input_button_is_pressed block="button %button is pressed"
-    //% weight=90
-    //% shim=input::buttonIsPressed
-    export function buttonIsPressed(button: Button): boolean { return false; }
 
     /**
      * Does something when a touch pad is touched.
@@ -93,14 +85,6 @@ namespace input {
     //% shim=input::onPadTouched
     export function onPadTouched(pad: TouchPad, body: () => void): void { }
 
-    /**
-     * Returns true while the touch pad is touched.
-     * @param pad the touch pad to check
-     */
-    //% blockId=input_pad_is_touched block="touch pad %pad is touched"
-    //% weight=84
-    //% shim=input::padIsTouched
-    export function padIsTouched(pad: TouchPad): boolean { return false; }
 
     /**
      * Does something when a gesture happens.
@@ -112,37 +96,7 @@ namespace input {
     //% shim=input::onGesture
     export function onGesture(gesture: Gesture, body: () => void): void { }
 
-    /**
-     * Reads the light level (0 = dark, 255 = bright).
-     */
-    //% blockId=input_light_level block="light level"
-    //% weight=70 blockGap=8
-    //% shim=input::lightLevel
-    export function lightLevel(): number { return 0; }
 
-    /**
-     * Reads the sound level (0 = quiet, 255 = loud).
-     */
-    //% blockId=input_sound_level block="sound level"
-    //% weight=69 blockGap=8
-    //% shim=input::soundLevel
-    export function soundLevel(): number { return 0; }
 
-    /**
-     * Reads the acceleration along an axis in milli-g.
-     * @param dimension the axis to read
-     */
-    //% blockId=input_acceleration block="acceleration (mg) %dimension"
-    //% weight=60 blockGap=8
-    //% shim=input::acceleration
-    export function acceleration(dimension: Dimension): number { return 0; }
 
-    /**
-     * Reads the pitch or roll angle in degrees.
-     * @param kind the angle to read
-     */
-    //% blockId=input_rotation block="rotation (°) %kind"
-    //% weight=59
-    //% shim=input::rotation
-    export function rotation(kind: Rotation): number { return 0; }
 }

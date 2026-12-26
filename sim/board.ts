@@ -21,7 +21,8 @@ namespace pxsim {
 
         constructor() {
             super();
-            this.bus = new pxsim.EventBus(runtime, this);
+            // valueToArgs: the event value (e.g. an MQTT message text) is passed to the handler as its argument
+            this.bus = new pxsim.EventBus(runtime, this, (value: any) => [value]);
         }
 
         /** Records a hardware trace entry (and mirrors it to window.__espTrace). */
@@ -71,6 +72,10 @@ namespace pxsim {
   <label for="esp-light">light</label><input id="esp-light" type="range" min="0" max="255" value="128"><span id="esp-light-v">128</span>
   <label for="esp-sound">sound</label><input id="esp-sound" type="range" min="0" max="255" value="20"><span id="esp-sound-v">20</span>
 </div>
+<div id="esp-ext" style="margin-top:4px;font-size:11px"></div>
+<div id="esp-dist-row" style="display:none;grid-template-columns:auto 1fr auto;gap:2px 6px;align-items:center">
+  <label for="esp-dist">distance (cm)</label><input id="esp-dist" type="range" min="1" max="400" value="20"><span id="esp-dist-v">20</span>
+</div>
 <div style="margin-top:4px">
   <button id="esp-shake">shake</button> <button id="esp-tl">tilt left</button> <button id="esp-tr">tilt right</button>
   <button id="esp-up">logo up</button> <button id="esp-down">logo down</button>
@@ -103,6 +108,7 @@ namespace pxsim {
             };
             slider("esp-light", v => this.state.light = v);
             slider("esp-sound", v => this.state.sound = v);
+            slider("esp-dist", v => this.state.distance = v);
             const gesture = (id: string, g: number) =>
                 this.root.querySelector(id).addEventListener("click", () => this.bus.queue(espsim.ID_GESTURE, g));
             gesture("#esp-shake", 1); gesture("#esp-tl", 2); gesture("#esp-tr", 3);
@@ -164,9 +170,33 @@ namespace pxsim {
                 const r = Math.round(((c >> 16) & 255) * k), g = Math.round(((c >> 8) & 255) * k), b = Math.round((c & 255) * k);
                 el.setAttribute("fill", c ? `rgb(${r},${g},${b})` : "#222");
             });
+            this.updateExtPanel();
             this.buzzerEl.setAttribute("opacity", this.state.tone ? "1" : "0.5");
             this.root.querySelectorAll(".esp-pad rect").forEach((el, i) =>
                 el.setAttribute("fill", this.state.pads[i] ? "#ffe08a" : "#c9a24a"));
+        }
+
+        /**
+         * Draws the panel of the extension packages: Super:bit outputs, NeoPixel strips, pin
+         * values and WiFi / MQTT state. The panel stays empty until a program uses them.
+         */
+        private updateExtPanel(): void {
+            const s = this.state;
+            const rows: string[] = [];
+            if (s.superbitUsed) {
+                rows.push("<b>Super:bit</b> motors " + s.motors.map((v, i) => `M${i + 1}=${v}`).join(" "));
+                rows.push("servos " + s.servos.map((v, i) => v ? `S${i + 1}=${v}` : "").filter(x => x).join(" "));
+                rows.push("steppers " + s.stepperAngle.map((a, i) => `B${i + 1}=${a}&deg;${s.stepperBusy[i] ? " (moving)" : ""}`).join(" "));
+            }
+            s.strips.forEach((strip, i) => {
+                const px = strip.shown.map(c => `<span style="display:inline-block;width:9px;height:9px;margin:0 1px 1px 0;background:#${("000000" + c.toString(16)).slice(-6)};border:1px solid #333"></span>`).join("");
+                rows.push(`<b>NeoPixel P${strip.pin}</b> ${px}`);
+            });
+            const pinText = Object.keys(s.pinInfo).map(p => `P${p}: ${s.pinInfo[p as any]}`).join(", ");
+            if (pinText) rows.push("<b>Pins</b> " + pinText);
+            if (s.wifi || s.mqtt) rows.push(`<b>Network</b> WiFi ${s.wifi ? "connected" : "off"}, MQTT ${s.mqtt ? "connected" : "off"} (simulated)`);
+            this.root.querySelector("#esp-ext").innerHTML = rows.join("<br>");
+            (this.root.querySelector("#esp-dist-row") as HTMLElement).style.display = s.superbitUsed ? "grid" : "none";
         }
 
         kill(): void {

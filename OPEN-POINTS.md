@@ -4,15 +4,16 @@
 * OLED controller (SSD1306 vs SH1106), IMU register init, gesture signs, touch thresholds are unverified.
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.
 * Matrix-bit and Web-bit V2 are hidden stubs: pin tables are missing.
-* `runtime/espbits/pins.py` (edge pin API: digital/analog/servo/i2c) is not implemented yet (Phase 2).
-* Phase 2/3: Super:bit extension, external NeoPixel, WLAN / MQTT, flashing MicroPython from the page.
+* Phase 2 (Super:bit, external NeoPixel, WiFi / MQTT, edge pins) is implemented but nothing ran on real hardware: `docs/hardware-test.md` items 13-21.
+* Phase 3: Matrix-bit / Web-bit V2 boards, flashing MicroPython from the page.
+* Super:bit: no RGB LEDs / RGB module (P12 missing), no DHT11 / IR / PIR / rocker / melodies; stepper coil order and servo stop points are ported unverified; ultrasonic only works on ports P1 P2 and P0 P3 of the iot:bit.
+* MQTT: no TLS, no user name / password, QoS 0 only; HTTP get is plain HTTP only; `pins.i2c` (generic I2C blocks) is not provided.
+* Network messages are handled by the event pump, so incoming MQTT messages wait until the start blocks have finished; a reconnect attempt blocks the pump for up to 3 s.
 * Melody tables are simplified; string/array methods that MicroPython lacks are rejected by the linter.
 * The PXT board chooser dialog is not covered by a test.
 * Sporadic PXT start-up race: the simulator can stay in "Starting" if the project is edited before the first
   start finished; the e2e test waits for it.
 
-## Review findings task 202 phase 1 (non-blocking)
-* `input.py`: `on_gesture` calls `_ensure_buttons()` only to register the poller - add a comment or a dedicated `_ensure_poll()`.
-* `_sched.stop()` reads `_workers` without `_state_lock` (benign on MicroPython/GIL) - document in a comment.
+## Review findings task 202 phase 1 (non-blocking; the first two were fixed in phase 2)
 * Generated pxt-core doc pages (`docs/*.html`) still contain disabled ApplicationInsights code and microsoft/pxt links; the audit test skips `/docs/` and `/docfiles/`.
 * CI and Pages workflows: verify the first runs on GitHub (MicroPython build step, `npm ci`).

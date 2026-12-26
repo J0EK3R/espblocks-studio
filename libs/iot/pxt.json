@@ -1,0 +1,7 @@
+{
+    "name": "iot",
+    "description": "WiFi, HTTP and MQTT",
+    "files": ["shims.d.ts", "iot.ts"],
+    "public": true,
+    "dependencies": { "core": "file:../core" }
+}

@@ -45,3 +45,16 @@ EDGE = {
     11: 2, 13: 18, 14: 19, 15: 21, 16: 5, 19: 22, 20: 23,
     23: 27, 24: 14, 25: 12, 26: 13, 27: 15, 28: 4,
 }
+
+# ---- pin safety (used by espbits.pins for the edge pin API, NeoPixel strips and Super:bit) ----
+# GPIOs the ESP32 cannot drive as outputs (34..39 have no output driver).
+INPUT_ONLY = (34, 35, 36, 37, 38, 39)
+# GPIOs sampled at reset: a wrong level can prevent the boot. Refused as outputs.
+STRAPPING = (0, 2, 12, 15)
+# GPIOs used by the board itself: gpio -> (owner, may be read as an input).
+RESERVED = {
+    0: ("button A", True), 2: ("button B", True), 16: ("buzzer", False), 17: ("on-board RGB LEDs", False),
+    22: ("I2C SCL", False), 23: ("I2C SDA", False), 39: ("light sensor", True), 36: ("microphone", True),
+}
+# Super:bit expansion board (PCA9685 on the shared I2C bus)
+SUPERBIT_ADDR = 0x40

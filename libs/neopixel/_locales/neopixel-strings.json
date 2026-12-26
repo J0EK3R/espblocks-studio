@@ -1,0 +1,16 @@
+{
+  "NeoPixelColorOrder.GRB|block": "GRB (WS2812B)",
+  "NeoPixelColorOrder.RGB|block": "RGB",
+  "neopixel.Strip.clear|block": "%strip|clear",
+  "neopixel.Strip.rotate|block": "%strip|rotate pixels by %offset",
+  "neopixel.Strip.setBrightness|block": "%strip|set brightness %brightness",
+  "neopixel.Strip.setPixelColor|block": "%strip|set pixel color at %pixeloffset|to %rgb=led_colors",
+  "neopixel.Strip.shift|block": "%strip|shift pixels by %offset",
+  "neopixel.Strip.showColor|block": "%strip|show color %rgb=led_colors",
+  "neopixel.Strip.showGradient|block": "%strip|show gradient from %fromColor=led_colors|to %toColor=led_colors",
+  "neopixel.Strip.showRainbow|block": "%strip|show rainbow from %startHue|to %endHue",
+  "neopixel.Strip.show|block": "%strip|show",
+  "neopixel.create|block": "NeoPixel at pin %pin|with %numleds|LEDs as %mode",
+  "neopixel|block": "NeoPixel",
+  "{id:category}Neopixel": "Neopixel"
+}

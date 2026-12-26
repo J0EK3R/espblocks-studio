@@ -184,6 +184,8 @@ def stop():
     """Stops everything, waits briefly for the workers and switches outputs off."""
     request_stop()
     deadline = time.ticks_add(time.ticks_ms(), 400)
+    # _workers is read without _state_lock on purpose: a stale value only makes this loop run
+    # one more 5 ms round (single word read, safe under the MicroPython/CPython GIL).
     while _workers > 0 and time.ticks_diff(deadline, time.ticks_ms()) > 0:
         time.sleep_ms(5)
     for fn in _cleanups:

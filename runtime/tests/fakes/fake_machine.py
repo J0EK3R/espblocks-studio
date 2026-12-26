@@ -13,8 +13,12 @@ class Pin:
     PULL_UP = 2
     levels = {}
 
+    modes = {}      # gpio -> last mode given to the constructor (Pin.IN / Pin.OUT)
+
     def __init__(self, num, mode=-1, pull=-1):
         self.num = num
+        if mode != -1:
+            Pin.modes[num] = mode
 
     def value(self, v=None):
         if v is not None:
@@ -66,6 +70,9 @@ class PWM:
         self.duty = d
         self.history.append((self.freq_hz, d))
 
+    def deinit(self):
+        self.deinited = True
+
 
 class ADC:
     ATTN_11DB = 3
@@ -91,6 +98,14 @@ class TouchPad:
         return TouchPad.values.get(self.pin.num, 500)
 
 
+pulse_us = [1160]     # scripted result of time_pulse_us (negative = timeout)
+
+
+def time_pulse_us(pin, level, timeout_us=1000000):
+    """Fake pulse measurement: returns the scripted value."""
+    return pulse_us[0]
+
+
 _resets = []
 
 
@@ -101,6 +116,8 @@ def reset():
 def reset_all():
     """Restores the pristine fake state (called by support.fresh())."""
     Pin.levels.clear()
+    Pin.modes.clear()
+    pulse_us[0] = 1160
     I2C.log[:] = []
     I2C.mem.clear()
     PWM.instances[:] = []

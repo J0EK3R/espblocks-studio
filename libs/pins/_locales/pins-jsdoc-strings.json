@@ -1,0 +1,18 @@
+{
+  "AnalogPin": "Edge connector pins that have an analog input (ADC1, safe with WiFi).",
+  "DigitalPin": "Edge connector pins that can be used as digital pins.",
+  "pins": "Pin blocks of the edge connector.",
+  "pins.analogReadPin": "Reads the voltage of a pin as a number from 0 (0 V) to 1023 (3.3 V).",
+  "pins.analogReadPin|param|name": "the analog pin, eg: AnalogPin.P0",
+  "pins.analogWritePin": "Outputs a PWM signal; 0 is always low, 1023 always high.",
+  "pins.analogWritePin|param|name": "the pin, eg: DigitalPin.P8",
+  "pins.analogWritePin|param|value": "duty 0 to 1023, eg: 512",
+  "pins.digitalReadPin": "Reads a pin: 1 when it is high, 0 when it is low.",
+  "pins.digitalReadPin|param|name": "the pin, eg: DigitalPin.P8",
+  "pins.digitalWritePin": "Sets a pin to high (1) or low (0).",
+  "pins.digitalWritePin|param|name": "the pin, eg: DigitalPin.P8",
+  "pins.digitalWritePin|param|value": "0 or 1, eg: 1",
+  "pins.servoWritePin": "Moves a hobby servo on a pin to an angle (50 Hz pulses, 0.6 to 2.4 ms).",
+  "pins.servoWritePin|param|name": "the pin, eg: DigitalPin.P8",
+  "pins.servoWritePin|param|value": "angle 0 to 180, eg: 90"
+}

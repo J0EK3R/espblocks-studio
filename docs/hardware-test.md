@@ -18,4 +18,35 @@ failures (with the serial console output). Use Chrome or Edge (Web Serial).
 11. Soak: a program with three `forever` loops and button handlers running 30 minutes without a crash or reset.
 12. Reconnect: unplug and plug the board, Download again; stop with Ctrl-C in the console.
 
-Later phases: Super:bit (servo/motor), NeoPixel strips, WLAN/MQTT, Matrix-bit and Web-bit V2.
+## Phase 2 (extensions: see `docs/extensions.md`)
+
+Add the extensions in the editor first (Advanced -> Extensions). Safety: switch the motor supply off while you
+wire things, mind the 3.3 V logic level of the ESP32 (a 5 V echo or signal can damage the pin).
+
+13. Pins: `digital write pin P8` to 1 and 0 with an LED + resistor (or a meter) on P8; `digital read pin` on P9 with a
+    wire to GND / 3.3 V; `analog read pin P0` on a potentiometer (0, about 512, 1023); `analog write pin P8` dims the
+    LED. A forbidden pin (P12, P2 as output, P6, P7, P19, P20) must stop the program with a readable error in the
+    console, not crash the board.
+14. Super:bit: I2C scan shows 0x40 as well (and 0x3C, 0x6B, 0x30): is the chip there and does the OLED still work?
+    `motor M1 speed 100` / `-100` / `motor stop all`: direction right for M1..M4? (M1/M2 and M3/M4 use opposite
+    channel order; report a wrong direction.) Motors hum at 50 Hz: normal.
+15. Servos: `servo S1 angle` 0 / 90 / 180 (a 180 degree servo should travel the full range), `servo 270`, `servo 360`
+    stop point (a continuous servo should stand still at `stop`, report the drift), `servo off` releases it.
+16. Stepper (28BYJ-48) on B1 / B2: `turn 360 degrees` takes about 10 s and turns exactly once; negative turns the
+    other way; B1 and B2 should turn the same way for the same sign. If the motor only buzzes the coil order is wrong:
+    report it. `stepper dual` moves both.
+17. Ultrasonic on sensor port `P1 P2` (HC-SR04 with a level shifter or divider on the echo): the value in cm matches a
+    ruler within a few cm; no echo gives -1. Ports `P4 P6`, `P7 P8`, `P5 P11`, `P10 P9` must give the error text.
+18. NeoPixel strip on P8 (and on another free pin, e.g. P9): `show color`, `rainbow`, `gradient`, `shift`, `rotate`,
+    brightness; the first LED is the one next to the data input; if red and green are swapped use the RGB mode. The on-board
+    LEDs keep working while the strip runs. With a strip longer than about 30 LEDs: no flicker, buttons still react.
+19. WiFi: `connect to WiFi` returns true within 15 s; `IP address` and `signal strength` plausible; switch the access point off
+    and on: the board reconnects within about 10 s; `HTTP get http://<your server>/` returns the page text.
+20. MQTT against `mosquitto.fritz.box:1883` (or your broker): `connect`, `publish espblocks/test/x`, `on MQTT message
+    espblocks/test/#` (publish from a PC with `mosquitto_pub`); last will: unplug the board and watch the topic;
+    restart the broker: the board reconnects and receives again. While WiFi and MQTT run, buttons and a `forever` loop
+    must stay responsive (a reconnect attempt blocks the event pump for up to 3 s).
+21. Phase 2 soak: 30 minutes with a strip animation, MQTT traffic and a servo moving: no reset, no memory error
+    (`gc.mem_free()` in the console stays stable).
+
+Later phases: Matrix-bit and Web-bit V2, flashing MicroPython from the page.

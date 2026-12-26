@@ -1,0 +1,178 @@
+# Fox:bit pin map and verification
+
+Keyestudio / KidsBits Fox:bit, model FB0001. **Nothing here is verified on our own hardware yet**, and the board is not supported by
+the editor yet: this page is the checked input for that work. No schematic is available.
+
+## Sources
+
+| Short name | Source |
+| --- | --- |
+| manual | [vendor manual](https://docs.keyestudio.com/projects/FB0001/en/latest/Getting%20started%20with%20Foxbit.html): device table, Arduino and MicroPython examples, example archive, QMI8658 library |
+| diagram | the pinout and front / back drawings in the manual (drawings, not photos) |
+| firmware | [MicroBlocks](https://bitbucket.org/john_maloney/smallvm) commit `3ac54f23`: `FOXBIT` sections in `vm/ioPrims.cpp`, `vm/sensorPrims.cpp`, `vm/outputPrims.cpp`, and `Libraries/Kits and Boards/Foxbit.ubl` |
+| ESP32 | general properties of the ESP32 chip (ADC, touch, strapping), not specific to this board |
+
+Status words: **two sources** = vendor (manual / diagram) and firmware agree; the firmware is maintained separately, but its authors
+may have taken numbers from the vendor. **Vendor only** = no second source. **Unverified** = assumption or conflict.
+
+## Board overview
+
+| Item | Value | Status |
+| --- | --- | --- |
+| Chip | ESP32-D0WDQ6, dual core, 240 MHz, 520 KB SRAM | vendor only; module label not read |
+| Flash | 4 MB | vendor only (the iot:bit has 8 MB) |
+| PSRAM | not mentioned | unverified |
+| USB | USB-C; serial chip shows up as "USB-SERIAL CH340" | vendor only; automatic reset into the bootloader unverified |
+| Supply | USB, PH2.0 connector (diagram: 3.6 - 5 V), or edge connector; logic 3.3 V | vendor only |
+| Maximum current | 1000 mA with all LEDs lit | vendor only |
+| Buttons / LEDs on the back | RESET; TX, RX, POW | diagram |
+
+## On-board devices
+
+| Function | GPIO / address | Status |
+| --- | --- | --- |
+| Button A / B (active low, internal pull-up) | GPIO0 (P5) / GPIO4 (P11) | two sources |
+| Touch pad (front, "logo") | GPIO27 (P4) | two sources; threshold unverified (see conflicts) |
+| 35 x WS2812-2020, GRB | GPIO13 (P3) | two sources |
+| Buzzer | GPIO33, not on the edge connector | two sources; both drive it with a tone signal |
+| Light sensor ALS-PT19-315C | GPIO39 (ADC1, input only), not on the edge connector | two sources; polarity unverified |
+| Microphone | GPIO35 (ADC1, input only), not on the edge connector | two sources; level scaling unverified |
+| Supply current, INA180A1 amplifier | GPIO36 (ADC1, input only), not on the edge connector | two sources for the pin; scaling unverified |
+| I2C SDA / SCL | GPIO21 (P20) / GPIO22 (P19) | two sources |
+| IMU QMI8658C | I2C **0x6A or 0x6B** | chip: two sources; address open, see below |
+| Temperature / humidity AHT20 | I2C 0x38 | chip: two sources; address from the firmware |
+| SD card (SPI) | CS GPIO5 (P16), MOSI GPIO23 (P15), MISO GPIO19 (P14), SCK GPIO18 (P13) | vendor only for the card slot |
+| OLED, magnetometer, separate RGB LEDs | - | not mentioned in any source |
+
+## Edge connector
+
+The P numbers follow the micro:bit contact order. The diagram prints only GPIO numbers, the firmware lists GPIOs by P number; both
+give the same GPIO for all 19 signals (**two sources**). "Strap" = level sampled at reset. The ADC, touch, DAC and strap columns are
+ESP32 properties.
+
+| Pin | GPIO | On-board use | ADC | Touch | Strap | Remark |
+| --- | --- | --- | --- | --- | --- | --- |
+| P0 | 12 | - | ADC2 | yes | **yes** | must not be high at reset |
+| P1 | 14 | - | ADC2 | yes | - | |
+| P2 | 32 | - | **ADC1** | yes | - | only edge pin with analog input while WiFi is on |
+| P3 | 13 | LED matrix data | ADC2 | yes | - | shared with the matrix |
+| P4 | 27 | touch pad | ADC2 | yes | - | shared with the pad |
+| P5 | 0 | button A | ADC2 | yes | **yes** | low at reset = bootloader |
+| P6 | 2 | - | ADC2 | yes | **yes** | must be low or open to enter the bootloader |
+| P7 | 25 | - | ADC2 | - | - | DAC1 |
+| P8 | 17 | - | - | - | - | |
+| P9 | 16 | - | - | - | - | |
+| P10 | 26 | - | ADC2 | - | - | DAC2 |
+| P11 | 4 | button B | ADC2 | yes | - | |
+| P12 | 15 | - | ADC2 | yes | **yes** | low at reset only mutes the boot log |
+| P13 | 18 | SD SCK | - | - | - | |
+| P14 | 19 | SD MISO | - | - | - | |
+| P15 | 23 | SD MOSI | - | - | - | |
+| P16 | 5 | SD CS | - | - | **yes** | SDIO timing only, no effect on a normal boot |
+| P17, P18 | - | 3.3 V contacts | - | - | - | no GPIO |
+| P19 | 22 | I2C SCL | - | - | - | |
+| P20 | 21 | I2C SDA | - | - | - | |
+
+The remaining contacts are 3.3 V ("V") and GND ("G" and its neighbours). None of the edge pins is input only: GPIO35, 36 and 39 are
+used on the board only. The diagram marks analog input on P0-P4 and P10 only; the other ADC2 pins above follow from the ESP32.
+
+## LED matrix
+
+Seven columns by five rows when the edge connector points down, 35 pixels on GPIO13, colour order GRB (two sources).
+
+**The pixel order is a conflict between the sources:**
+
+| Source | Order | Index |
+| --- | --- | --- |
+| firmware (5x5 display emulation and scrolling text) | row by row, 7 per row, every row left to right | `y * 7 + x`, x 0..6, y 0..4 |
+| manual (Arduino example) | serpentine, 5 per row, 7 rows, odd rows reversed | `y * 5 + x` for even y, `y * 5 + 4 - x` for odd y, x 0..4, y 0..6 |
+
+The firmware order is the better candidate, because its text output would be unreadable with a wrong order. The vendor example lights all
+LEDs one after the other and therefore looks plausible with any wiring. Unverified until a test lights single pixels: with the
+firmware order, pixel 0 is top left, 6 top right, 7 below pixel 0 and 34 bottom right.
+
+## I2C address of the IMU
+
+| Source | Address |
+| --- | --- |
+| manual, MicroPython example | 0x6A |
+| vendor QMI8658 Arduino library (fixed value) | 0x6B |
+| firmware | 107 = 0x6B |
+| diagram, back side | two marked positions "0X6A" and "0X6B"; a part is drawn on 0X6B, the 0X6A pads are drawn empty |
+
+Most sources point to 0x6B. The MicroPython example is weak evidence: it only writes register 0x02 (CTRL1) and never sets CTRL7
+(0x08), which the vendor library and the firmware use to enable the sensors. **Open: probe both addresses**, 0x6B first (the
+Matrix-bit runtime already does this).
+
+Axes: the firmware negates all three raw acceleration axes. The diagram prints an X / Y / Z cross on the back. Signs are unverified.
+
+## Restrictions
+
+* **P0 (GPIO12) selects the flash voltage at reset.** If an add-on pulls it high, the ESP32 supplies 1.8 V to its flash and a
+  3.3 V module does not boot (unless the voltage is fixed by eFuse, unknown here). Do not connect pull-ups to P0.
+* **P5 (GPIO0)** low at reset (button A held) starts the bootloader. **P6 (GPIO2)** pulled high by an add-on can prevent flashing.
+* **ADC2 does not work while WiFi is active:** no analog input on P0, P1, P3-P7, P10-P12. Only P2 remains. The on-board light sensor,
+  microphone and current sensor are on ADC1 and not affected.
+* **P3 carries the LED data:** a signal on P3 makes the LEDs flicker, and LED output appears on P3.
+* **P4, P5, P11** are wired to the touch pad and the buttons. Never drive P5 or P11 as outputs: a pressed button may short them to
+  GND (button circuit unverified).
+* **P13-P16** are shared with the SD card slot; add-ons on these pins can collide with an inserted card.
+* **LED current:** the vendor states up to 1000 mA with all LEDs lit, more than the 500 mA of a USB 2.0 port. Start with a low
+  brightness (the Web-bit V2 uses 40 of 255).
+
+## Comparison with the iot:bit (shared blocks)
+
+| Topic | iot:bit | Fox:bit |
+| --- | --- | --- |
+| Display | OLED | none; 7x5 LED matrix |
+| RGB LEDs | 3 on GPIO17 (P7) | 35 on GPIO13 (P3); P7 is free |
+| I2C SDA / SCL | GPIO23 / GPIO22 | **GPIO21** / GPIO22 (still P20 / P19) |
+| P15 | GPIO21 | GPIO23 (GPIO21 and 23 are swapped between P15 and P20) |
+| P12 | not connected | GPIO15 |
+| Buttons A / B | GPIO0 (P5) / GPIO2 (P11) | GPIO0 (P5) / GPIO4 (P11); B is no strapping pin |
+| Buzzer | GPIO16 (P6) | GPIO33, P6 is free |
+| Light / sound | GPIO39 (P4) / GPIO36 (P10) | GPIO39 / GPIO35, both not on the edge |
+| Touch pads | six (P Y T H O N) | one (P4); P0, P1, P2, P6, P12 are free touch-capable contacts |
+| Analog with WiFi | P0-P4, P10 | P2 only |
+| Input-only edge pins | P2, P3, P4, P10 | none |
+| Flash | 8 MB | 4 MB |
+
+The iot:bit rule "no outputs on strapping pins" would refuse P0, P5, P6 and P12 here. The board definition needs a decision
+for P0, P6 and P12.
+
+### Super:bit (all unverified, conclusions from the pin map only)
+
+* Motors, servos and steppers only need I2C on P19 / P20. Address 0x40 does not collide with 0x38, 0x6A or 0x6B.
+* The RGB LEDs on P12 are reachable (GPIO15), unlike on the iot:bit.
+* The buzzer on P0 is on GPIO12: check that the add-on does not pull P0 high at reset.
+* Sensor ports: P1 P2, P10 P9 and P7 P8 have no on-board use. P0 P3 collides with the LED matrix, P5 P11 with the buttons, P4 P6
+  with the touch pad.
+* Supply through the edge connector (direction, current, together with USB) is not documented well enough: check before connecting.
+
+## Conflicts between the sources
+
+* **IMU address** and **pixel order:** see above.
+* **Matrix size:** the manual says "5x7" and calls it 5 wide and 7 high; the drawings and the firmware show 7 columns and 5 rows.
+* **Touch threshold:** below 40 (manual, Arduino), below 500 (manual, MicroPython), below 35 (firmware). The scales may differ;
+  use a value relative to the idle reading and measure it.
+* **Touch pins:** the manual counts 7. The ESP32 allows touch on 9 edge pins; the firmware menu offers P0, P1, P2, P4, P6, P12 and "logo"
+  (= P4).
+* **Current sensor:** the vendor code divides the voltage by 0.1 but labels the factor both "A/V" and "100 mV/A". With the INA180A1
+  gain of 20 this would mean a 5 mOhm shunt, which no source states. The firmware pin table has GPIO36 at index 23, its Fox:bit
+  library reads index 36, which is outside that table.
+* **SD card in MicroPython:** the vendor example passes an SPI object and `cs` to `machine.SDCard`, which does not match the
+  MicroPython ESP32 interface.
+
+## Open points: check on the board
+
+1. Photos, front and back, sharp (pending): ESP32 module label, USB serial chip, 0x6A / 0x6B positions, edge connector labels,
+   shunt resistor marking.
+2. `esptool flash_id`: chip type and flash size; does the automatic reset into the bootloader work?
+3. I2C scan on SDA 21 / SCL 22: expect 0x38 and either 0x6A or 0x6B; report every other address.
+4. LED matrix: light pixels 0, 6, 7 and 34 one at a time at low brightness and note the positions; check red / green order.
+5. Touch pad: idle and touched reading. Buttons A and B: active low?
+6. Light sensor (covered / lit), microphone (quiet / loud), buzzer tone.
+7. IMU: axis signs with the board flat, standing and tilted.
+8. Current sensor: raw value with the LEDs off and on, compared with a USB meter.
+9. SD card slot with the documented pins; does an inserted card disturb P13-P16?
+10. Super:bit: supply direction, level of P0 at reset, I2C scan with 0x40.

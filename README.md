@@ -27,7 +27,7 @@ pinned tools; tests need Python with pytest, the MicroPython unix port (`MICROPY
 
 ## Documents
 
-[Getting started](docs/getting-started.md) - [Bluetooth upload](docs/ble-upload.md) ([protocol](docs/ble-protocol.md)) - [Radio stick upload](docs/espnow-upload.md) ([secure channel](docs/secure-channel.md), [stick protocol](docs/espnow-bridge-protocol.md), [add a transport](docs/how-to-add-a-transport.md)) - [Radio blocks](docs/radio.md) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - Pins: [iot:bit](docs/pins-iotbit.md), [Matrix-bit](docs/pins-matrixbit.md), [Web-bit V2](docs/pins-webbit-v2.md) - [Python API](docs/python-api.md) -
+[Getting started](docs/getting-started.md) - [Bluetooth upload](docs/ble-upload.md) ([protocol](docs/ble-protocol.md)) - [Radio stick upload](docs/espnow-upload.md) ([secure channel](docs/secure-channel.md), [stick protocol](docs/espnow-bridge-protocol.md), [add a transport](docs/how-to-add-a-transport.md)) - [Radio blocks](docs/radio.md) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - Pins: [iot:bit](docs/pins-iotbit.md), [Matrix-bit](docs/pins-matrixbit.md), [Web-bit V2](docs/pins-webbit-v2.md), [Fox:bit](docs/pins-foxbit.md) (not supported yet) - [Python API](docs/python-api.md) -
 [Hardware test](docs/hardware-test.md) - [Open points](OPEN-POINTS.md) - [Third party](THIRD_PARTY.md)
 
 MIT licence.

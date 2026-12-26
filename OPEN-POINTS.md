@@ -8,6 +8,8 @@
   magnetometer chips unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order, ADC2 light
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
+* Fox:bit (Keyestudio FB0001): only the pin map exists (`docs/pins-foxbit.md`), no board support yet. Open on hardware: IMU address
+  (0x6A / 0x6B), LED matrix pixel order, flash size, touch threshold; board photos are pending.
 * The browser flasher (ESP32 and ESP32-S2 images) is implemented but untested on a real chip (`docs/hardware-test.md` 22-27); the standard 4 MB image leaves 4 MB of the 8 MB iot:bit flash unused.
 * Board support: blocks a board lacks (OLED / accelerometer / microphone on the Web-bit V2, LED matrix blocks on the others)
   stay visible in the toolbox and stop the program with a message (PXT cannot hide blocks per variant). The chosen board is a

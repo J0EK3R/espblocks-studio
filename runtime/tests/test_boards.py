@@ -17,7 +17,7 @@ def _use(board):
 
 
 def test_every_board_table_is_complete_and_consistent():
-    for board in ("iotbit", "matrixbit", "webbitv2"):
+    for board in ("iotbit", "matrixbit", "webbitv2", "foxbit"):
         _use(board)
         from espbits import _board
         c = _board.cfg()
@@ -32,11 +32,11 @@ def test_every_board_table_is_complete_and_consistent():
 
 def test_only_the_s2_board_has_no_ble():
     flags = {}
-    for board in ("iotbit", "matrixbit", "webbitv2"):
+    for board in ("iotbit", "matrixbit", "webbitv2", "foxbit"):
         _use(board)
         from espbits import _board
         flags[board] = _board.cfg().HAS_BLE
-    assert flags == {"iotbit": True, "matrixbit": True, "webbitv2": False}
+    assert flags == {"iotbit": True, "matrixbit": True, "webbitv2": False, "foxbit": True}
 
 
 def test_transports_tuple_matches_the_hardware():

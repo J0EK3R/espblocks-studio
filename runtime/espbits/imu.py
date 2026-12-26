@@ -95,4 +95,7 @@ def read_mg():
         v = _signed(raw[2 * i], raw[2 * i + 1])
         # MSA300 data is 14 bit left aligned: 2048 LSB/g after shifting, QMI8658C 8192 LSB/g
         out.append(v * 1000 // 8192 if _driver == "qmi8658" else (v >> 2) * 1000 // 2048)
+    sign = getattr(_board.cfg(), "IMU_SIGN", None)     # optional per board axis signs
+    if sign is not None:
+        out = [v * s for v, s in zip(out, sign)]
     return tuple(out)

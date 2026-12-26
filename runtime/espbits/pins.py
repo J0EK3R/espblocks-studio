@@ -31,11 +31,28 @@ def resolve(edge, need):
         raise ValueError("pin P%d is used by the %s" % (edge, reserved[0]))
     if need == "out" and gpio in cfg.INPUT_ONLY:
         raise ValueError("pin P%d is input only and cannot be an output" % edge)
-    if need == "out" and gpio in cfg.STRAPPING:
+    if need == "out" and gpio in cfg.STRAPPING and gpio not in getattr(cfg, "STRAPPING_OUT_OK", ()):
         raise ValueError("pin P%d is a boot strapping pin (GPIO%d) and is not used as an output" % (edge, gpio))
     if need == "adc" and gpio not in cfg.ADC_PINS:
-        raise ValueError("pin P%d has no analog input that works with WiFi (ADC1)" % edge)
+        if gpio in getattr(cfg, "ADC2_PINS", ()):
+            # ADC2 shares the radio: fine until WiFi is switched on
+            if _wifi_active():
+                raise ValueError(_ADC2_TEXT % (edge, gpio))
+        else:
+            raise ValueError("pin P%d has no analog input that works with WiFi (ADC1)" % edge)
     return gpio
+
+
+_ADC2_TEXT = "pin P%d (GPIO%d) is on ADC2, which does not work while WiFi is on; use an ADC1 pin or stop WiFi"
+
+
+def _wifi_active():
+    """True while the WiFi station interface is switched on (also by the ESP-NOW / MQTT services)."""
+    try:
+        import network
+        return bool(network.WLAN(network.STA_IF).active())
+    except (ImportError, OSError, AttributeError):
+        return False
 
 
 def claim(gpio, owner):
@@ -96,7 +113,12 @@ def analog_read_pin(name):
         except AttributeError:
             pass
         return adc
-    return _get(gpio, "adc", make).read_u16() * 1023 // 65535
+    adc = _get(gpio, "adc", make)
+    try:
+        return adc.read_u16() * 1023 // 65535
+    except OSError:
+        # WiFi was started after the pin had been created: ADC2 reads fail from then on
+        raise ValueError(_ADC2_TEXT % (int(name), gpio))
 
 
 def _pwm(gpio, freq):

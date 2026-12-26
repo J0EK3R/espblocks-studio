@@ -1,4 +1,4 @@
-# matrix.py - text on the 5x5 LED matrix of the Web-bit V2 (the board has no OLED).
+# matrix.py - text on the LED matrix of the Web-bit V2 (5x5) and the Fox:bit (7x5); the boards have no OLED.
 #
 # Used by basic.show_string / show_number / clear_screen when the board table has a MATRIX.
 # Text longer than one character scrolls in from the right like on the micro:bit and the call
@@ -25,8 +25,9 @@ def columns(text):
 
 
 def _draw(window):
-    """Shows five column masks on the matrix."""
-    led.set_frame([TEXT_COLOR if (window[x] >> y) & 1 else 0 for y in range(5) for x in range(5)])
+    """Shows one column mask per matrix column (bit 0 = top row)."""
+    w = len(window)
+    led.set_frame([TEXT_COLOR if (window[x] >> y) & 1 else 0 for y in range(5) for x in range(w)])
 
 
 def show_string(text):
@@ -35,12 +36,15 @@ def show_string(text):
     text = str(text)
     _trace.rec("matrix.text", text)
     cols = columns(text)
+    width = _board.cfg().MATRIX[0]
     if len(text) == 1:
-        _draw(cols[:5])
+        # a single character stands still, horizontally centred (the glyph is 5 columns wide)
+        left = (width - 5) // 2
+        _draw([0] * left + cols[:5] + [0] * (width - 5 - left))
         return
-    for offset in range(len(cols) + 5):
+    for offset in range(len(cols) + width):
         # the window starts with only the first column at its right edge and ends empty
-        _draw([cols[offset - 4 + x] if 0 <= offset - 4 + x < len(cols) else 0 for x in range(5)])
+        _draw([cols[offset - (width - 1) + x] if 0 <= offset - (width - 1) + x < len(cols) else 0 for x in range(width)])
         _sched.pause(SCROLL_MS)
 
 
@@ -48,4 +52,4 @@ def clear():
     """Switches all matrix pixels off."""
     _board.need("MATRIX", "LED matrix")
     _trace.rec("matrix.clear")
-    led.set_frame([0] * 25)
+    led.set_frame([0] * _board.cfg().LED_COUNT)

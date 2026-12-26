@@ -9,7 +9,16 @@ STA_IF = 0
 class WLAN:
     instances = []
 
+    def __new__(cls, interface):
+        # like MicroPython: one object per interface
+        for old in cls.instances:
+            if old.interface == interface:
+                return old
+        return super().__new__(cls)
+
     def __init__(self, interface):
+        if any(w is self for w in WLAN.instances):
+            return
         self.interface = interface
         self.is_active = False
         self.link_up = False

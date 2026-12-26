@@ -41,3 +41,33 @@ def need(capability, what):
     c = cfg()
     if not getattr(c, capability):
         raise ValueError("no %s on the %s" % (what, c.TITLE))
+
+
+def matrix_perm(c):
+    """Returns the physical pixel position of every logical LED index of the board's matrix, or None for the
+    identity mapping (boards without MATRIX_ORDER).
+
+    The logical index is y * cols + x everywhere (blocks, trace, simulator); the wiring order of the strip is
+    the board constants MATRIX_ORDER ("rows", "rows-snake", "cols", "cols-snake"), MATRIX_FLIP_X and
+    MATRIX_FLIP_Y. The flips mirror the logical position before the order is applied.
+    """
+    order = getattr(c, "MATRIX_ORDER", None)
+    if order is None:
+        return None
+    cols, rows = c.MATRIX
+    perm = []
+    for y in range(rows):
+        for x in range(cols):
+            px = cols - 1 - x if c.MATRIX_FLIP_X else x
+            py = rows - 1 - y if c.MATRIX_FLIP_Y else y
+            if order == "rows":
+                perm.append(py * cols + px)
+            elif order == "rows-snake":
+                perm.append(py * cols + (px if py % 2 == 0 else cols - 1 - px))
+            elif order == "cols":
+                perm.append(px * rows + py)
+            elif order == "cols-snake":
+                perm.append(px * rows + (py if px % 2 == 0 else rows - 1 - py))
+            else:
+                raise ValueError("unknown MATRIX_ORDER " + str(order))
+    return perm

@@ -1,5 +1,7 @@
-# led.py - the on-board WS2812B RGB LEDs (NeoPixel on one pin): three LEDs, or the 5x5 matrix of the
-# Web-bit V2 (then LED index = y * 5 + x and the plot blocks are available).
+# led.py - the on-board WS2812B RGB LEDs (NeoPixel on one pin): three LEDs, or the LED matrix of the
+# Web-bit V2 (5x5) and the Fox:bit (7x5): then LED index = y * columns + x and the plot blocks are available.
+# Optional board constants: MATRIX_ORDER / MATRIX_FLIP_X / MATRIX_FLIP_Y (physical pixel order) and LED_MAX_SUM
+# (current limit).
 
 import machine
 import neopixel
@@ -8,16 +10,20 @@ from espbits import _board, _sched, _trace
 _np = None
 _colors = None
 _brightness = 255
+_perm = None        # logical -> physical pixel position (None = identity), see _board.matrix_perm
+_max_sum = 0        # limit of the sum of all channel values after brightness (0 = no limit)
 
 
 def _ensure():
     """Creates the NeoPixel object on first use."""
-    global _np, _colors, _brightness
+    global _np, _colors, _brightness, _perm, _max_sum
     if _np is None:
         with _sched.init_lock:
             if _np is None:
                 c = _board.cfg()
                 _brightness = c.LED_BRIGHTNESS
+                _perm = _board.matrix_perm(c)
+                _max_sum = getattr(c, "LED_MAX_SUM", 0)
                 _colors = [0] * c.LED_COUNT
                 _sched.add_cleanup(_off)
                 _np = neopixel.NeoPixel(machine.Pin(c.LED_PIN), c.LED_COUNT)   # published last
@@ -33,9 +39,18 @@ def _clamp(v):
 def _show():
     """Applies brightness and writes all pixels under the bus lock."""
     np = _ensure()
-    for i, c in enumerate(_colors):
+    px = []
+    total = 0
+    for c in _colors:
         r, g, b = (c >> 16) & 255, (c >> 8) & 255, c & 255
-        np[i] = (r * _brightness // 255, g * _brightness // 255, b * _brightness // 255)
+        r, g, b = r * _brightness // 255, g * _brightness // 255, b * _brightness // 255
+        px.append((r, g, b))
+        total += r + g + b
+    if _max_sum and total > _max_sum:
+        # current limit: scale every channel by the same factor (integer math)
+        px = [(r * _max_sum // total, g * _max_sum // total, b * _max_sum // total) for r, g, b in px]
+    for i, p in enumerate(px):
+        np[i if _perm is None else _perm[i]] = p
     _sched.bus_lock.acquire()
     try:
         np.write()

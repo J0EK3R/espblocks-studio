@@ -60,3 +60,7 @@
 * Radio blocks are unencrypted broadcast by design; packets are limited to 250 bytes.
 * Part B (WiFi / MQTT upload) is not started; the framework and secure channel are ready for it.
 * e2e tests need a fresh `npm run build` after `npm run build:pages` (pages wipes `built/`): order is build -> test -> pages.
+
+## Review findings task 204 part A (non-blocking)
+* `_bridge.run()`: `SerialIO()` and `Bridge()` are created before the `try`; an exception in between would leave `kbd_intr` disabled (practically impossible).
+* `_enowcore.Core.poll/take` called from irq, runner and main thread without a lock (commented, low risk).

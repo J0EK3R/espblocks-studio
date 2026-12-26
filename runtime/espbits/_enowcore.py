@@ -17,6 +17,7 @@ QUEUE_MAX = 16               # received packets remembered per magic byte
 DEFAULT_CHANNEL = 1
 
 _core = None                 # the singleton (tests replace it)
+_mem_free = gc.mem_free      # indirection the tests replace (built-in module attributes are read-only on the unix port)
 
 
 class SystemRadio:
@@ -46,8 +47,8 @@ class Core:
                 self.set_channel(channel)
             return
         gc.collect()
-        if gc.mem_free() < WIFI_MIN_FREE:
-            raise MemoryError("not enough free memory for ESP-NOW (%d bytes)" % gc.mem_free())
+        if _mem_free() < WIFI_MIN_FREE:
+            raise MemoryError("not enough free memory for ESP-NOW (%d bytes)" % _mem_free())
         if self._radio is None:
             self._radio = SystemRadio()
         sta, esp = self._radio.sta, self._radio.esp
@@ -87,6 +88,13 @@ class Core:
         except (OSError, ValueError):
             return False
         return True
+
+    def set_power(self, dbm):
+        """Sets the transmit power in dBm where the port supports it (silently ignored otherwise)."""
+        try:
+            self._radio.sta.config(txpower=dbm)
+        except (OSError, ValueError):
+            pass
 
     # ---- send / receive ----
     def _peer(self, mac):

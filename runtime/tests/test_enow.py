@@ -48,6 +48,16 @@ def _rx(r):
     return [(m, p[1], p[2:]) for m, p, _ in r["core"].take(0xE5)]
 
 
+def _exists(path):
+    """True when the file exists (os.path is missing on the MicroPython unix port)."""
+    import os
+    try:
+        os.stat(path)
+        return True
+    except OSError:
+        return False
+
+
 def _step(r, now=1000):
     r["t"].step(now)
 
@@ -224,12 +234,11 @@ def test_silent_host_ends_the_session_and_removes_the_part_file():
     from espbits import _bleproto as bp, _seccha
     _send(r, h, bp.frame(bp.BEGIN))
     _send(r, h, host_sim.file_frames("/program.py", b"abcdef" * 50)[0])
-    import os
-    assert os.path.exists(r["root"] + "/program.py.part")
+    assert _exists(r["root"] + "/program.py.part")
     clock = [0]
     r["t"].channel._clock = lambda: _seccha.ticks_ms() + _seccha.SESSION_IDLE_MS + 5
     _step(r)
-    assert not r["t"].connected() and not os.path.exists(r["root"] + "/program.py.part")
+    assert not r["t"].connected() and not _exists(r["root"] + "/program.py.part")
 
 
 def test_not_started_without_a_key_or_without_memory():
@@ -237,13 +246,8 @@ def test_not_started_without_a_key_or_without_memory():
     assert r["t"] is None
     support.fresh()
     from espbits import _enowcore
-    import gc
-    saved = gc.mem_free
-    gc.mem_free = lambda: 1000
-    try:
-        assert support.raises(MemoryError, _enowcore.Core(fake_espnow.Air().add(TARGET_MAC)).ensure)
-    finally:
-        gc.mem_free = saved
+    _enowcore._mem_free = lambda: 1000
+    assert support.raises(MemoryError, _enowcore.Core(fake_espnow.Air().add(TARGET_MAC)).ensure)
 
 
 def test_webbit_board_may_run_espnow():

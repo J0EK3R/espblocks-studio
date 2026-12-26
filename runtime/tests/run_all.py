@@ -6,7 +6,7 @@
 import sys
 
 MODULES = ("test_api", "test_sched", "test_input", "test_music", "test_oled", "test_led", "test_boot", "test_pins",
-           "test_superbit", "test_neopixel", "test_umqtt", "test_iot", "test_boards", "test_bleproto", "test_ble", "test_aes", "test_seccha", "test_xport")
+           "test_superbit", "test_neopixel", "test_umqtt", "test_iot", "test_boards", "test_bleproto", "test_ble", "test_aes", "test_seccha", "test_xport", "test_enow", "test_bridge", "test_radio")
 
 passed = 0
 failed = 0

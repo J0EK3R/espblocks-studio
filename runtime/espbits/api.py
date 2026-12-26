@@ -34,6 +34,7 @@ superbit = _Lazy("superbit")
 neopixel = _Lazy("neopixel")
 wifi = _Lazy("wifi")
 mqtt = _Lazy("mqtt")
+radio = _Lazy("radio")
 
 # annotation aliases: PXT writes "def f(a: number)"; MicroPython ignores annotations,
 # CPython (tests) evaluates them
@@ -199,6 +200,12 @@ class TouchPad:
     H = 3
     O = 4
     N = 5
+
+
+class RadioPacketProperty:
+    SIGNAL_STRENGTH = 0
+    SERIAL_NUMBER = 1
+    TIME = 2
 
 
 class Gesture:

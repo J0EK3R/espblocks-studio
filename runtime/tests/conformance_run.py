@@ -25,6 +25,9 @@ import machine
 from espbits import _sched, _trace, _umqtt
 
 _umqtt.SocketTransport = lambda host, port: fake_broker.LoopbackBroker()   # MQTT programs talk to the loopback broker
+import fake_espnow
+from espbits import _enowcore
+_enowcore._core = _enowcore.Core(fake_espnow.Air().add(b"\x02\x00\x00\x00\x00\x01"))   # Radio blocks talk to a fake ESP-NOW chip
 
 cfg = __import__("espbits.boards." + board, None, None, ("x",))
 BUTTON_PIN = {1: cfg.BUTTON_A, 2: cfg.BUTTON_B}

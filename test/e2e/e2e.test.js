@@ -304,6 +304,75 @@ test("board switching: Web-bit V2 gets its own simulator art, matrix blocks and 
     }
 });
 
+test("board switching: Fox:bit gets a 7x5 matrix, no OLED, motion controls, its header and clear errors", { timeout: 300000 }, async () => {
+    const page = await openPage(() => { Object.defineProperty(navigator, "serial", { value: undefined, configurable: true }); });
+    try {
+        await newProject(page);
+        await chooseBoard(page, "Fox:bit");
+        assert.equal(await page.evaluate(() => pxt.hwVariant), "foxbit");
+        assert.equal(await page.locator("#esp-board-button").textContent(), "Board: Fox:bit");
+        assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.board")), "foxbit", "choice is remembered");
+
+        // plot at the far corner (x 6, y 4) only exists on the 7x5 matrix
+        await setJavaScript(page, 'basic.showString("A")\nled.plotColor(6, 4, Colors.Green)\n');
+        const trace = await waitForSimulatorTrace(page);
+        assert.ok(trace, "simulator produced a trace");
+        assert.deepEqual(trace.slice(0, 2), [["matrix.text", "A"], ["led.plot", 6, 4, 0x00FF00]]);
+        const frame = simFrame(page);
+        assert.equal(await frame.locator("#esp-svg circle[id^=esp-led]").count(), 35, "7x5 matrix art");
+        assert.equal(await frame.locator("#esp-oled").count(), 0, "no OLED on the Fox:bit");
+        assert.equal(await frame.locator("#esp-sound").count(), 1, "microphone slider");
+        assert.equal(await frame.locator("#esp-shake").count(), 1, "motion buttons (accelerometer)");
+        assert.equal(await frame.locator(".esp-pad").count(), 6, "six touch pads");
+
+        // the Python upload names the board (ZIP fallback: this page has no Web Serial)
+        const [download] = await Promise.all([
+            page.waitForEvent("download", { timeout: 30000 }),
+            page.locator(".download-button").first().click()
+        ]);
+        const file = path.join(os.tmpdir(), "espblocks-e2e-foxbit-" + Date.now() + ".zip");
+        await download.saveAs(file);
+        const text = require("child_process").execFileSync("python3", ["-I", "-c",
+            "import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read('program.py').decode())", file]).toString();
+        assert.match(text, /^from espbits\.api import \*\nuse_board\("foxbit"\)\n/);
+        assert.match(text, /led\.plot_color\(6, 4, Colors\.GREEN\)/);
+
+        // blocks the board lacks and pins it uses stop the program with a readable message
+        const waitForError = async re => {
+            for (let i = 0; i < 40 && !page.errors.some(e => re.test(e)); i++) {
+                if (await page.locator('.play-button[title="Start the simulator"]').count()) await page.locator(".play-button").first().click({ force: true });
+                await page.waitForTimeout(500);
+            }
+            assert.ok(page.errors.some(e => re.test(e)), "message " + re + " expected: " + page.errors);
+        };
+        await setJavaScript(page, 'led.plotColor(0, 0, Colors.Red)\noled.showText("x", 0, 0)\n');
+        await waitForError(/no OLED on the Fox:bit/);
+        // the simulator applies the same pin rules as the runtime (called directly: a crashed program cannot be restarted reliably)
+        const rules = await simFrame(page).evaluate(() => {
+            const msg = fn => { try { fn(); return "ok"; } catch (e) { return e.message; } };
+            const out = {
+                p3: msg(() => pxsim.pins.digitalWritePin(3, 1)),
+                p5: msg(() => pxsim.pins.digitalWritePin(5, 1)),
+                p0: msg(() => pxsim.pins.digitalWritePin(0, 1)),
+                adc2: msg(() => pxsim.pins.analogReadPin(1))
+            };
+            pxsim.board().state.wifi = true;
+            out.adc2Wifi = msg(() => pxsim.pins.analogReadPin(1));
+            out.adc1Wifi = msg(() => pxsim.pins.analogReadPin(2));
+            return out;
+        });
+        assert.match(rules.p3, /pin P3 is used by the on-board LED matrix/);
+        assert.match(rules.p5, /pin P5 is used by the button A/);
+        assert.equal(rules.p0, "ok", "P0 is an allowed strapping output on the Fox:bit");
+        assert.equal(rules.adc2, "ok");
+        assert.match(rules.adc2Wifi, /pin P1 \(GPIO14\) is on ADC2, which does not work while WiFi is on/);
+        assert.equal(rules.adc1Wifi, "ok");
+        assert.deepEqual(page.errors.filter(e => !/no OLED on the Fox:bit/.test(e)), []);
+    } finally {
+        await page.close();
+    }
+});
+
 test("board switching: Matrix-bit keeps the OLED art and is named in the upload header", { timeout: 300000 }, async () => {
     const page = await openPage(() => { Object.defineProperty(navigator, "serial", { value: undefined, configurable: true }); });
     try {

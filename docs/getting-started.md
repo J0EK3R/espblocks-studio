@@ -23,7 +23,9 @@ can only be opened by one program.
    write, verify (MD5 of the written data), hard reset. **Everything on the board is erased**, including files from an
    earlier MicroPython installation.
 5. Press **Install runtime now**: the ESPBlocks runtime (the Python library the blocks need) and a small hello program
-   are uploaded. The OLED shows "Hello" (on the Web-bit V2 "Hello" scrolls over the LED matrix).
+   are uploaded. The OLED shows "Hello" (on the Web-bit V2 and the Fox:bit "Hello" scrolls over the LED matrix).
+   Fox:bit: the board has a CH340 USB serial chip (the port is usually called "USB-SERIAL CH340") and 4 MB of flash (the standard image fits as it is;
+   if automatic reset into the bootloader fails, hold button A while you press RESET, then press **Connect and flash**).
 
 You can use your own firmware instead: choose a `.bin` file (written at 0x1000, the ESP32 layout); it is only checked
 for a plausible size and the ESP image header, not against a hash.

@@ -1,7 +1,8 @@
 # Fox:bit pin map and verification
 
-Keyestudio / KidsBits Fox:bit, model FB0001. **Nothing here is verified on our own hardware yet**, and the board is not supported by
-the editor yet: this page is the checked input for that work. No schematic is available.
+Keyestudio / KidsBits Fox:bit, model FB0001. **Supported by the editor (board "Fox:bit"), unverified on hardware**: nothing here has been
+checked on our own board yet, and no schematic is available. The board definition is `runtime/espbits/boards/foxbit.py` (mirrored for
+the simulator in `sim/profiles.ts`); the hardware test list is `docs/hardware-test.md`, items F1 .. F20.
 
 ## Sources
 
@@ -14,6 +15,25 @@ the editor yet: this page is the checked input for that work. No schematic is av
 
 Status words: **two sources** = vendor (manual / diagram) and firmware agree; the firmware is maintained separately, but its authors
 may have taken numbers from the vendor. **Vendor only** = no second source. **Unverified** = assumption or conflict.
+
+## Board support in the editor
+
+| Topic | Behaviour |
+| --- | --- |
+| Blocks that work | `show string` / `show number` / `clear screen` (scrolling red text on the 7x5 matrix, a single character stands still and is centred), `plot x y` / `unplot x y` (x 0 .. 6, y 0 .. 4), `set LED`, `show color`, `set LED brightness`, `show rainbow` (colours the first three pixels), buttons A / B, touch, light, sound, acceleration and gestures, buzzer and melodies, edge pins, NeoPixel strips, Super:bit, WiFi / MQTT, Bluetooth upload |
+| Blocks that stop with a message | OLED blocks: `no OLED on the Fox:bit` |
+| Touch blocks | P = logo pad (GPIO27); Y T H O N = edge pins P0, P1, P2, P6, P12 (GPIO12, 14, 32, 2, 15); relative 30 % rule |
+| Outputs on strapping pins | P0, P6, P12 and P16 may be outputs (`STRAPPING_OUT_OK`); P5 / P11 (buttons) and P4 (pad) stay read only, P3 (LED data) is neither read nor written |
+| ADC2 and WiFi | analog reads on P0, P1, P3 .. P7, P10 .. P12 work only while WiFi is off; afterwards the program stops with "pin P1 (GPIO14) is on ADC2, which does not work while WiFi is on" (P2 stays usable) |
+| LED brightness | starts at 40 of 255; the sum of all colour channels is capped (`LED_MAX_SUM`, about 225 mA estimated); `set LED brightness 255` + white is scaled down. The simulator does not model the cap |
+| Pixel order | logical index `y * 7 + x`; the physical order on the data line is `MATRIX_ORDER` / `MATRIX_FLIP_X` / `MATRIX_FLIP_Y` in `foxbit.py` (default: row by row, firmware order) |
+| IMU | probes 0x6B, then 0x6A; neither answering gives a flat board; axis signs `IMU_SIGN` |
+| Flasher | unchanged: `ESP32_GENERIC` (4 MB layout), detected as "ESP32"; USB filter vendor 0x1A86 (CH340) |
+
+### Not supported yet (no blocks)
+
+AHT20 temperature / humidity (I2C 0x38), the SD card slot (P13 .. P16 stay plain edge pins) and the supply current sensor (GPIO36 is reserved
+for it). Open: the SD example of the vendor does not match MicroPython, the current scale is ambiguous (see conflicts below).
 
 ## Board overview
 

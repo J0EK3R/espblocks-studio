@@ -8,15 +8,17 @@
   magnetometer chips unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order, ADC2 light
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
-* Fox:bit (Keyestudio FB0001): only the pin map exists (`docs/pins-foxbit.md`), no board support yet. Open on hardware: IMU address
-  (0x6A / 0x6B), LED matrix pixel order, flash size, touch threshold; board photos are pending.
+* Fox:bit (Keyestudio FB0001): supported but unverified (`docs/pins-foxbit.md`, `docs/hardware-test.md` F1..F20). Open on hardware: IMU
+  address (0x6A / 0x6B) and axis signs, LED matrix pixel order and red / green order, current limit `LED_MAX_SUM`, touch readings, P0-high-at-reset,
+  CH340 auto reset, free heap with BLE; board photos are pending (todo of the user). Not supported yet: AHT20, SD card, supply-current sensor (no
+  blocks). Backup size hint in the flasher dialog still says "The iot:bit has 8 MB". The Web-bit V2 `light_level()` (ADC2) has no WiFi message yet.
 * The browser flasher (ESP32 and ESP32-S2 images) is implemented but untested on a real chip (`docs/hardware-test.md` 22-27); the standard 4 MB image leaves 4 MB of the 8 MB iot:bit flash unused.
 * Board support: blocks a board lacks (OLED / accelerometer / microphone on the Web-bit V2, LED matrix blocks on the others)
   stay visible in the toolbox and stop the program with a message (PXT cannot hide blocks per variant). The chosen board is a
   browser-wide setting; projects made before the board chooser have no `hw` dependency and keep the iot:bit simulator.
 * Web-bit V2: thermistor has no block, no `show leds` image block (use `plot x y`), lower case text is shown as capitals,
   the six touch blocks use P1..P6. Matrix-bit: the magnetometer is not used.
-* Super:bit: no RGB LEDs / RGB module (P12 missing), no DHT11 / IR / PIR / rocker / melodies; stepper coil order and servo stop points are ported unverified; ultrasonic only works on ports P1 P2 and P0 P3 of the iot:bit.
+* Super:bit: no RGB LEDs / RGB module (P12 only on the iot:bit missing; the Fox:bit routes P12 and has no RGB module block either), no DHT11 / IR / PIR / rocker / melodies; stepper coil order and servo stop points are ported unverified; ultrasonic only works on ports P1 P2 and P0 P3 of the iot:bit.
 * MQTT: no TLS, no user name / password, QoS 0 only; HTTP get is plain HTTP only; `pins.i2c` (generic I2C blocks) is not provided.
 * Network messages are handled by the event pump, so incoming MQTT messages wait until the start blocks have finished; a reconnect attempt blocks the pump for up to 3 s.
 * Melody tables are simplified; string/array methods that MicroPython lacks are rejected by the linter.

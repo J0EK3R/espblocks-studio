@@ -47,7 +47,12 @@ _ADC2_TEXT = "pin P%d (GPIO%d) is on ADC2, which does not work while WiFi is on;
 
 
 def _wifi_active():
-    """True while the WiFi station interface is switched on (also by the ESP-NOW / MQTT services)."""
+    """True while the WiFi station interface is switched on.
+
+    ADC2 stops working as soon as the WiFi driver runs, connected or not, and `wifi.disconnect()` leaves the interface on.
+    ESP-NOW (radio upload, Radio blocks) needs the station interface too, so it counts as well. The simulator mirrors
+    this with `state.wifiStarted` (sim/ext.ts, sim/radio.ts).
+    """
     try:
         import network
         return bool(network.WLAN(network.STA_IF).active())
@@ -117,6 +122,8 @@ def analog_read_pin(name):
     try:
         return adc.read_u16() * 1023 // 65535
     except OSError:
+        if gpio not in getattr(_board.cfg(), "ADC2_PINS", ()):
+            raise       # an unrelated error on an ADC1 pin or a board without the ADC2 rule keeps its own message
         # WiFi was started after the pin had been created: ADC2 reads fail from then on
         raise ValueError(_ADC2_TEXT % (int(name), gpio))
 

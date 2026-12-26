@@ -176,7 +176,7 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * F10. Buttons A / B: active low, `A+B`. Safe mode: hold B while resetting (the program does not start). Holding A at reset enters the bootloader.
 * F11. Edge outputs P7 .. P10: digital, PWM, servo. P13 .. P16 with and without an SD card inserted. P3 is refused as an output with the reservation message; P4, P5 and P11 are refused as outputs too but can be read as inputs.
 * F12. P0 / P6 / P12 as outputs; then press RESET while an add-on holds P0 high: does the board still boot (flash voltage)? Test a NeoPixel strip on P12.
-* F13. ADC2: `analog read pin P1` works without WiFi; after `connect to WiFi` the block stops with the "ADC2" message; P2 keeps working with WiFi.
+* F13. ADC2: `analog read pin P1` works without WiFi; after `connect to WiFi` the block stops with the "ADC2" message, and stays so after `disconnect`; P2 keeps working with WiFi. Same with ESP-NOW / Radio blocks and no WiFi connection (the station interface is on); real ADC2 behaviour is what the rule assumes, report any difference.
 * F14. `oled show text` stops with "no OLED on the Fox:bit".
 * F15. Super:bit on I2C (0x40): motor, servo, stepper.
 * F16. Super:bit ultrasonic on ports P1 P2 and the RGB strip on P12 (NeoPixel block), buzzer on P0.

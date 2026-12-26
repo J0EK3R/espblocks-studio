@@ -41,13 +41,13 @@ def test_only_the_s2_board_has_no_ble():
 
 def test_transports_tuple_matches_the_hardware():
     found = {}
-    for board in ("iotbit", "matrixbit", "webbitv2"):
+    for board in ("iotbit", "matrixbit", "webbitv2", "foxbit"):
         _use(board)
         from espbits import _board
         c = _board.cfg()
         found[board] = tuple(c.TRANSPORTS)
         assert c.HAS_BLE == ("ble" in c.TRANSPORTS)
-    assert found == {"iotbit": ("ble", "espnow"), "matrixbit": ("ble", "espnow"), "webbitv2": ("espnow",)}
+    assert found == {"iotbit": ("ble", "espnow"), "matrixbit": ("ble", "espnow"), "webbitv2": ("espnow",), "foxbit": ("ble", "espnow")}
 
 
 def test_webbit_edge_table_matches_the_vendor_gpio_table():

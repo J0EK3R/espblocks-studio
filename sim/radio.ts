@@ -96,8 +96,8 @@ namespace espsim {
 namespace pxsim {
     export namespace radio {
         function state() { return board().state.radio; }
-        /** Marks the radio as used (the panel appears) and starts listening to the other simulator instances. */
-        function used(): void { state().used = true; espsim.ether(); }
+        /** Marks the radio as used (the panel appears, the station interface counts as on for the ADC2 rule) and starts listening to the other simulator instances. */
+        function used(): void { state().used = true; board().state.wifiStarted = true; espsim.ether(); }
         function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
         export function setGroup(id: number): void {

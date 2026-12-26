@@ -7,7 +7,8 @@
 export const BOARD_TRANSPORTS: { [board: string]: string[] } = {
     iotbit: ["ble", "espnow"],
     matrixbit: ["ble", "espnow"],
-    webbitv2: ["espnow"]
+    webbitv2: ["espnow"],
+    foxbit: ["ble", "espnow"]
 };
 
 /** True when the board supports the transport. Unknown boards support nothing wireless. */

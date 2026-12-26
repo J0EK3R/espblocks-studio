@@ -22,9 +22,10 @@ namespace pxsim {
         if (need === "out" && p.strapping.indexOf(gpio) >= 0 && p.strappingOutOk.indexOf(gpio) < 0)
             throw new Error(`pin P${edge} is a boot strapping pin (GPIO${gpio}) and is not used as an output`);
         if (need === "adc" && p.adcPins.indexOf(gpio) < 0) {
-            // ADC2 pins work until WiFi is switched on (same wording as espbits.pins)
+            // ADC2 pins work until the WiFi station interface is switched on (WiFi connect or Radio blocks; same rule and
+            // wording as espbits.pins, which asks WLAN(STA_IF).active())
             if (p.adc2Pins.indexOf(gpio) < 0) throw new Error(`pin P${edge} has no analog input that works with WiFi (ADC1)`);
-            if (board().state.wifi)
+            if (board().state.wifiStarted)
                 throw new Error(`pin P${edge} (GPIO${gpio}) is on ADC2, which does not work while WiFi is on; use an ADC1 pin or stop WiFi`);
         }
     }
@@ -252,6 +253,7 @@ namespace pxsim {
         export function connect(ssid: string, password: string): boolean {
             board().record("wifi.connect", ssid);
             board().state.wifi = true;
+            board().state.wifiStarted = true;
             board().writeSerial(`WiFi (simulated): connected to "${ssid}", IP ${SIM_IP}\n`);
             runtime.queueDisplayUpdate();
             return true;

@@ -71,7 +71,7 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   radio call or upload transport and shared (`_enowcore`), guarded by `WIFI_MIN_FREE` = 30000 bytes of heap.
 * **RAM numbers are a gate, not measured:** ESP-NOW + secure channel + upload session must be measured on hardware
   (`docs/hardware-test.md` items 54+). If a `MemoryError` shows up, lower `_sched.MAX_WORKERS` to 6 while radio upload is enabled.
-* **Defaults per board:** iot:bit and Matrix-bit `("ble", "espnow")`, Web-bit V2 `("espnow",)` (no Bluetooth). Both are opt-in over USB.
+* **Defaults per board:** iot:bit and Matrix-bit `("ble", "espnow")`, Web-bit V2 `("espnow",)` (no Bluetooth), Fox:bit `("ble", "espnow")`. Both are opt-in over USB.
 * **Unverified on hardware:** `sta.config(channel=)` while WiFi is active, power management, calling the ESP-NOW API from the service
   thread, the stick's binary stdin/stdout through `sys.stdin.buffer` / `sys.stdout.buffer`.
 * **Part B (WiFi / MQTT upload)** is planned on the same framework: a new transport and plugin reusing the secure channel.

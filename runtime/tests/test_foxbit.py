@@ -205,6 +205,33 @@ def test_adc2_read_error_after_wifi_start_becomes_a_value_error():
         machine.ADC.read_u16 = real                         # the fake class is shared by all tests
 
 
+def test_unrelated_oserror_on_an_adc1_pin_keeps_its_own_message():
+    machine = _use()
+    from espbits import pins
+    pins.analog_read_pin(2)                                # P2 = GPIO32, ADC1
+
+    def broken(self):
+        raise OSError(5)
+    real = machine.ADC.read_u16
+    machine.ADC.read_u16 = broken
+    try:
+        assert support.raises(OSError, pins.analog_read_pin, 2) is not None   # not turned into the ADC2 text
+    finally:
+        machine.ADC.read_u16 = real
+
+
+def test_adc2_is_blocked_by_an_active_station_interface_also_without_a_connection():
+    _use()
+    import network
+    from espbits import pins
+    sta = network.WLAN(network.STA_IF)
+    assert not sta.isconnected()
+    sta.active(True)                                       # what ESP-NOW / Radio do (no connect)
+    assert "ADC2" in support.raises(ValueError, pins.resolve, 1, "adc")
+    sta.active(False)
+    assert pins.resolve(1, "adc") == 14
+
+
 def test_imu_is_found_at_0x6b_then_at_0x6a_and_degrades_to_flat():
     machine = _use()
     from espbits import input, api

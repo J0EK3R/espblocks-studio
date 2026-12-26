@@ -32,7 +32,7 @@ Validated on the real MicroPython v1.29.0 unix port. A 30 minute soak on the ESP
 ## D3: Board chooser - bundled `hw---<id>` packages
 
 PXT selects hardware variants through bundled packages named `hw---<id>` plus `variants` in `pxtarget.json`; all three boards
-(`iotbit`, `matrixbit`, `webbitv2`) are visible. The new-project templates depend on `hw`; PXT replaces that name by
+(`iotbit`, `matrixbit`, `webbitv2`, `foxbit`) are visible. The new-project templates depend on `hw`; PXT replaces that name by
 `hw---<pxt.hwVariant>` when the project loads (the stub package `libs/hw` only exists so the target build can resolve it).
 `hw.ts` of each package calls `espboard.select("<id>")`, which selects the simulator profile (`sim/profiles.ts`: parts,
 edge pin table, pin rules, art). The runtime side is `runtime/espbits/boards/<id>.py`, chosen by `use_board("<id>")` in the

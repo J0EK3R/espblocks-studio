@@ -235,7 +235,7 @@ test("BOARD_TRANSPORTS equals the TRANSPORTS tuples of the board tables", () => 
         found[f.replace(".py", "")] = m[1].split(",").map(x => x.trim().replace(/"/g, "")).filter(Boolean);
     }
     assert.deepEqual(BOARD_TRANSPORTS, found);
-    assert.deepEqual([boardHasBle("iotbit"), boardHasBle("matrixbit"), boardHasBle("webbitv2"), boardHasBle("unknown")], [true, true, false, false]);
+    assert.deepEqual([boardHasBle("iotbit"), boardHasBle("matrixbit"), boardHasBle("webbitv2"), boardHasBle("foxbit"), boardHasBle("unknown")], [true, true, false, true, false]);
 });
 
 test("support check explains each reason", () => {

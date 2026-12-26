@@ -24,7 +24,7 @@ may have taken numbers from the vendor. **Vendor only** = no second source. **Un
 | Blocks that stop with a message | OLED blocks: `no OLED on the Fox:bit` |
 | Touch blocks | P = logo pad (GPIO27); Y T H O N = edge pins P0, P1, P2, P6, P12 (GPIO12, 14, 32, 2, 15); relative 30 % rule |
 | Outputs on strapping pins | P0, P6, P12 and P16 may be outputs (`STRAPPING_OUT_OK`); P5 / P11 (buttons) and P4 (pad) stay read only, P3 (LED data) is neither read nor written |
-| ADC2 and WiFi | analog reads on P0, P1, P3 .. P7, P10 .. P12 work only while WiFi is off; afterwards the program stops with "pin P1 (GPIO14) is on ADC2, which does not work while WiFi is on" (P2 stays usable) |
+| ADC2 and WiFi | analog reads on P0, P1, P3 .. P7, P10 .. P12 work only while the WiFi station interface is off (no WiFi connect, no ESP-NOW upload service, no Radio blocks); afterwards the program stops with "pin P1 (GPIO14) is on ADC2, which does not work while WiFi is on" (P2 stays usable) |
 | LED brightness | starts at 40 of 255; the sum of all colour channels is capped (`LED_MAX_SUM`, about 225 mA estimated); `set LED brightness 255` + white is scaled down. The simulator does not model the cap |
 | Pixel order | logical index `y * 7 + x`; the physical order on the data line is `MATRIX_ORDER` / `MATRIX_FLIP_X` / `MATRIX_FLIP_Y` in `foxbit.py` (default: row by row, firmware order) |
 | IMU | probes 0x6B, then 0x6A; neither answering gives a flat board; axis signs `IMU_SIGN` |

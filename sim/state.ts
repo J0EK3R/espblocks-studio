@@ -79,6 +79,11 @@ namespace espsim {
         /** External NeoPixel strips by id. */
         strips: StripState[] = [];
         wifi = false;
+        /**
+         * True once the WiFi station interface was switched on (WiFi connect or any Radio block) and stays true until the
+         * program restarts, like `network.WLAN(STA_IF).active()` in the runtime: this is what blocks the ADC2 pins.
+         */
+        wifiStarted = false;
         mqtt = false;
         /** Radio blocks (sim/radio.ts): settings, the last packets and the properties of the last received one. */
         radio = {

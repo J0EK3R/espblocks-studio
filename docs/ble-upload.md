@@ -1,11 +1,11 @@
-# Wireless upload over Bluetooth (iot:bit, Matrix-bit)
+# Wireless upload over Bluetooth (iot:bit, Matrix-bit, Fox:bit)
 
 The **Download** button can send the program to the board over Bluetooth LE instead of the USB cable. Firmware flashing
 stays USB-only, and Bluetooth upload is switched on over USB once. The protocol is in `docs/ble-protocol.md`.
 
 ## Requirements
 
-* iot:bit or Matrix-bit with the standard ESP32 MicroPython firmware (the Web-bit V2 has an ESP32-S2 without Bluetooth).
+* iot:bit, Matrix-bit or Fox:bit with the standard ESP32 MicroPython firmware (the Web-bit V2 has an ESP32-S2 without Bluetooth).
 * Chrome or Edge (desktop or Android) on an `https://` page or `localhost`. Windows 11 and macOS work out of the box; on
   Linux open `chrome://flags/#enable-web-bluetooth`, enable it and restart the browser. Firefox and Safari have no Web
   Bluetooth: they keep the USB / ZIP paths.

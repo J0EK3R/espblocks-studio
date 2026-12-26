@@ -356,7 +356,7 @@ test("board switching: Fox:bit gets a 7x5 matrix, no OLED, motion controls, its 
                 p0: msg(() => pxsim.pins.digitalWritePin(0, 1)),
                 adc2: msg(() => pxsim.pins.analogReadPin(1))
             };
-            pxsim.board().state.wifi = true;
+            pxsim.board().state.wifiStarted = true;   // what wifi.connect and any Radio block do
             out.adc2Wifi = msg(() => pxsim.pins.analogReadPin(1));
             out.adc1Wifi = msg(() => pxsim.pins.analogReadPin(2));
             return out;

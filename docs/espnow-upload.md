@@ -2,7 +2,7 @@
 
 Upload without a cable per board: one ESP32 board stays on the PC as the **radio stick**, the editor uploads through it to any
 board in range that has radio upload enabled. Encrypted end to end (`docs/secure-channel.md`), the stick only relays.
-Needs Chrome or Edge (Web Serial). Targets: iot:bit, Matrix-bit, Web-bit V2.
+Needs Chrome or Edge (Web Serial). Targets: iot:bit, Matrix-bit, Web-bit V2, Fox:bit.
 
 ## Set up (once)
 

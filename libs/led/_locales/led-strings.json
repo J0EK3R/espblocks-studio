@@ -11,11 +11,13 @@
   "Colors.Yellow|block": "yellow",
   "led.clear|block": "clear LEDs",
   "led.colors|block": "%color",
+  "led.plotColor|block": "plot x %x|y %y|color %color",
   "led.rainbow|block": "show rainbow",
   "led.rgb|block": "red %red|green %green|blue %blue",
   "led.setBrightness|block": "set LED brightness %brightness",
   "led.setColor|block": "set LED %index|to %color",
   "led.showColor|block": "show color %color",
+  "led.unplot|block": "unplot x %x|y %y",
   "led|block": "LED",
   "{id:category}Led": "Led"
 }

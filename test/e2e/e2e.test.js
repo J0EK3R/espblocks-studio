@@ -124,6 +124,27 @@ test("extensions: Super:bit, NeoPixel and MQTT can be added from the Extensions 
 });
 
 /**
+ * Waits for the simulator of the open project to produce a trace (pressing play when it settles idle) and
+ * returns it, or null after 25 s.
+ */
+async function waitForSimulatorTrace(page) {
+    const readTrace = () => page.evaluate(() => {
+        const f = [...document.querySelectorAll("iframe")].find(i => /simulator/.test(i.src));
+        return f && f.contentWindow.__espTrace && f.contentWindow.__espTrace.length ? f.contentWindow.__espTrace : null;
+    });
+    // the simulator restarts by itself after an edit; whenever it settles idle, press play
+    const deadline = Date.now() + 25000;
+    let trace = null;
+    while (!(trace = await readTrace()) && Date.now() < deadline) {
+        if (await page.locator('.play-button[title="Start the simulator"]').count()) {
+            await page.locator(".play-button").first().click({ force: true });
+        }
+        await page.waitForTimeout(1000);
+    }
+    return trace;
+}
+
+/**
  * One attempt: edit the program and wait for the simulator to produce a trace. Returns the trace,
  * or null when the simulator is stuck in "Starting" (a sporadic PXT start-up race, see dev notes).
  */
@@ -134,20 +155,7 @@ async function simulatorAttempt() {
         // editing while the first simulator start is still in flight can wedge it in "Starting"
         await page.waitForFunction(() => ![...document.querySelectorAll(".play-button")].some(e => /Starting/.test(e.title)), null, { timeout: 20000 }).catch(() => {});
         await setJavaScript(page, PROGRAM);
-        const readTrace = () => page.evaluate(() => {
-            const f = [...document.querySelectorAll("iframe")].find(i => /simulator/.test(i.src));
-            return f && f.contentWindow.__espTrace && f.contentWindow.__espTrace.length ? f.contentWindow.__espTrace : null;
-        });
-        // the simulator restarts by itself after an edit; whenever it settles idle, press play
-        const deadline = Date.now() + 25000;
-        let trace = null;
-        while (!(trace = await readTrace()) && Date.now() < deadline) {
-            if (await page.locator('.play-button[title="Start the simulator"]').count()) {
-                await page.locator(".play-button").first().click({ force: true });
-            }
-            await page.waitForTimeout(1000);
-        }
-        return trace;
+        return await waitForSimulatorTrace(page);
     } finally {
         await page.close();
     }
@@ -232,4 +240,91 @@ test("download without Web Serial: offers a ZIP with program and runtime", async
     assert.match(names, /README\.txt/);
     assert.match(names, /basic\.show_string\("Hi"\)/);
     await page.close();
+});
+
+/** Opens the hardware chooser through the header button and picks the card of a board. */
+async function chooseBoard(page, cardText) {
+    await page.locator("#esp-board-button").click();
+    await page.locator(".ui.modal .card").filter({ hasText: cardText }).click();
+    await page.waitForTimeout(3000);        // the project reloads with the new hardware package
+}
+
+/** Returns the simulator frame (or null). */
+const simFrame = page => page.frames().find(f => /simulator/.test(f.url()));
+
+const MATRIX_PROGRAM = 'basic.showString("A")\nled.plotColor(1, 1, Colors.Green)\n';
+
+test("board switching: Web-bit V2 gets its own simulator art, matrix blocks and Python board id", { timeout: 300000 }, async () => {
+    const page = await openPage(() => { Object.defineProperty(navigator, "serial", { value: undefined, configurable: true }); });
+    try {
+        await newProject(page);
+        assert.equal(await page.locator("#esp-board-button").textContent(), "Board: iot:bit");
+        assert.equal(await page.evaluate(() => pxt.hwVariant), "iotbit");
+
+        await chooseBoard(page, "Web-bit V2");
+        assert.equal(await page.evaluate(() => pxt.hwVariant), "webbitv2");
+        assert.equal(await page.locator("#esp-board-button").textContent(), "Board: Web-bit V2");
+        assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.board")), "webbitv2", "choice is remembered");
+
+        await setJavaScript(page, MATRIX_PROGRAM);
+        const trace = await waitForSimulatorTrace(page);
+        assert.ok(trace, "simulator produced a trace");
+        assert.deepEqual(trace.slice(0, 2), [["matrix.text", "A"], ["led.plot", 1, 1, 0x00FF00]]);
+        const frame = simFrame(page);
+        assert.equal(await frame.locator("#esp-svg circle[id^=esp-led]").count(), 25, "5x5 matrix art");
+        assert.equal(await frame.locator("#esp-oled").count(), 0, "no OLED on the Web-bit");
+        assert.equal(await frame.locator("#esp-sound").count(), 0, "no microphone slider");
+        assert.equal(await frame.locator("#esp-shake").count(), 0, "no motion buttons without an accelerometer");
+
+        // the Python upload names the board (ZIP fallback: this page has no Web Serial)
+        const [download] = await Promise.all([
+            page.waitForEvent("download", { timeout: 30000 }),
+            page.locator(".download-button").first().click()
+        ]);
+        const file = path.join(os.tmpdir(), "espblocks-e2e-board-" + Date.now() + ".zip");
+        await download.saveAs(file);
+        const text = require("child_process").execFileSync("python3", ["-I", "-c",
+            "import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read('program.py').decode())", file]).toString();
+        assert.match(text, /^from espbits\.api import \*\nuse_board\("webbitv2"\)\n/);
+        assert.match(text, /led\.plot_color\(1, 1, Colors\.GREEN\)/);
+
+        // back to the iot:bit: the OLED and three LEDs return
+        await chooseBoard(page, "iot:bit");
+        assert.equal(await page.evaluate(() => pxt.hwVariant), "iotbit");
+        await setJavaScript(page, PROGRAM);         // the matrix blocks would stop the program on the iot:bit
+        assert.ok(await waitForSimulatorTrace(page), "simulator produced a trace");
+        const back = simFrame(page);
+        assert.equal(await back.locator("#esp-oled").count(), 1, "OLED is back");
+        assert.equal(await back.locator("#esp-svg circle[id^=esp-led]").count(), 3);
+        // the matrix program ran once more on the iot:bit and stopped with the clear message (and nothing else failed)
+        assert.ok(page.errors.some(e => /no LED matrix on the iot:bit/.test(e)), "clear error message expected: " + page.errors);
+        assert.deepEqual(page.errors.filter(e => !/no LED matrix on the iot:bit/.test(e)), []);
+    } finally {
+        await page.close();
+    }
+});
+
+test("board switching: Matrix-bit keeps the OLED art and is named in the upload header", { timeout: 300000 }, async () => {
+    const page = await openPage(() => { Object.defineProperty(navigator, "serial", { value: undefined, configurable: true }); });
+    try {
+        await newProject(page);
+        await chooseBoard(page, "Matrix-bit");
+        assert.equal(await page.evaluate(() => pxt.hwVariant), "matrixbit");
+        await setJavaScript(page, PROGRAM);
+        const trace = await waitForSimulatorTrace(page);
+        assert.ok(trace, "simulator produced a trace");
+        assert.deepEqual(trace.slice(0, 2), [["oled.clear"], ["oled.text", 0, 0, "Hi"]]);
+        assert.equal(await simFrame(page).locator("#esp-oled").count(), 1);
+        const [download] = await Promise.all([
+            page.waitForEvent("download", { timeout: 30000 }),
+            page.locator(".download-button").first().click()
+        ]);
+        const file = path.join(os.tmpdir(), "espblocks-e2e-matrixbit-" + Date.now() + ".zip");
+        await download.saveAs(file);
+        const text = require("child_process").execFileSync("python3", ["-I", "-c",
+            "import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read('program.py').decode())", file]).toString();
+        assert.match(text, /use_board\("matrixbit"\)/);
+    } finally {
+        await page.close();
+    }
 });

@@ -64,6 +64,7 @@ const FAKES = () => {
             async readFlash(addr, size, cb) {
                 window.__calls.push(["readFlash", addr, size]);
                 for (let i = 1; i <= 4; i++) { await sleep(5); cb(new Uint8Array(1), i, 4); }
+                if (window.__mock.afterLastBackupPacket) window.__mock.afterLastBackupPacket();    // e.g. the user presses Cancel
                 return new Uint8Array(2048).fill(0xAB);
             }
             async writeFlash(o) {
@@ -169,6 +170,21 @@ test("flasher: cancel during the write stops and warns that the board may have n
     assert.match(await page.locator("#esp-flasher-error").textContent(), /may have no firmware/);
     assert.ok((await calls(page)).some(x => x[0] === "disconnect"), "port released after cancel");
     assert.equal(await page.locator("#esp-flasher-install").isVisible(), false);
+    await page.close();
+});
+
+test("flasher: a Cancel during the last backup packet does not start the erase", async () => {
+    const page = await openEditor(() => {
+        window.__mock = { chip: "ESP32-D0WDQ6", writeSteps: 3, stepDelay: 0, afterLastBackupPacket: () => document.querySelector("#esp-flasher-close").click() };
+    });
+    await page.locator("#esp-flash-button").click();
+    await page.locator("#esp-flasher-backup").check();
+    await page.locator("#esp-flasher-start").click();
+    await page.waitForFunction(() => /Cancelled/.test(document.querySelector("#esp-flasher-error").textContent), null, { timeout: 15000 });
+    const c = await calls(page);
+    assert.ok(c.some(x => x[0] === "readFlash"), "the backup ran");
+    assert.ok(!c.some(x => x[0] === "writeFlash"), "nothing was erased or written: " + JSON.stringify(c));
+    assert.ok(c.some(x => x[0] === "disconnect"), "port released after cancel");
     await page.close();
 });
 

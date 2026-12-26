@@ -9,30 +9,20 @@
 /// <reference path="./board.ts" />
 
 namespace pxsim {
-    // ---- pin safety rules (same table as runtime/espbits/boards/iotbit.py) ----
+    // ---- pin safety rules (same rules as espbits.pins.resolve; the tables come from sim/profiles.ts) ----
 
-    /** Edge pin -> GPIO; P12 is not connected on the iot:bit. */
-    const EDGE: { [pin: number]: number } = {
-        0: 33, 1: 32, 2: 35, 3: 34, 4: 39, 5: 0, 6: 16, 7: 17, 8: 26, 9: 25, 10: 36,
-        11: 2, 13: 18, 14: 19, 15: 21, 16: 5, 19: 22, 20: 23
-    };
-    const INPUT_ONLY = [34, 35, 36, 37, 38, 39];
-    const STRAPPING = [0, 2, 12, 15];
-    /** GPIOs used by the board: gpio -> [owner, may be read as input]. */
-    const RESERVED: { [gpio: number]: [string, boolean] } = {
-        0: ["button A", true], 2: ["button B", true], 16: ["buzzer", false], 17: ["on-board RGB LEDs", false],
-        22: ["I2C SCL", false], 23: ["I2C SDA", false], 39: ["light sensor", true], 36: ["microphone", true]
-    };
-
-    /** Throws the same error as espbits.pins.resolve() when the pin cannot be used as `need` ("in" or "out"). */
+    /** Throws the same error as espbits.pins.resolve() when the pin cannot be used as `need` ("in", "adc" or "out"). */
     function checkPin(edge: number, need: string): void {
-        const gpio = EDGE[edge];
+        const p = board().state.profile;
+        const gpio = p.edge[edge];
         if (gpio === undefined) throw new Error(`pin P${edge} is not connected on this board`);
-        const reserved = RESERVED[gpio];
+        const reserved = p.reserved[gpio];
         if (reserved && !(need !== "out" && reserved[1])) throw new Error(`pin P${edge} is used by the ${reserved[0]}`);
-        if (need === "out" && INPUT_ONLY.indexOf(gpio) >= 0) throw new Error(`pin P${edge} is input only and cannot be an output`);
-        if (need === "out" && STRAPPING.indexOf(gpio) >= 0)
+        if (need === "out" && p.inputOnly.indexOf(gpio) >= 0) throw new Error(`pin P${edge} is input only and cannot be an output`);
+        if (need === "out" && p.strapping.indexOf(gpio) >= 0)
             throw new Error(`pin P${edge} is a boot strapping pin (GPIO${gpio}) and is not used as an output`);
+        if (need === "adc" && p.adcPins.indexOf(gpio) < 0)
+            throw new Error(`pin P${edge} has no analog input that works with WiFi (ADC1)`);
     }
 
     function clampNum(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
@@ -53,10 +43,11 @@ namespace pxsim {
             const info = board().state.pinInfo[name];
             return info === "out 1" ? 1 : 0;
         }
-        /** P4 shows the light slider, P10 the sound slider, all other pins read 0. */
+        /** The light / sound edge pin of the board shows the slider, all other pins read 0. */
         export function analogReadPin(name: number): number {
-            checkPin(name, "in");
-            const level = name === 4 ? board().state.light : name === 10 ? board().state.sound : 0;
+            checkPin(name, "adc");
+            const p = board().state.profile;
+            const level = name === p.lightEdge ? board().state.light : name === p.soundEdge ? board().state.sound : 0;
             return Math.floor(level * 1023 / 255);
         }
         export function analogWritePin(name: number, value: number): void {

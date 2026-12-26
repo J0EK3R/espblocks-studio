@@ -46,7 +46,11 @@ enum DigitalPin {
     P20 = 20
 }
 
-/** Edge connector pins that have an analog input (ADC1, safe with WiFi). */
+/**
+ * Edge connector pins that may have an analog input (ADC1, safe with WiFi). Which of them work depends on
+ * the board: P0 - P4 and P10 on the iot:bit / Matrix-bit, P1 - P9 on the Web-bit V2; the others stop the
+ * program with a message.
+ */
 enum AnalogPin {
     //% block="P0"
     P0 = 0,
@@ -58,6 +62,16 @@ enum AnalogPin {
     P3 = 3,
     //% block="P4"
     P4 = 4,
+    //% block="P5"
+    P5 = 5,
+    //% block="P6"
+    P6 = 6,
+    //% block="P7"
+    P7 = 7,
+    //% block="P8"
+    P8 = 8,
+    //% block="P9"
+    P9 = 9,
     //% block="P10"
     P10 = 10
 }

@@ -1,11 +1,11 @@
 {
     "name": "hw---webbitv2",
-    "description": "Board for Web-bit V2 (not yet available)",
+    "description": "Board for Web-bit V2",
     "card": {
-        "name": "Board for Web-bit V2 (not yet available)",
-        "description": "Board for Web-bit V2 (not yet available)"
+        "name": "Board for Web-bit V2",
+        "description": "Web-bit V2, ESP32-S2, 5x5 LED matrix, no OLED (pin map not verified)"
     },
-    "experimentalHw": true,
+    "experimentalHw": false,
     "files": [
         "hw.ts"
     ],

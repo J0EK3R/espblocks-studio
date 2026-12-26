@@ -1,0 +1,4 @@
+{ "board": "webbitv2", "duration": 500, "actions": [
+  { "t": 150, "do": "press", "arg": 1 }, { "t": 250, "do": "release", "arg": 1 },
+  { "t": 300, "do": "touch", "arg": 1 }, { "t": 400, "do": "untouch", "arg": 1 }
+] }

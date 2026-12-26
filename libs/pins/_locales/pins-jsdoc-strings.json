@@ -1,5 +1,5 @@
 {
-  "AnalogPin": "Edge connector pins that have an analog input (ADC1, safe with WiFi).",
+  "AnalogPin": "Edge connector pins that may have an analog input (ADC1, safe with WiFi). Which of them work depends on\nthe board: P0 - P4 and P10 on the iot:bit / Matrix-bit, P1 - P9 on the Web-bit V2; the others stop the\nprogram with a message.",
   "DigitalPin": "Edge connector pins that can be used as digital pins.",
   "pins": "Pin blocks of the edge connector.",
   "pins.analogReadPin": "Reads the voltage of a pin as a number from 0 (0 V) to 1023 (3.3 V).",

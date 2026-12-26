@@ -55,20 +55,40 @@ class Display:
             self.i2c.writeto(self.addr, b"\x40" + bytes(buf[start:start + self.width]))
 
 
+def _probe(c):
+    """Returns the I2C address of the OLED. Boards with OLED_PROBE try each address and return None when
+    nothing answers (drawing then only changes the frame buffer); other boards use OLED_ADDR."""
+    if not c.OLED_PROBE:
+        return c.OLED_ADDR
+    _sched.bus_lock.acquire()
+    try:
+        found = _board.i2c().scan()
+    finally:
+        _sched.bus_lock.release()
+    for addr in c.OLED_PROBE:
+        if addr in found:
+            return addr
+    print("espbits: no OLED answered at", ", ".join(hex(a) for a in c.OLED_PROBE), "- drawing is ignored")
+    return None
+
+
 def _ensure():
-    """Creates frame buffer and device on first use."""
+    """Creates frame buffer and device on first use; raises when the board has no OLED."""
     global _fb, _buf, _dev
+    _board.need("HAS_OLED", "OLED")
     if _fb is None:
         with _sched.init_lock:
             if _fb is None:
                 c = _board.cfg()
                 _buf = bytearray(c.OLED_WIDTH * c.OLED_HEIGHT // 8)
                 fb = framebuf.FrameBuffer(_buf, c.OLED_WIDTH, c.OLED_HEIGHT, framebuf.MONO_VLSB)
-                _dev = Display(_board.i2c(), c.OLED_ADDR, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
-                with _sched.bus_lock:
-                    _dev.init()
-                _sched.add_poller(flush_poll)
-                _sched.add_cleanup(flush)
+                addr = _probe(c)
+                if addr is not None:
+                    _dev = Display(_board.i2c(), addr, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
+                    with _sched.bus_lock:
+                        _dev.init()
+                    _sched.add_poller(flush_poll)
+                    _sched.add_cleanup(flush)
                 _fb = fb    # published last: other threads test _fb without the lock
     return _fb
 
@@ -103,15 +123,17 @@ def _touch():
 
 def clear():
     """Clears the display."""
+    fb = _ensure()
     _trace.rec("oled.clear")
-    _ensure().fill(0)
+    fb.fill(0)
     _touch()
 
 
 def show_text(text, x, y):
     """Draws text with the built-in 8x8 font."""
+    fb = _ensure()
     _trace.rec("oled.text", x, y, text)
-    _ensure().text(text, int(x), int(y), 1)
+    fb.text(text, int(x), int(y), 1)
     _touch()
 
 
@@ -122,15 +144,16 @@ def show_number(value, x, y):
 
 def draw_line(x1, y1, x2, y2):
     """Draws a line."""
+    fb = _ensure()
     _trace.rec("oled.line", x1, y1, x2, y2)
-    _ensure().line(int(x1), int(y1), int(x2), int(y2), 1)
+    fb.line(int(x1), int(y1), int(x2), int(y2), 1)
     _touch()
 
 
 def draw_rect(x, y, width, height, fill):
     """Draws a rectangle outline or a filled rectangle."""
-    _trace.rec("oled.rect", x, y, width, height, bool(fill))
     fb = _ensure()
+    _trace.rec("oled.rect", x, y, width, height, bool(fill))
     if fill:
         fb.fill_rect(int(x), int(y), int(width), int(height), 1)
     else:
@@ -140,15 +163,18 @@ def draw_rect(x, y, width, height, fill):
 
 def set_pixel(x, y, on):
     """Sets or clears one pixel."""
+    fb = _ensure()
     _trace.rec("oled.pixel", x, y, bool(on))
-    _ensure().pixel(int(x), int(y), 1 if on else 0)
+    fb.pixel(int(x), int(y), 1 if on else 0)
     _touch()
 
 
 def invert(on):
     """Inverts the whole display."""
-    _trace.rec("oled.invert", bool(on))
     _ensure()
+    _trace.rec("oled.invert", bool(on))
+    if _dev is None:        # probed OLED is missing
+        return
     _sched.bus_lock.acquire()
     try:
         _dev.invert(on)

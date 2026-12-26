@@ -3,7 +3,7 @@
     "description": "Board for iot:bit",
     "card": {
         "name": "Board for iot:bit",
-        "description": "Board for iot:bit"
+        "description": "Emakefun iot:bit, ESP32, OLED and three RGB LEDs"
     },
     "experimentalHw": false,
     "files": [

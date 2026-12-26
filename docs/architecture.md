@@ -29,12 +29,23 @@ one-slot event queue (handlers are non-reentrant), `bus_lock` for I2C/SPI, `init
 Validated on the real MicroPython v1.29.0 unix port. A 30 minute soak on the ESP32 is in `docs/hardware-test.md`.
 `asyncio` was rejected: blocking blocks (`play tone`, `show string`) would need `await` rewriting.
 
-## D3: Board chooser - bundled `hw---<id>` packages (decided, dialog not e2e-tested)
+## D3: Board chooser - bundled `hw---<id>` packages
 
-PXT selects hardware variants through bundled packages named `hw---<id>` plus `variants` in `pxtarget.json`.
-`hw---iotbit` is visible, `hw---matrixbit` and `hw---webbitv2` are hidden stubs (`experimentalHw`) until their
-pin tables exist. The default variant is `iotbit`. The PXT chooser dialog is only triggered by PXT's own
-`compile()`, which the Web Serial download flow bypasses (`onDownloadButtonClick`).
+PXT selects hardware variants through bundled packages named `hw---<id>` plus `variants` in `pxtarget.json`; all three boards
+(`iotbit`, `matrixbit`, `webbitv2`) are visible. The new-project templates depend on `hw`; PXT replaces that name by
+`hw---<pxt.hwVariant>` when the project loads (the stub package `libs/hw` only exists so the target build can resolve it).
+`hw.ts` of each package calls `espboard.select("<id>")`, which selects the simulator profile (`sim/profiles.ts`: parts,
+edge pin table, pin rules, art). The runtime side is `runtime/espbits/boards/<id>.py`, chosen by `use_board("<id>")` in the
+program header; `pxt.hwVariant` also decides which header the upload writes.
+
+The stock PXT dialog is not reachable from this target's menus and its default action starts a cloud compile, so the editor
+adds a **Board: <name>** header button (`editor/board-button.ts`) that opens the dialog with `skipDownload`. The choice is a
+global browser setting (localStorage `espblocks.board`), not stored per project. Projects made before this change have no `hw`
+dependency: their simulator stays on the iot:bit profile while the upload uses the chosen board.
+
+Parts a board lacks: the runtime raises `ValueError("no OLED on the Web-bit V2")` (`_board.need`) and the simulator throws the
+same text; the blocks stay visible in the toolbox (PXT cannot hide blocks per variant). Conformance programs with
+`"board": ...` in their script run on both sides with that board and keep the pin tables in sync.
 
 ## Other decisions
 

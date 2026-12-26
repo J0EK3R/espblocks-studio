@@ -5,6 +5,7 @@
 // side record the same entries, which lets the conformance suite compare both.
 
 /// <reference path="../node_modules/pxt-core/built/pxtsim.d.ts" />
+/// <reference path="./profiles.ts" />
 
 namespace espsim {
     /** Event source ids used with pxsim.EventBus. */
@@ -46,10 +47,12 @@ namespace espsim {
         /** OLED frame buffer, one byte per pixel (0 or 1). */
         oled = new Uint8Array(OLED_W * OLED_H);
         oledInvert = false;
-        /** Colours of the three RGB LEDs as 0xRRGGBB. */
+        /** Profile of the simulated board (see profiles.ts). */
+        profile: Profile = PROFILES[DEFAULT_PROFILE];
+        /** Colours of the RGB LEDs (three, or 25 on the matrix board) as 0xRRGGBB. */
         leds = [0, 0, 0];
         /** LED global brightness 0..255. */
-        brightness = 255;
+        brightness = PROFILES[DEFAULT_PROFILE].ledBrightness;
         /** Currently ringing buzzer frequency in Hz, 0 when silent. */
         tone = 0;
         tempo = 120;
@@ -77,6 +80,12 @@ namespace espsim {
         wifi = false;
         mqtt = false;
         mqttSubs: MqttSub[] = [];
+        /** Switches to another board: resets the LED array and the brightness to the board's values. */
+        setProfile(profile: Profile): void {
+            this.profile = profile;
+            this.leds = new Array(profile.ledCount).fill(0);
+            this.brightness = profile.ledBrightness;
+        }
         /** Hardware trace, also exposed as window.__espTrace for tests. */
         trace: TraceEntry[] = [];
     }

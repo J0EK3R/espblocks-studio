@@ -1,69 +1,98 @@
-# imu.py - QMI8658C 6-axis IMU driver (accelerometer only is needed by the blocks).
+# imu.py - accelerometer drivers (QMI8658C and MSA300) with address probing.
 #
-# Register values follow the QMI8658C datasheet from memory of the vendor library and are
-# UNVERIFIED on hardware (see docs/hardware-test.md): WHO_AM_I 0x00 = 0x05, CTRL1 0x02,
-# CTRL2 0x03 (accel range/ODR), CTRL7 0x08 (enable), accel data from 0x35.
+# The board table lists candidates (driver, I2C address) in IMU_CANDIDATES; the first one that
+# answers its identity register is used. Boards without any candidate raise a clear error, boards
+# whose chip does not answer degrade to a flat board (0, 0, 1000 mg).
+#
+# Register values follow the datasheets from memory of the vendor libraries and are UNVERIFIED on
+# hardware (see docs/hardware-test.md).
+#   QMI8658C: WHO_AM_I 0x00 = 0x05, CTRL1 0x02, CTRL2 0x03 (range/ODR), CTRL7 0x08 (enable), data 0x35, 8192 LSB/g (+-4 g)
+#   MSA300:   WHO_AM_I 0x01 = 0x13, range 0x0F, ODR 0x10, power 0x11, data 0x02 (14 bit left aligned), 2048 LSB/g (+-4 g)
 
 from espbits import _board, _sched
 
-WHO_AM_I = 0x00
-CTRL1 = 0x02
-CTRL2 = 0x03
-CTRL7 = 0x08
-ACC_X_L = 0x35
-# +-4 g -> 8192 LSB/g
-LSB_PER_G = 8192
+FLAT = (0, 0, 1000)
 
 _ready = False
-_ok = False
+_driver = None      # "qmi8658" / "msa300" / None
+_addr = 0
+
+
+def _init_qmi(i2c, addr):
+    """Checks the QMI8658C identity and switches the accelerometer on; True when it answers."""
+    if i2c.readfrom_mem(addr, 0x00, 1)[0] != 0x05:
+        return False
+    i2c.writeto_mem(addr, 0x02, b"\x40")   # address auto increment
+    i2c.writeto_mem(addr, 0x03, b"\x16")   # +-4 g, 125 Hz
+    i2c.writeto_mem(addr, 0x08, b"\x01")   # accelerometer on
+    return True
+
+
+def _init_msa(i2c, addr):
+    """Checks the MSA300 identity and configures +-4 g, 14 bit, normal power; True when it answers."""
+    if i2c.readfrom_mem(addr, 0x01, 1)[0] != 0x13:
+        return False
+    i2c.writeto_mem(addr, 0x0F, b"\x01")   # +-4 g, 14 bit
+    i2c.writeto_mem(addr, 0x10, b"\x09")   # 125 Hz bandwidth
+    i2c.writeto_mem(addr, 0x11, b"\x00")   # normal power mode
+    return True
+
+
+_INIT = {"qmi8658": _init_qmi, "msa300": _init_msa}
 
 
 def _init():
-    """Configures the sensor once; returns True when it answers."""
-    global _ready, _ok
+    """Probes the candidates once; returns True when an accelerometer was found."""
+    global _ready, _driver, _addr
     if _ready:
-        return _ok
+        return _driver is not None
     with _sched.init_lock:
         if not _ready:
-            _ok = _probe()
+            _probe()
             _ready = True
-    return _ok
+    return _driver is not None
 
 
 def _probe():
-    """Talks to the sensor; returns True when it answers."""
+    """Tries every candidate of the board under the bus lock and remembers the first that answers."""
+    global _driver, _addr
     i2c = _board.i2c()
-    addr = _board.cfg().IMU_ADDR
     _sched.bus_lock.acquire()
     try:
-        if i2c.readfrom_mem(addr, WHO_AM_I, 1)[0] != 0x05:
-            return False
-        i2c.writeto_mem(addr, CTRL1, b"\x40")   # address auto increment
-        i2c.writeto_mem(addr, CTRL2, b"\x16")   # +-4 g, 125 Hz
-        i2c.writeto_mem(addr, CTRL7, b"\x01")   # accelerometer on
-        return True
-    except OSError:
-        return False
+        for driver, addr in _board.cfg().IMU_CANDIDATES:
+            try:
+                if _INIT[driver](i2c, addr):
+                    _driver, _addr = driver, addr
+                    return
+            except OSError:
+                pass        # nothing at this address
     finally:
         _sched.bus_lock.release()
 
 
+def _signed(lo, hi):
+    """Joins two bytes into a signed 16 bit value."""
+    v = lo | (hi << 8)
+    return v - 0x10000 if v & 0x8000 else v
+
+
 def read_mg():
-    """Returns (x, y, z) acceleration in milli-g; (0, 0, 1000) when the IMU is missing."""
+    """Returns (x, y, z) acceleration in milli-g; a flat board when the chip is missing."""
+    _board.need("IMU_CANDIDATES", "accelerometer")
     if not _init():
-        return (0, 0, 1000)
+        return FLAT
     i2c = _board.i2c()
+    reg = 0x35 if _driver == "qmi8658" else 0x02
     _sched.bus_lock.acquire()
     try:
-        raw = i2c.readfrom_mem(_board.cfg().IMU_ADDR, ACC_X_L, 6)
+        raw = i2c.readfrom_mem(_addr, reg, 6)
     except OSError:
-        return (0, 0, 1000)
+        return FLAT
     finally:
         _sched.bus_lock.release()
     out = []
     for i in range(3):
-        v = raw[2 * i] | (raw[2 * i + 1] << 8)
-        if v & 0x8000:
-            v -= 0x10000
-        out.append(v * 1000 // LSB_PER_G)
+        v = _signed(raw[2 * i], raw[2 * i + 1])
+        # MSA300 data is 14 bit left aligned: 2048 LSB/g after shifting, QMI8658C 8192 LSB/g
+        out.append(v * 1000 // 8192 if _driver == "qmi8658" else (v >> 2) * 1000 // 2048)
     return tuple(out)

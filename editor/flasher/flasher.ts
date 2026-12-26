@@ -124,6 +124,7 @@ export async function runFlash(req: FlashRequest): Promise<FlashResult> {
             });
             req.onBackup(dump, chip);
         }
+        checkCancel(req);       // a Cancel during the last backup packet must not start the erase
 
         req.onStage("erase", "Erasing and writing " + firmware.label + " ...");
         req.onProgress(0);

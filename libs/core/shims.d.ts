@@ -77,3 +77,13 @@ declare namespace music {
     //% shim=music::tempo
     function tempo(): number;
 }
+
+declare namespace espboard {
+    /**
+     * Selects the board profile of the simulator (pins, LEDs, display). Called once by the hardware
+     * package (libs/hw---*) of the project; it has no block.
+     * @param id board id, eg: "iotbit"
+     */
+    //% shim=espboard::select
+    function select(id: string): void;
+}

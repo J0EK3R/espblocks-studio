@@ -1,13 +1,18 @@
-# basic.py - "Basic" blocks: text on the OLED, pause, forever.
+# basic.py - "Basic" blocks: text on the OLED (or the LED matrix), pause, forever.
 
-from espbits import _sched, _fmt, oled
+from espbits import _board, _sched, _fmt, oled
 
 COLS = 16
 ROWS = 8
 
 
 def show_string(text):
-    """Clears the OLED and writes text wrapped at 16 characters per line."""
+    """Clears the OLED and writes text wrapped at 16 characters per line (scrolls on the LED matrix
+    of boards that have one instead of an OLED)."""
+    if _board.cfg().MATRIX:
+        from espbits import matrix
+        matrix.show_string(text)
+        return
     text = str(text)
     oled.clear()
     row = 0
@@ -22,7 +27,11 @@ def show_number(value):
 
 
 def clear_screen():
-    """Clears the OLED."""
+    """Clears the OLED (or the LED matrix)."""
+    if _board.cfg().MATRIX:
+        from espbits import matrix
+        matrix.clear()
+        return
     oled.clear()
 
 

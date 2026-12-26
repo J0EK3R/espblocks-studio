@@ -3,11 +3,11 @@
     "dependencies": {
         "core": "file:../core",
         "oled": "file:../oled",
-        "led": "file:../led"
+        "led": "file:../led",
+        "hw": "file:../hw"
     },
     "description": "",
     "files": [
-
         "main.ts",
         "README.md"
     ]

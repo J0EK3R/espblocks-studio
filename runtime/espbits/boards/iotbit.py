@@ -4,6 +4,13 @@
 # are not verified on real hardware are marked "UNVERIFIED" there and in docs/hardware-test.md.
 
 NAME = "iotbit"
+TITLE = "iot:bit"
+
+# ---- capabilities: blocks that need a missing part raise a clear error (see _board.need) ----
+HAS_OLED = True
+HAS_SOUND = True
+MATRIX = None           # (columns, rows) of an LED matrix, None = only the individual RGB LEDs
+OLED_PROBE = ()         # addresses to probe for the OLED; () = use OLED_ADDR without probing
 
 # I2C bus shared by OLED, IMU and magnetometer
 I2C_ID = 0
@@ -18,12 +25,13 @@ OLED_WIDTH = 128
 OLED_HEIGHT = 64
 OLED_CONTROLLER = "ssd1306"
 
-# QMI8658C IMU
-IMU_ADDR = 0x6B
+# Accelerometer candidates in probing order: (driver, I2C address). The QMI8658C is on the schematic.
+IMU_CANDIDATES = (("qmi8658", 0x6B),)
 
 # 3x WS2812B in a chain
 LED_PIN = 17
 LED_COUNT = 3
+LED_BRIGHTNESS = 255    # initial global brightness
 
 # Buttons (active low). A shares GPIO0 with the boot strap, B is GPIO2.
 BUTTON_A = 0
@@ -32,12 +40,13 @@ BUTTON_B = 2
 # Passive buzzer behind an NPN transistor, driven by PWM
 BUZZER_PIN = 16
 
-# Analog sensors (ESP32 ADC1, input only pins)
+# Analog sensors (ESP32 ADC1, input only pins); LIGHT_ADC may be a tuple (the readings are averaged)
 LIGHT_ADC = 39
 SOUND_ADC = 36
 
 # Touch pads in the order of the TouchPad enum: P, Y, T, H, O, N
 TOUCH_PINS = (27, 14, 12, 13, 15, 4)
+TOUCH_RISES = False     # the ESP32 touch reading FALLS when a pad is touched
 
 # Edge connector pin -> GPIO (P12 is not connected on this board, P17/P18 do not exist)
 EDGE = {
@@ -49,6 +58,8 @@ EDGE = {
 # ---- pin safety (used by espbits.pins for the edge pin API, NeoPixel strips and Super:bit) ----
 # GPIOs the ESP32 cannot drive as outputs (34..39 have no output driver).
 INPUT_ONLY = (34, 35, 36, 37, 38, 39)
+# GPIOs with an analog input that keeps working while WiFi is on (ESP32 ADC1).
+ADC_PINS = (32, 33, 34, 35, 36, 37, 38, 39)
 # GPIOs sampled at reset: a wrong level can prevent the boot. Refused as outputs.
 STRAPPING = (0, 2, 12, 15)
 # GPIOs used by the board itself: gpio -> (owner, may be read as an input).

@@ -3,6 +3,7 @@
 // trace entry so both implementations can be compared by the conformance suite.
 
 /// <reference path="./board.ts" />
+/// <reference path="./font5.ts" />
 
 namespace pxsim {
     /** Formats a number like the board does: integers without decimals. */
@@ -44,37 +45,105 @@ namespace pxsim {
         }
     }
 
+    // ---- text on the 5x5 LED matrix (Web-bit V2), mirrors runtime/espbits/matrix.py ----
+
+    const MATRIX_TEXT_COLOR = 0xFF0000;
+    const MATRIX_SCROLL_MS = 100;
+
+    /** Column bit masks of a text: 5 columns per character plus a gap column (bit 0 = top row). */
+    function matrixColumns(text: string): number[] {
+        const out: number[] = [];
+        for (const ch of text) {
+            const glyph = espsim.GLYPHS5[ch.toUpperCase()] || espsim.UNKNOWN5;
+            for (let x = 0; x < 5; x++) {
+                let mask = 0;
+                for (let y = 0; y < 5; y++) if (glyph.charAt(y * 5 + x) === "#") mask |= 1 << y;
+                out.push(mask);
+            }
+            out.push(0);
+        }
+        return out;
+    }
+
+    /** Shows five column masks on the matrix. */
+    function matrixDraw(window: number[]): void {
+        const leds = board().state.leds;
+        for (let y = 0; y < 5; y++)
+            for (let x = 0; x < 5; x++) leds[y * 5 + x] = (window[x] >> y) & 1 ? MATRIX_TEXT_COLOR : 0;
+        runtime.queueDisplayUpdate();
+    }
+
+    /** Shows a text on the matrix; resolves when the scrolling is done (one character stays static). */
+    function matrixShow(text: string, done: () => void): void {
+        board().record("matrix.text", text);
+        const cols = matrixColumns(text);
+        if (Array.from(text).length === 1) { matrixDraw(cols.slice(0, 5)); done(); return; }
+        let offset = 0;
+        const step = () => {
+            if (offset >= cols.length + 5) { done(); return; }
+            const window: number[] = [];
+            for (let x = 0; x < 5; x++) { const i = offset - 4 + x; window.push(i >= 0 && i < cols.length ? cols[i] : 0); }
+            matrixDraw(window);
+            offset++;
+            setTimeout(step, MATRIX_SCROLL_MS);
+        };
+        step();
+    }
+
     export namespace basic {
-        /** Clears and writes text, wrapped at 16 characters per line. */
+        /**
+         * Clears and writes text, wrapped at 16 characters per line; on the matrix board the text
+         * scrolls over the LED matrix and the call returns when it is done (a blocking shim).
+         */
         export function showString(text: string): void {
+            const resume = getResume();
+            if (board().state.profile.matrix) { matrixShow(text, () => resume()); return; }
             oled.clear();
             for (let row = 0; row * espsim.COLS < text.length && row < espsim.ROWS; row++)
                 oled.showText(text.substr(row * espsim.COLS, espsim.COLS), 0, row * 8);
+            resume();
         }
         export function showNumber(value: number): void { showString(numToText(value)); }
-        export function clearScreen(): void { oled.clear(); }
+        export function clearScreen(): void {
+            if (board().state.profile.matrix) {
+                board().record("matrix.clear");
+                board().state.leds.fill(0);
+                runtime.queueDisplayUpdate();
+                return;
+            }
+            oled.clear();
+        }
         export let pause = pxsim.thread.pause;
         export let forever = pxsim.thread.forever;
     }
 
+    /** Selects the board profile (the hw--- package of the project calls it before the program starts). */
+    export namespace espboard {
+        export function select(id: string): void { board().selectBoard(id); }
+    }
+
     export namespace oled {
         export function showText(text: string, x: number, y: number): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.text", x, y, text);
             drawText(text, x, y);
             runtime.queueDisplayUpdate();
         }
         export function showNumber(value: number, x: number, y: number): void { showText(numToText(value), x, y); }
         export function clear(): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.clear");
             board().state.oled.fill(0);
             runtime.queueDisplayUpdate();
         }
         export function drawLine(x1: number, y1: number, x2: number, y2: number): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.line", x1, y1, x2, y2);
             drawLineBuf(x1, y1, x2, y2);
             runtime.queueDisplayUpdate();
         }
         export function drawRect(x: number, y: number, w: number, h: number, fill: boolean): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.rect", x, y, w, h, !!fill);
             for (let i = 0; i < w; i++)
                 for (let j = 0; j < h; j++)
@@ -82,11 +151,13 @@ namespace pxsim {
             runtime.queueDisplayUpdate();
         }
         export function setPixel(x: number, y: number, on: boolean): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.pixel", x, y, !!on);
             setPx(x, y, on ? 1 : 0);
             runtime.queueDisplayUpdate();
         }
         export function invert(on: boolean): void {
+            need(p => p.hasOled, "OLED");
             board().record("oled.invert", !!on);
             board().state.oledInvert = !!on;
             runtime.queueDisplayUpdate();
@@ -96,12 +167,32 @@ namespace pxsim {
     export namespace led {
         function clamp(v: number): number { return Math.max(0, Math.min(255, Math.round(v))); }
         export function setColor(index: number, color: number): void {
-            if (index < 0 || index > 2) return;
+            if (index < 0 || index >= board().state.leds.length) return;
             board().record("led.set", index, color);
             board().state.leds[index] = color;
             runtime.queueDisplayUpdate();
         }
-        export function showColor(color: number): void { for (let i = 0; i < 3; i++) setColor(i, color); }
+        export function showColor(color: number): void { for (let i = 0; i < board().state.leds.length; i++) setColor(i, color); }
+        /** Index of matrix position (x, y); same errors as espbits.led._check_xy. */
+        function matrixIndex(x: number, y: number): number {
+            need(p => !!p.matrix, "LED matrix");
+            const [cols, rows] = board().state.profile.matrix;
+            x = Math.trunc(x); y = Math.trunc(y);
+            if (x < 0 || y < 0 || x >= cols || y >= rows) throw new Error(`LED position (${x}, ${y}) is outside the ${cols}x${rows} matrix`);
+            return y * cols + x;
+        }
+        export function plotColor(x: number, y: number, color: number): void {
+            const i = matrixIndex(x, y);
+            board().record("led.plot", Math.trunc(x), Math.trunc(y), Math.trunc(color));
+            board().state.leds[i] = Math.trunc(color);
+            runtime.queueDisplayUpdate();
+        }
+        export function unplot(x: number, y: number): void {
+            const i = matrixIndex(x, y);
+            board().record("led.plot", Math.trunc(x), Math.trunc(y), 0);
+            board().state.leds[i] = 0;
+            runtime.queueDisplayUpdate();
+        }
         export function rgb(r: number, g: number, b: number): number {
             return (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
         }
@@ -129,12 +220,16 @@ namespace pxsim {
         }
         export function padIsTouched(pad: number): boolean { return !!board().state.pads[pad]; }
         export function onGesture(gesture: number, handler: RefAction): void {
+            need(p => p.hasImu, "accelerometer");
             board().bus.listen(espsim.ID_GESTURE, gesture, handler);
         }
         export function lightLevel(): number { return board().state.light; }
-        export function soundLevel(): number { return board().state.sound; }
-        export function acceleration(dimension: number): number { return board().state.accel[dimension] || 0; }
-        export function rotation(kind: number): number { return 0; }
+        export function soundLevel(): number { need(p => p.hasSound, "microphone"); return board().state.sound; }
+        export function acceleration(dimension: number): number {
+            need(p => p.hasImu, "accelerometer");
+            return board().state.accel[dimension] || 0;
+        }
+        export function rotation(kind: number): number { need(p => p.hasImu, "accelerometer"); return 0; }
     }
 
     export namespace music {

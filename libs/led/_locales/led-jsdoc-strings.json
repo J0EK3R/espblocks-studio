@@ -1,9 +1,13 @@
 {
   "Colors": "Common LED colours (0xRRGGBB).",
-  "led": "RGB LED blocks for the three LEDs on the board.",
+  "led": "RGB LED blocks for the on-board LEDs (three LEDs, or the 25 pixels of the Web-bit V2 matrix).",
   "led.clear": "Turns all LEDs off.",
   "led.colors": "A named colour (use it in the \"set LED\" and \"show color\" blocks).",
   "led.colors|param|color": "the colour",
+  "led.plotColor": "Lights one pixel of the LED matrix (Web-bit V2 only: 5 x 5, x = column, y = row, both from 0).\nOther boards stop the program with a message.",
+  "led.plotColor|param|color": "the colour to show",
+  "led.plotColor|param|x": "column 0 to 4, eg: 2",
+  "led.plotColor|param|y": "row 0 to 4, eg: 2",
   "led.rainbow": "Shows a rainbow across the three LEDs.",
   "led.rgb": "Makes a colour from red, green and blue parts.",
   "led.rgb|param|blue": "blue part 0-255, eg: 128",
@@ -15,5 +19,8 @@
   "led.setColor|param|color": "the colour to show",
   "led.setColor|param|index": "which LED, 0 to 2, eg: 0",
   "led.showColor": "Shows one colour on all three LEDs.",
-  "led.showColor|param|color": "the colour to show"
+  "led.showColor|param|color": "the colour to show",
+  "led.unplot": "Switches one pixel of the LED matrix off (Web-bit V2 only).",
+  "led.unplot|param|x": "column 0 to 4, eg: 2",
+  "led.unplot|param|y": "row 0 to 4, eg: 2"
 }

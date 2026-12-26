@@ -13,8 +13,11 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 
-/** Libraries every test program may use (the bundled non-hardware packages). */
-const DEFAULT_DEPS = { core: "*", oled: "*", led: "*", pins: "*", superbit: "*", neopixel: "*", iot: "*" };
+/**
+ * Libraries every test program may use (the bundled non-hardware packages). "hw" is replaced by the
+ * hardware package of the board chosen with setBoard() (default iotbit), like in the editor.
+ */
+const DEFAULT_DEPS = { core: "*", oled: "*", led: "*", pins: "*", superbit: "*", neopixel: "*", iot: "*", hw: "*" };
 
 let initialised = false;
 
@@ -28,7 +31,17 @@ function init() {
     require(path.join(ROOT, "node_modules/pxt-core/built/pxt.js"));
     const target = JSON.parse(fs.readFileSync(path.join(ROOT, "built/target.json"), "utf8"));
     pxt.setAppTarget(target);
+    pxt.setHwVariant("iotbit");
     initialised = true;
+}
+
+/**
+ * Selects the board (id of a libs/hw---<id> package) the next compilations are made for.
+ * @param {string} board e.g. "webbitv2"
+ */
+function setBoard(board) {
+    init();
+    pxt.setHwVariant(board);
 }
 
 /**
@@ -114,4 +127,4 @@ async function tsToPy(mainTs, deps) {
     };
 }
 
-module.exports = { compileJs, tsToPy };
+module.exports = { compileJs, tsToPy, setBoard };

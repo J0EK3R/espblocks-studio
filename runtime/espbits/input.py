@@ -58,6 +58,7 @@ def _ensure_pads():
 
 def _ensure_poll():
     """Registers poll() with the pump (idempotent); gestures need only the poller, no pins."""
+    _board.need("IMU_CANDIDATES", "accelerometer")
     _sched.add_poller(poll)
 
 
@@ -106,12 +107,16 @@ def _adc_level(pin):
 
 
 def light_level():
-    """Ambient light 0..255."""
-    return _adc_level(_board.cfg().LIGHT_ADC)
+    """Ambient light 0..255 (the average when the board has several light sensors)."""
+    pins = _board.cfg().LIGHT_ADC
+    if isinstance(pins, int):
+        return _adc_level(pins)
+    return sum(_adc_level(p) for p in pins) // len(pins)
 
 
 def sound_level():
     """Microphone level 0..255."""
+    _board.need("HAS_SOUND", "microphone")
     return _adc_level(_board.cfg().SOUND_ADC)
 
 
@@ -144,9 +149,10 @@ def _poll_buttons():
 
 
 def _poll_pads():
-    """Touch pads: touched when the reading falls below 70% of the idle level."""
+    """Touch pads: touched when the reading moves 30% away from the idle level (down on the ESP32, up on the S2)."""
+    rises = _board.cfg().TOUCH_RISES
     for i, t in enumerate(_pad_objs):
-        touched = t.read() < _pad_base[i] * 7 // 10
+        touched = t.read() > _pad_base[i] * 13 // 10 if rises else t.read() < _pad_base[i] * 7 // 10
         if touched and not _pad_state[i]:
             _sched.fire(("pad", i))
         _pad_state[i] = touched

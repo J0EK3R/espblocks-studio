@@ -1,0 +1,12 @@
+{
+    "name": "hw",
+    "description": "Default hardware package (iot:bit); replaced by the package of the chosen board (hw---<id>) when a project loads",
+    "files": [
+        "hw.ts"
+    ],
+    "public": false,
+    "hidden": true,
+    "dependencies": {
+        "core": "file:../core"
+    }
+}

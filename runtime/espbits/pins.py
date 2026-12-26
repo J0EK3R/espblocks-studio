@@ -33,7 +33,7 @@ def resolve(edge, need):
         raise ValueError("pin P%d is input only and cannot be an output" % edge)
     if need == "out" and gpio in cfg.STRAPPING:
         raise ValueError("pin P%d is a boot strapping pin (GPIO%d) and is not used as an output" % (edge, gpio))
-    if need == "adc" and gpio not in (32, 33, 34, 35, 36, 37, 38, 39):
+    if need == "adc" and gpio not in cfg.ADC_PINS:
         raise ValueError("pin P%d has no analog input that works with WiFi (ADC1)" % edge)
     return gpio
 

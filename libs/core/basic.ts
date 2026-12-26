@@ -8,13 +8,14 @@
 //% color="#1E90FF" weight=100 icon="\uf00a" block="Basic"
 namespace basic {
     /**
-     * Shows a text on the display. Long texts wrap to the next line.
+     * Shows a text on the display. Long texts wrap to the next line (on the Web-bit V2 the text
+     * scrolls over the LED matrix and the block waits until it is done).
      * @param text the text to show, eg: "Hello!"
      */
     //% blockId=basic_show_string block="show string %text"
     //% text.shadowOptions.toString=true
     //% weight=90 blockGap=8
-    //% shim=basic::showString
+    //% shim=basic::showString async
     export function showString(text: string): void { }
 
     /**
@@ -23,11 +24,11 @@ namespace basic {
      */
     //% blockId=basic_show_number block="show number %value"
     //% weight=89 blockGap=8
-    //% shim=basic::showNumber
+    //% shim=basic::showNumber async
     export function showNumber(value: number): void { }
 
     /**
-     * Clears the display.
+     * Clears the display (the OLED, or the LED matrix of the Web-bit V2).
      */
     //% blockId=basic_clear_screen block="clear screen"
     //% weight=80 blockGap=8

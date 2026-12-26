@@ -11,7 +11,8 @@ Nothing here has run on real hardware yet: see "Phase 2" in `docs/hardware-test.
 
 `digital write/read pin`, `analog read pin`, `analog write pin` (1 kHz PWM, 0..1023) and `servo write pin`
 (50 Hz, 600 us + 10 us per degree). Pins are the edge connector names P0..P20; the GPIO comes from the board
-file (`runtime/espbits/boards/iotbit.py`, table `EDGE`). The runtime refuses a pin with a readable error
+file of the chosen board (`runtime/espbits/boards/<id>.py`, table `EDGE`; the examples below are the iot:bit, the
+Web-bit V2 differs: `docs/pins-webbit-v2.md`). The runtime refuses a pin with a readable error
 (`ValueError`, shown in the console) when it
 
 * is not connected on the board (P12 on the iot:bit),
@@ -19,7 +20,8 @@ file (`runtime/espbits/boards/iotbit.py`, table `EDGE`). The runtime refuses a p
   and the microphone P10 may still be read),
 * is input only (GPIO34..39: P2, P3, P4, P10) and a program wants an output,
 * is a boot strapping pin (GPIO0, 2, 12, 15) and a program wants an output,
-* has no ADC1 channel for `analog read` (ADC2 does not work together with WiFi), or
+* has no ADC1 channel for `analog read` (ADC2 does not work together with WiFi; the `AnalogPin` list offers P0-P4, P5-P9
+  and P10, which of them work depends on the board), or
 * is already used by another feature (a second NeoPixel strip on the same pin, ...).
 
 When the program ends, PWM duty is set to 0 and output pins go low.

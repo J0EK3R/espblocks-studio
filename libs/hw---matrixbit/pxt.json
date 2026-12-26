@@ -1,11 +1,11 @@
 {
     "name": "hw---matrixbit",
-    "description": "Board for Matrix-bit (not yet available)",
+    "description": "Board for Matrix-bit",
     "card": {
-        "name": "Board for Matrix-bit (not yet available)",
-        "description": "Board for Matrix-bit (not yet available)"
+        "name": "Board for Matrix-bit",
+        "description": "Matrix-bit, ESP32, OLED and three RGB LEDs (pin map not verified)"
     },
-    "experimentalHw": true,
+    "experimentalHw": false,
     "files": [
         "hw.ts"
     ],

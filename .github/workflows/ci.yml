@@ -18,6 +18,11 @@ jobs:
           python-version: "3.12"
       - run: pip install pytest
       - run: npm ci
+      # pinned MicroPython images (~3.3 MB): the cache key changes with the pin file
+      - uses: actions/cache@v4
+        with:
+          path: .cache/firmware
+          key: firmware-${{ hashFiles('scripts/firmware.json') }}
       # MicroPython unix port, same tag as docs/versions.md
       - name: Build MicroPython unix port
         run: |

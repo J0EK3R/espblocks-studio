@@ -12,7 +12,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { chromium } = require("playwright-core");
-const { tsToPy, compileJs } = require("../../scripts/pxtc-node");
+const { tsToPy, compileJs, setBoard } = require("../../scripts/pxtc-node");
 const { serve } = require("../../scripts/serve-static");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -20,7 +20,11 @@ const PROGRAMS = path.join(__dirname, "programs");
 const MICROPYTHON = process.env.MICROPYTHON || path.join(os.homedir(), "tools/micropython-v1.29.0/bin/micropython");
 const names = fs.readdirSync(PROGRAMS).filter(f => f.endsWith(".ts")).map(f => f.slice(0, -3)).sort();
 
-/** Optional per-program script: duration, timed input actions, comparison limits. */
+/**
+ * Optional per-program script: duration, timed input actions, comparison limits and "board"
+ * (id of the board package, default iotbit). A program with a board runs with that board's
+ * hw--- package in the simulator and with its pin table in the Python runtime.
+ */
 function loadScript(name) {
     const file = path.join(PROGRAMS, name + ".script.json");
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { duration: 300, actions: [] };
@@ -32,7 +36,7 @@ function pythonTrace(name, python, script) {
     fs.writeFileSync(path.join(dir, "program.py"), python);
     fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(script.actions));
     const out = execFileSync(MICROPYTHON,
-        [path.join(ROOT, "runtime/tests/conformance_run.py"), path.join(dir, "program.py"), String(script.duration), path.join(dir, "script.json")],
+        [path.join(ROOT, "runtime/tests/conformance_run.py"), path.join(dir, "program.py"), String(script.duration), path.join(dir, "script.json"), script.board || "iotbit"],
         {
             env: { ...process.env, MICROPYPATH: ["runtime", "runtime/tests/fakes", "runtime/tests"].map(p => path.join(ROOT, p)).join(":") },
             cwd: ROOT, encoding: "utf8", timeout: 30000
@@ -88,6 +92,7 @@ test("conformance programs: Python on MicroPython and the simulator match the ex
             await t.test(name, async () => {
                 const src = fs.readFileSync(path.join(PROGRAMS, name + ".ts"), "utf8");
                 const script = loadScript(name);
+                setBoard(script.board || "iotbit");     // the "hw" dependency resolves to this board's package
                 const py = await tsToPy(src);
                 assert.ok(py.success, `ts2py failed: ${py.diagnostics}`);
                 const js = await compileJs(src);

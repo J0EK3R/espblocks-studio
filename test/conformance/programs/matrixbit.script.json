@@ -1,0 +1,3 @@
+{ "board": "matrixbit", "duration": 400, "actions": [
+  { "t": 100, "do": "press", "arg": 2 }, { "t": 200, "do": "release", "arg": 2 }
+] }

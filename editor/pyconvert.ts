@@ -36,7 +36,7 @@ class MemoryHost implements pxt.Host {
 export function defaultDependencies(): { [name: string]: string } {
     const deps: { [name: string]: string } = {};
     for (const id of Object.keys(pxt.appTarget.bundledpkgs)) {
-        if (/^(hw---|blocksprj$|tsprj$)/.test(id)) continue;
+        if (/^(hw$|hw---|blocksprj$|tsprj$)/.test(id)) continue;
         deps[id] = "*";
     }
     return deps;

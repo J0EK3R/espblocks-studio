@@ -2,7 +2,7 @@
 #
 # Everything the runtime touches is recorded or scripted so tests can assert on it:
 #   Pin.levels   - dict gpio -> level read by Pin.value() (default 1 = not pressed)
-#   I2C.log      - list of ("w", addr, bytes) writes; I2C.mem[(addr, reg)] scripted reads
+#   I2C.log      - list of ("w", addr, bytes) writes; I2C.mem[(addr, reg)] scripted reads; I2C.present = scan() result
 #   PWM.instances / ADC.values / TouchPad.values - recorded and scripted peripherals
 # reset_all() restores the pristine state between tests.
 
@@ -30,12 +30,16 @@ class Pin:
 class I2C:
     log = []
     mem = {}
+    present = [0x3C]    # addresses reported by scan()
 
     def __init__(self, id, sda=None, scl=None, freq=400000):
         self.id = id
         self.sda = sda
         self.scl = scl
         self.freq = freq
+
+    def scan(self):
+        return list(I2C.present)
 
     def writeto(self, addr, buf):
         I2C.log.append(("w", addr, bytes(buf)))
@@ -120,6 +124,7 @@ def reset_all():
     pulse_us[0] = 1160
     I2C.log[:] = []
     I2C.mem.clear()
+    I2C.present[:] = [0x3C]
     PWM.instances[:] = []
     ADC.values.clear()
     TouchPad.values.clear()

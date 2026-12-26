@@ -1,14 +1,16 @@
 # ESPBlocks Studio
 
-A block editor for ESP32 boards (iot:bit first), built as an own PXT target. Blocks or JavaScript/Python run on
+A block editor for ESP32 boards (iot:bit, Matrix-bit, Web-bit V2), built as an own PXT target. Blocks or JavaScript/Python run on
 the board as MicroPython; the program is uploaded straight from the browser over Web Serial (Chrome / Edge).
-Includes a simulator of the iot:bit.
+Includes a simulator for each board.
 
 Live: https://j0ek3r.github.io/espblocks-studio/
 
 ## Features
 
-* Blocks, JavaScript and Python editors, iot:bit simulator
+* Blocks, JavaScript and Python editors, simulator that follows the chosen board
+* Boards (header button **Board**): iot:bit (default, ESP32), Matrix-bit (ESP32, mPython compatible, pins assumed) and
+  Web-bit V2 (ESP32-S2, 5x5 LED matrix instead of the OLED, pins from the vendor table); only the iot:bit pin map is read from its schematic
 * Display (OLED), RGB LEDs, buttons, touch pads, buzzer and melodies, light, sound and motion sensors
 * Extensions: Super:bit (motors, servos, steppers), external NeoPixel strips, WiFi / MQTT, edge pins
 * Browser firmware flasher (MicroPython, optional flash backup), one-click upload and console over Web Serial, ZIP download as fallback
@@ -25,7 +27,7 @@ pinned tools; tests need Python with pytest, the MicroPython unix port (`MICROPY
 
 ## Documents
 
-[Getting started](docs/getting-started.md) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - [Pins](docs/pins-iotbit.md) - [Python API](docs/python-api.md) -
+[Getting started](docs/getting-started.md) - [Architecture](docs/architecture.md) - [Extensions](docs/extensions.md) - Pins: [iot:bit](docs/pins-iotbit.md), [Matrix-bit](docs/pins-matrixbit.md), [Web-bit V2](docs/pins-webbit-v2.md) - [Python API](docs/python-api.md) -
 [Hardware test](docs/hardware-test.md) - [Open points](OPEN-POINTS.md) - [Third party](THIRD_PARTY.md)
 
 MIT licence.

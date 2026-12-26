@@ -1,6 +1,8 @@
 // board.ts - the simulated board: owns the State and draws the simulator view
-// (own artwork: OLED canvas, three RGB LEDs, buttons, touch pads, buzzer indicator,
-// light/sound sliders, motion buttons).
+// (own artwork per board: OLED canvas and three RGB LEDs, or the 5x5 LED matrix of the Web-bit V2;
+// buttons, touch pads, buzzer indicator, light/sound sliders, motion buttons).
+// The board profile (sim/profiles.ts) is chosen by the hardware package of the project
+// (espboard.select, see libs/hw---*/hw.ts) and redraws the view.
 
 /// <reference path="./state.ts" />
 /// <reference path="./font.ts" />
@@ -13,7 +15,7 @@ namespace pxsim {
         bus: pxsim.EventBus;
         state = new espsim.State();
         private root: HTMLDivElement;
-        private canvas: HTMLCanvasElement;
+        private canvas: HTMLCanvasElement | null = null;
         private ledEls: SVGCircleElement[] = [];
         private buzzerEl: SVGElement;
         private audio: AudioContext;
@@ -39,21 +41,40 @@ namespace pxsim {
             this.root.id = "esp-board";
             this.root.style.cssText = "font:12px sans-serif;padding:6px;box-sizing:border-box;user-select:none";
             document.body.appendChild(this.root);
-            this.root.innerHTML = this.boardSvg();
-            this.canvas = document.createElement("canvas");
-            this.canvas.width = espsim.OLED_W;
-            this.canvas.height = espsim.OLED_H;
-            this.canvas.id = "esp-oled";
-            this.canvas.style.cssText = "width:100%;image-rendering:pixelated;background:#000;border:3px solid #223;border-radius:4px";
-            this.root.insertBefore(this.canvas, this.root.firstChild);
-            this.ledEls = [0, 1, 2].map(i => this.root.querySelector("#esp-led" + i) as SVGCircleElement);
-            this.buzzerEl = this.root.querySelector("#esp-buzzer") as SVGElement;
-            this.wireInputs();
-            this.updateView();
+            this.render();
             return Promise.resolve();
         }
 
-        /** SVG artwork (drawn from scratch) plus the HTML controls. */
+        /** Selects the board profile by id (called by the hardware package of the project) and redraws. */
+        selectBoard(id: string): void {
+            const profile = espsim.PROFILES[id];
+            if (!profile) throw new Error("unknown board: " + id);
+            this.state.setProfile(profile);
+            if (this.root) this.render();
+        }
+
+        /** (Re)builds the DOM of the current board profile and hooks up the inputs. */
+        private render(): void {
+            const profile = this.state.profile;
+            this.root.innerHTML = profile.matrix ? this.matrixBoardSvg() : this.boardSvg();
+            this.canvas = null;
+            if (profile.hasOled) {
+                this.canvas = document.createElement("canvas");
+                this.canvas.width = espsim.OLED_W;
+                this.canvas.height = espsim.OLED_H;
+                this.canvas.id = "esp-oled";
+                this.canvas.style.cssText = "width:100%;image-rendering:pixelated;background:#000;border:3px solid #223;border-radius:4px";
+                this.root.insertBefore(this.canvas, this.root.firstChild);
+            }
+            this.root.insertAdjacentHTML("beforeend", this.controlsHtml());
+            this.ledEls = [];
+            for (let i = 0; i < profile.ledCount; i++) this.ledEls.push(this.root.querySelector("#esp-led" + i) as SVGCircleElement);
+            this.buzzerEl = this.root.querySelector("#esp-buzzer") as SVGElement;
+            this.wireInputs();
+            this.updateView();
+        }
+
+        /** SVG artwork (drawn from scratch) of the iot:bit / Matrix-bit: three RGB LEDs, buttons, touch pads, buzzer. */
         private boardSvg(): string {
             return `
 <svg id="esp-svg" viewBox="0 0 260 70" style="width:100%;display:block;margin:4px 0">
@@ -65,21 +86,46 @@ namespace pxsim {
   <g id="esp-btnB" style="cursor:pointer"><circle cx="64" cy="52" r="10" fill="#d8d8d8" stroke="#555"/><text x="64" y="56" font-size="11" text-anchor="middle">B</text></g>
   <g id="esp-buzzer"><circle cx="232" cy="22" r="13" fill="#111" stroke="#666"/><circle cx="232" cy="22" r="4" fill="#444"/></g>
   <text x="232" y="48" font-size="8" fill="#fff" text-anchor="middle">buzzer</text>
-  ${["P", "Y", "T", "H", "O", "N"].map((l, i) =>
+  ${this.state.profile.touchLabels.map((l, i) =>
                 `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${110 + i * 20}" y="38" width="16" height="22" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${118 + i * 20}" y="53" font-size="10" text-anchor="middle">${l}</text></g>`).join("")}
-</svg>
+</svg>`;
+        }
+
+        /** HTML controls under the artwork; sliders and motion buttons only for the parts the board has. */
+        private controlsHtml(): string {
+            const p = this.state.profile;
+            return `
 <div style="display:grid;grid-template-columns:auto 1fr auto;gap:2px 6px;align-items:center">
   <label for="esp-light">light</label><input id="esp-light" type="range" min="0" max="255" value="128"><span id="esp-light-v">128</span>
-  <label for="esp-sound">sound</label><input id="esp-sound" type="range" min="0" max="255" value="20"><span id="esp-sound-v">20</span>
+  ${p.hasSound ? `<label for="esp-sound">sound</label><input id="esp-sound" type="range" min="0" max="255" value="20"><span id="esp-sound-v">20</span>` : ""}
 </div>
 <div id="esp-ext" style="margin-top:4px;font-size:11px"></div>
 <div id="esp-dist-row" style="display:none;grid-template-columns:auto 1fr auto;gap:2px 6px;align-items:center">
   <label for="esp-dist">distance (cm)</label><input id="esp-dist" type="range" min="1" max="400" value="20"><span id="esp-dist-v">20</span>
 </div>
-<div style="margin-top:4px">
+${p.hasImu ? `<div style="margin-top:4px">
   <button id="esp-shake">shake</button> <button id="esp-tl">tilt left</button> <button id="esp-tr">tilt right</button>
   <button id="esp-up">logo up</button> <button id="esp-down">logo down</button>
-</div>`;
+</div>` : ""}`;
+        }
+
+        /** Artwork of the Web-bit V2 (own drawing): 5x5 LED matrix, buttons A / B, buzzer, touch capable edge pins. */
+        private matrixBoardSvg(): string {
+            const leds = Array.from({ length: 25 }, (_, i) =>
+                `<circle id="esp-led${i}" cx="${80 + (i % 5) * 25}" cy="${22 + Math.floor(i / 5) * 25}" r="9" fill="#222" stroke="#000"/>`).join("");
+            const pads = this.state.profile.touchLabels.map((l, i) =>
+                `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${30 + i * 36}" y="140" width="30" height="24" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${45 + i * 36}" y="156" font-size="10" text-anchor="middle">${l}</text></g>`).join("");
+            return `
+<svg id="esp-svg" viewBox="0 0 260 170" style="width:100%;display:block;margin:4px 0">
+  <rect x="2" y="2" width="256" height="136" rx="8" fill="#12306e" stroke="#0a1b40" stroke-width="2"/>
+  <rect x="62" y="6" width="136" height="128" rx="6" fill="#0a1226"/>
+  ${leds}
+  <g id="esp-btnA" style="cursor:pointer"><circle cx="30" cy="70" r="12" fill="#d8d8d8" stroke="#555"/><text x="30" y="74" font-size="11" text-anchor="middle">A</text></g>
+  <g id="esp-btnB" style="cursor:pointer"><circle cx="230" cy="70" r="12" fill="#d8d8d8" stroke="#555"/><text x="230" y="74" font-size="11" text-anchor="middle">B</text></g>
+  <g id="esp-buzzer"><circle cx="30" cy="22" r="9" fill="#111" stroke="#666"/><circle cx="30" cy="22" r="3" fill="#444"/></g>
+  <text x="30" y="42" font-size="7" fill="#fff" text-anchor="middle">buzzer</text>
+  ${pads}
+</svg>`;
         }
 
         /** Hooks mouse/touch/keyboard to the simulated inputs. */
@@ -101,6 +147,7 @@ namespace pxsim {
             });
             const slider = (id: string, set: (v: number) => void) => {
                 const el = this.root.querySelector("#" + id) as HTMLInputElement;
+                if (!el) return;        // the board has no such control (e.g. no microphone)
                 el.addEventListener("input", () => {
                     set(parseInt(el.value));
                     this.root.querySelector("#" + id + "-v").textContent = el.value;
@@ -109,6 +156,7 @@ namespace pxsim {
             slider("esp-light", v => this.state.light = v);
             slider("esp-sound", v => this.state.sound = v);
             slider("esp-dist", v => this.state.distance = v);
+            if (!this.state.profile.hasImu) return;     // no accelerometer: no motion buttons
             const gesture = (id: string, g: number) =>
                 this.root.querySelector(id).addEventListener("click", () => this.bus.queue(espsim.ID_GESTURE, g));
             gesture("#esp-shake", 1); gesture("#esp-tl", 2); gesture("#esp-tr", 3);
@@ -155,15 +203,8 @@ namespace pxsim {
 
         /** Redraws OLED, LEDs and indicators from the state. */
         updateView(): void {
-            if (!this.canvas) return;
-            const ctx = this.canvas.getContext("2d");
-            const img = ctx.createImageData(espsim.OLED_W, espsim.OLED_H);
-            for (let i = 0; i < this.state.oled.length; i++) {
-                const on = (this.state.oled[i] ? 1 : 0) ^ (this.state.oledInvert ? 1 : 0);
-                const v = on ? 235 : 0;
-                img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = on ? 255 : 0; img.data[i * 4 + 3] = 255;
-            }
-            ctx.putImageData(img, 0, 0);
+            if (!this.root || !this.buzzerEl) return;
+            if (this.canvas) this.drawOled();
             this.ledEls.forEach((el, i) => {
                 const c = this.state.leds[i];
                 const k = this.state.brightness / 255;
@@ -174,6 +215,18 @@ namespace pxsim {
             this.buzzerEl.setAttribute("opacity", this.state.tone ? "1" : "0.5");
             this.root.querySelectorAll(".esp-pad rect").forEach((el, i) =>
                 el.setAttribute("fill", this.state.pads[i] ? "#ffe08a" : "#c9a24a"));
+        }
+
+        /** Copies the OLED frame buffer to the canvas. */
+        private drawOled(): void {
+            const ctx = this.canvas.getContext("2d");
+            const img = ctx.createImageData(espsim.OLED_W, espsim.OLED_H);
+            for (let i = 0; i < this.state.oled.length; i++) {
+                const on = (this.state.oled[i] ? 1 : 0) ^ (this.state.oledInvert ? 1 : 0);
+                const v = on ? 235 : 0;
+                img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = on ? 255 : 0; img.data[i * 4 + 3] = 255;
+            }
+            ctx.putImageData(img, 0, 0);
         }
 
         /**
@@ -203,6 +256,12 @@ namespace pxsim {
             super.kill();
             this.setTone(0);
         }
+    }
+
+    /** Throws "no <what> on the <board>" (same text as espbits._board.need) when the board lacks a part. */
+    export function need(has: (p: espsim.Profile) => boolean, what: string): void {
+        const p = board().state.profile;
+        if (!has(p)) throw new Error(`no ${what} on the ${p.title}`);
     }
 
     /** Installs the board as the simulator's hardware. */

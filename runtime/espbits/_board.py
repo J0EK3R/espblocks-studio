@@ -34,3 +34,10 @@ def i2c():
         c = cfg()
         _i2c = machine.I2C(c.I2C_ID, sda=machine.Pin(c.I2C_SDA), scl=machine.Pin(c.I2C_SCL), freq=c.I2C_FREQ)
     return _i2c
+
+
+def need(capability, what):
+    """Raises a readable ValueError when the board lacks a part (capability is a pin table attribute)."""
+    c = cfg()
+    if not getattr(c, capability):
+        raise ValueError("no %s on the %s" % (what, c.TITLE))

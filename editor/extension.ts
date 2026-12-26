@@ -6,7 +6,8 @@
 //
 // PXT calls pxt.editor.initExtensionsAsync once. We replace the Download button action
 // (onDownloadButtonClick): convert the project to Python, check it, then upload it over
-// Web Serial (raw REPL) - or offer a ZIP when Web Serial is unavailable.
+// Web Serial (raw REPL) - or offer a ZIP when Web Serial is unavailable. It also adds the header buttons
+// "Flash firmware" and "Board" (hardware chooser).
 
 import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
 import { RawRepl } from "./webserial/rawrepl";
@@ -17,10 +18,36 @@ import { ConsolePanel } from "./console";
 import { tsToPython } from "./pyconvert";
 import { buildFallbackZip, downloadBytes } from "./fallback";
 import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
+import { installBoardButton } from "./board-button";
 
-/** USB vendor id of the WCH CH340/CH9102 USB-serial chips used on these boards. */
+/** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
 const WCH_VENDOR_ID = 0x1A86;
+/** USB vendor id of Espressif's native USB (ESP32-S2 of the Web-bit V2, ROM bootloader and MicroPython CDC). */
+const ESPRESSIF_VENDOR_ID = 0x303A;
 const DEFAULT_BOARD = "iotbit";
+/** localStorage key that remembers the board chosen in the hardware dialog. */
+const BOARD_STORAGE_KEY = "espblocks.board";
+
+/** Returns the board id saved by an earlier session if it is still a known board, else the default. */
+function savedBoard(): string {
+    let id: string | null = null;
+    try { id = localStorage.getItem(BOARD_STORAGE_KEY); } catch (e) { /* storage may be blocked */ }
+    const known = pxt.getHwVariants().some(c => c.name === "hw---" + id);
+    return id && known ? id : DEFAULT_BOARD;
+}
+
+/**
+ * Selects the saved board and remembers every later choice. PXT's hardware dialog only calls
+ * pxt.setHwVariant, so that function is wrapped (the projects' "hw" dependency follows pxt.hwVariant).
+ */
+function installBoardMemory(): void {
+    if (!pxt.hwVariant) pxt.setHwVariant(savedBoard());
+    const original = pxt.setHwVariant;
+    pxt.setHwVariant = (variant: string, name?: string) => {
+        original(variant, name);
+        try { if (pxt.hwVariant) localStorage.setItem(BOARD_STORAGE_KEY, pxt.hwVariant); } catch (e) { /* ignore */ }
+    };
+}
 
 /** The part of the project view API we call (not all of it is in the public typings). */
 interface ProjectViewLike {
@@ -74,7 +101,7 @@ async function choosePort(): Promise<SerialPortLike> {
     const api = serialApi()!;
     const known = await api.getPorts();
     if (known.length === 1) return known[0];
-    return api.requestPort({ filters: [{ usbVendorId: WCH_VENDOR_ID }] }).catch(() => api.requestPort());
+    return api.requestPort({ filters: [{ usbVendorId: WCH_VENDOR_ID }, { usbVendorId: ESPRESSIF_VENDOR_ID }] }).catch(() => api.requestPort());
 }
 
 /** Opens (or reuses) the connection and shows the console. */
@@ -161,9 +188,10 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
 
 pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
     pxt.debug("loading ESPBlocks target extensions...");
-    if (!pxt.hwVariant) pxt.setHwVariant(DEFAULT_BOARD);
+    installBoardMemory();
     installFlasherButton(flasherHost);
-    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect };   // test hook
+    installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
+    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect, projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)
     });

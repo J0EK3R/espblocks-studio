@@ -1,4 +1,4 @@
-// led.ts - blocks for the three on-board RGB LEDs (WS2812B on GPIO17).
+// led.ts - blocks for the on-board RGB LEDs (three WS2812B, or the 5x5 matrix of the Web-bit V2).
 
 /** Common LED colours (0xRRGGBB). */
 enum Colors {
@@ -25,7 +25,7 @@ enum Colors {
 }
 
 /**
- * RGB LED blocks for the three LEDs on the board.
+ * RGB LED blocks for the on-board LEDs (three LEDs, or the 25 pixels of the Web-bit V2 matrix).
  */
 //% color="#FF6A00" weight=88 icon="\uf0eb" block="LED"
 namespace led {
@@ -89,6 +89,31 @@ namespace led {
     //% weight=60 blockGap=8
     //% shim=led::rainbow
     export function rainbow(): void { }
+
+    /**
+     * Lights one pixel of the LED matrix (Web-bit V2 only: 5 x 5, x = column, y = row, both from 0).
+     * Other boards stop the program with a message.
+     * @param x column 0 to 4, eg: 2
+     * @param y row 0 to 4, eg: 2
+     * @param color the colour to show
+     */
+    //% blockId=led_plot_color block="plot x %x|y %y|color %color"
+    //% x.min=0 x.max=4 y.min=0 y.max=4
+    //% color.shadow=led_colors
+    //% weight=55 blockGap=8
+    //% shim=led::plotColor
+    export function plotColor(x: number, y: number, color: number): void { }
+
+    /**
+     * Switches one pixel of the LED matrix off (Web-bit V2 only).
+     * @param x column 0 to 4, eg: 2
+     * @param y row 0 to 4, eg: 2
+     */
+    //% blockId=led_unplot block="unplot x %x|y %y"
+    //% x.min=0 x.max=4 y.min=0 y.max=4
+    //% weight=54 blockGap=8
+    //% shim=led::unplot
+    export function unplot(x: number, y: number): void { }
 
     /**
      * Turns all LEDs off.

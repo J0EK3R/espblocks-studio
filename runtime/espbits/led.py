@@ -1,4 +1,5 @@
-# led.py - the three WS2812B RGB LEDs of the board (NeoPixel on one pin).
+# led.py - the on-board WS2812B RGB LEDs (NeoPixel on one pin): three LEDs, or the 5x5 matrix of the
+# Web-bit V2 (then LED index = y * 5 + x and the plot blocks are available).
 
 import machine
 import neopixel
@@ -11,11 +12,12 @@ _brightness = 255
 
 def _ensure():
     """Creates the NeoPixel object on first use."""
-    global _np, _colors
+    global _np, _colors, _brightness
     if _np is None:
         with _sched.init_lock:
             if _np is None:
                 c = _board.cfg()
+                _brightness = c.LED_BRIGHTNESS
                 _colors = [0] * c.LED_COUNT
                 _sched.add_cleanup(_off)
                 _np = neopixel.NeoPixel(machine.Pin(c.LED_PIN), c.LED_COUNT)   # published last
@@ -49,6 +51,42 @@ def set_color(index, color):
         return
     _trace.rec("led.set", index, int(color))
     _colors[index] = int(color)
+    _show()
+
+
+def set_frame(colors):
+    """Replaces all LED colours at once (used by the matrix text scroller; no trace entries)."""
+    _ensure()
+    _colors[:] = colors
+    _show()
+
+
+def _check_xy(x, y):
+    """Returns the pixel index of matrix position (x, y); raises when the board has no matrix or the
+    position is outside it."""
+    _board.need("MATRIX", "LED matrix")
+    cols, rows = _board.cfg().MATRIX
+    x, y = int(x), int(y)
+    if x < 0 or y < 0 or x >= cols or y >= rows:
+        raise ValueError("LED position (%d, %d) is outside the %dx%d matrix" % (x, y, cols, rows))
+    return y * cols + x
+
+
+def plot_color(x, y, color):
+    """Lights the matrix pixel (x, y) in a colour."""
+    i = _check_xy(x, y)
+    _ensure()
+    _trace.rec("led.plot", int(x), int(y), int(color))
+    _colors[i] = int(color)
+    _show()
+
+
+def unplot(x, y):
+    """Switches the matrix pixel (x, y) off."""
+    i = _check_xy(x, y)
+    _ensure()
+    _trace.rec("led.plot", int(x), int(y), 0)
+    _colors[i] = 0
     _show()
 
 

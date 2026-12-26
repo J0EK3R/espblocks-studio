@@ -16,6 +16,7 @@
         "libs/iot",
         "libs/blocksprj",
         "libs/tsprj",
+        "libs/hw",
         "libs/hw---iotbit",
         "libs/hw---matrixbit",
         "libs/hw---webbitv2"

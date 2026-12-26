@@ -24,6 +24,11 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
+      # pinned MicroPython images (~3.3 MB): the cache key changes with the pin file
+      - uses: actions/cache@v4
+        with:
+          path: .cache/firmware
+          key: firmware-${{ hashFiles('scripts/firmware.json') }}
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v3
         with:

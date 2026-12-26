@@ -73,4 +73,34 @@ Use Chrome or Edge. Nothing of the flasher has run against a real chip yet (test
 27. Does the flasher need the BOOT button on this board (auto reset via DTR/RTS)? Note which baud rates (115200 ... 921600)
     work reliably.
 
-Later phases: Matrix-bit and Web-bit V2.
+## Phase 3: boards (Web-bit V2, Matrix-bit) - nothing has run on real hardware
+
+Choose the board with the **Board: ...** button in the page header (remembered in the browser). Pin tables:
+`docs/pins-webbit-v2.md`, `docs/pins-matrixbit.md`. Report which items fail and the I2C scan / pin findings.
+
+Web-bit V2 (ESP32-S2), pick *Web-bit V2* first:
+
+28. Flash (item 26a), install the runtime. `Hello` scrolls over the LED matrix in red.
+29. `show string "HELLO"`, `show number 42`, `clear screen`: readable text, scrolling speed about 100 ms per column. Plot
+    `x=0 y=0`, `x=4 y=0`, `x=0 y=4`: which corners light? Report if the matrix is wired in snake order (rows alternate) or
+    mirrored: `MATRIX` indexing in `runtime/espbits/led.py` / `boards/webbitv2.py` then needs a mapping.
+30. Buttons A (GPIO38) and B (GPIO33): `on button A pressed` / `B` / `A+B`; hold B while resetting: safe mode text in the console.
+31. `play tone`, melody: buzzer on GPIO17 (volume of the PWM drive).
+32. `light level`: covering the left / right sensor changes the value in the expected direction (dark = 0?); thermistor not used yet.
+33. Touch: `on pad P touched` ... touch the edge fingers P1 .. P6 (P = P1, Y = P2, ...): does it trigger once, without
+    touching? The S2 reading rises, the threshold is +30 % over the idle value (`TOUCH_RISES`).
+34. Blocks without a part (OLED text, `acceleration`, `sound level`, `on shake`) must stop the program with a message like
+    `no OLED on the Web-bit V2`. Edge pins: `digital write P3` and `P12` work as outputs, P0 is refused (buzzer).
+
+Matrix-bit (ESP32, mPython compatible), pick *Matrix-bit*:
+
+35. First run an I2C scan on the board (REPL: `import machine; print([hex(a) for a in machine.I2C(0, sda=machine.Pin(23), scl=machine.Pin(22)).scan()])`)
+    and report the addresses (OLED, accelerometer, magnetometer).
+36. `show string`: does the OLED show text (SSD1306 assumed)? If the picture is shifted by two pixels or garbled it is an
+    SH1106 (`OLED_CONTROLLER = "sh1106"` in `matrixbit.py`).
+37. Accelerometer: `acceleration (mg) z` is about 1000 flat; `on shake` fires; with a missing / unknown chip the value
+    stays 0 / 0 / 1000 (no error).
+38. Buttons A (P5 / GPIO0) and B (P11 / GPIO2), buzzer GPIO16, RGB LEDs (three? GPIO17), light and sound sensors, touch pads
+    P Y T H O N: as on the iot:bit (items 1-12), the GPIOs are only assumed.
+39. Edge pins: `digital write P8`, `servo write P13` etc. behave as on the iot:bit; P12 is refused (not connected).
+40. Flash (items 22-27) on this board: report the chip name and flash size.

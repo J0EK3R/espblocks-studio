@@ -78,7 +78,11 @@ export const ch34xDriver: UsbSerialDriver = {
         await this.setSignals(ctl, layout, false, false);
     },
 
-    setBaudRate: (ctl: ControlOut, _layout: Layout, baud: number) => writeBaud(ctl, baud),
+    /** In-place baud change; the line control register is written again with it (the chip applies both together). */
+    async setBaudRate(ctl: ControlOut, _layout: Layout, baud: number): Promise<void> {
+        await writeBaud(ctl, baud);
+        await ctl({ requestType: "vendor", recipient: "device", request: REQ_WRITE_REG, value: 0x2518, index: LCR_8N1 });
+    },
 
     async setSignals(ctl: ControlOut, _layout: Layout, dtr: boolean, rts: boolean): Promise<void> {
         const value = ~((dtr ? 0x20 : 0) | (rts ? 0x40 : 0)) & 0xffff;      // active low, see header

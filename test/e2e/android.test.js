@@ -16,6 +16,7 @@ const { serve } = require("../../scripts/serve-static");
 const ROOT = path.resolve(__dirname, "../..");
 const MICROPYTHON = process.env.MICROPYTHON || path.join(os.homedir(), "tools/micropython-v1.29.0/bin/micropython");
 const IGNORED = [/Permissions policy violation: unload/];
+const DESKTOP_SITE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
 const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; 21051182G) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
 const PROGRAM = 'basic.showString("Hi")\n';
 const SHOTS = process.env.ANDROID_SHOTS;
@@ -30,7 +31,7 @@ test.after(async () => { await browser.close(); server.close(); });
 
 /** Init script: fake navigator.usb with a CH340 device, empty navigator.serial, scripted esptool-js. */
 const FAKES = () => {
-    window.__usb = { controls: [], requests: 0, bulkOut: 0, calls: [] };
+    window.__usb = { controls: [], requests: 0, bulkOut: 0, calls: [], serialRequests: 0 };
     const waiters = [];
     const queue = [];
     const flush = () => { while (waiters.length && queue.length) waiters.shift()({ status: "ok", data: new DataView(Uint8Array.from(queue.shift()).buffer) }); };
@@ -64,7 +65,7 @@ const FAKES = () => {
     };
     Object.defineProperty(navigator, "usb", { value: usb, configurable: true });
     // Chrome on Android 13: Web Serial exists but never lists wired adapters
-    Object.defineProperty(navigator, "serial", { value: { getPorts: async () => [], requestPort: async () => { const e = new Error("No port selected by the user."); e.name = "NotFoundError"; throw e; } }, configurable: true });
+    Object.defineProperty(navigator, "serial", { value: { getPorts: async () => [], requestPort: async () => { window.__usb.serialRequests++; const e = new Error("No port selected by the user."); e.name = "NotFoundError"; throw e; } }, configurable: true });
     window.__espFlasherEsptool = {
         Transport: class { constructor(port) { this.port = port; } async disconnect() { await this.port.close(); } },
         ESPLoader: class {
@@ -85,15 +86,18 @@ const FAKES = () => {
 };
 
 /** Opens the editor as an Android tablet (touch, given viewport) with a project. */
-async function openTablet(viewport, ...inits) {
-    const context = await browser.newContext({ userAgent: ANDROID_UA, viewport, hasTouch: true, acceptDownloads: true });
+async function openTablet(spec, ...inits) {
+    // spec: viewport size plus optional `ua` (default Android), `query` (page address suffix) and `isMobile` (coarse primary pointer, 5 touch points)
+    const { ua, query, isMobile, ...viewport } = spec;
+    const context = await browser.newContext({ userAgent: ua || ANDROID_UA, viewport, hasTouch: true, isMobile: !!isMobile, acceptDownloads: true });
     const page = await context.newPage();
     page.errors = [];
     page.on("console", m => { if (m.type() === "error" && !IGNORED.some(r => r.test(m.text()))) page.errors.push(m.text()); });
     page.on("pageerror", e => { if (!/reading 'config'/.test(e.message)) page.errors.push("pageerror: " + e.message); });
+    if (isMobile) await page.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true }));    // headless reports 1; real tablets 5+
     for (const i of inits) await page.addInitScript(i);
     await page.addInitScript(FAKES);
-    await page.goto(baseUrl + "/index.html", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/index.html" + (query || ""), { waitUntil: "networkidle" });
     await page.waitForSelector(".newprojectcard", { timeout: 30000 });
     await page.locator(".newprojectcard").tap();
     await page.waitForSelector("#esp-flash-button", { timeout: 30000 });
@@ -189,5 +193,66 @@ test("android: header buttons stay on screen in portrait and the Radio / WiFi di
     await page.locator("#esp-radio-button").tap();
     await page.waitForTimeout(800);
     await shot(page, "portrait-radio");
+    await page.context().close();
+});
+
+test("desktop-site tablet (Linux user agent, touch, coarse primary pointer) is detected: WebUSB is used and shown in the flasher", { timeout: 240000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA, isMobile: true });
+    assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 1), true, "the emulation is a coarse touch device");
+    await page.locator("#esp-flash-button").tap();
+    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: WebUSB");
+    await page.locator("#esp-flasher-start").tap();
+    await page.waitForFunction(() => /MicroPython was flashed/.test(document.querySelector("#esp-flasher-status").textContent), null, { timeout: 60000 });
+    assert.match(await page.locator("#esp-flasher-log").textContent(), /USB method: WebUSB/);
+    const usb = await page.evaluate(() => window.__usb);
+    assert.equal(usb.requests, 1);
+    assert.equal(usb.serialRequests, 0, "Web Serial was not touched");
+    await shot(page, "desktop-site-flasher");
+    await page.context().close();
+});
+
+test("desktop Linux without touch stays on Web Serial", { timeout: 120000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA });      // hasTouch but a fine primary pointer
+    await page.locator("#esp-flash-button").click();
+    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    await page.context().close();
+});
+
+test("manual switch: an empty chooser offers 'Try the other USB method', the choice is stored and used by the flasher", { timeout: 240000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800 }, "window.__usbNone = true;");
+    await setJavaScript(page, PROGRAM);
+    await page.locator(".download-button:visible").first().tap();
+    await page.waitForSelector("#esp-usb-method-switch", { timeout: 60000 });
+    assert.match(await page.locator("#esp-usb-method").textContent(), /data cable/);
+    assert.match(await page.locator("#esp-usb-method-current").textContent(), /WebUSB/);
+    assert.equal(await page.evaluate(() => window.__usb.requests), 1);
+    await shot(page, "method-dialog");
+    await page.locator("#esp-usb-method-switch").tap();
+    assert.match(await page.locator("#esp-usb-method-current").textContent(), /Web Serial\. Now press the button again/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "serial");
+    assert.equal(await page.evaluate(() => window.__usb.serialRequests), 0, "the switch alone opens no chooser");
+    await page.locator("#esp-usb-method-close").tap();
+    // the next tap uses Web Serial (the fake one is empty too) and offers the way back
+    await page.locator(".download-button:visible").first().tap();
+    await page.waitForSelector("#esp-usb-method-switch", { timeout: 60000 });
+    assert.equal(await page.evaluate(() => window.__usb.serialRequests), 1);
+    assert.match(await page.locator("#esp-usb-method-switch").textContent(), /WebUSB/);
+    await page.locator("#esp-usb-method-close").tap();
+    // flasher: shows the method, reports the failed chooser and offers the switch
+    await page.locator("#esp-flash-button").tap();
+    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    await page.locator("#esp-flasher-start").tap();
+    await page.waitForSelector("#esp-flasher-switch", { state: "visible", timeout: 30000 });
+    await page.locator("#esp-flasher-switch").tap();
+    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: WebUSB");
+    assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "webusb");
+    await page.context().close();
+});
+
+test("manual switch by address: ?usb=serial is stored, ?usb=auto forgets it", { timeout: 120000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800, query: "?usb=serial" });
+    await page.locator("#esp-flash-button").tap();
+    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "serial");
     await page.context().close();
 });

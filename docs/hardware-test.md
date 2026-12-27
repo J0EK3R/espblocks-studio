@@ -222,3 +222,5 @@ simulator); a result that differs changes the constant, not the logic. Items are
 82. iot:bit (CH9102, CDC-ACM) and the Web-bit V2 (native USB, hold BOOT while plugging in for flashing) on the tablet: flash + download.
 83. Radio stick and Bluetooth / WiFi setup over USB from the tablet; afterwards the wireless Download from the tablet.
 84. Tablet in portrait (800 px wide): header buttons do not cover the Blocks / JavaScript toggle, dialogs reachable with touch.
+85. Tablet with Chrome in "Desktop site" mode (default on large tablets): the flasher dialog says "USB method: WebUSB". If it says Web Serial
+    and the list is empty, use "Try the other USB method" and report the user agent (`navigator.userAgent`) and the screenshot.

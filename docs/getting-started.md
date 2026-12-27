@@ -25,8 +25,13 @@ ESP32-S2 (Web-bit V2). Not supported: CP210x and FTDI boards.
    once for permission to use the device: tick "always" and confirm. If the list is empty: other cable (data!), OTG adapter, replug,
    and close other apps that use USB serial (serial monitors, Arduino apps).
 3. Flashing defaults to 230400 baud on Android (the backup takes twice as long); raise it to 460800 when it works.
-4. Use Chrome (not an in-app browser or Firefox); update Chrome to a current version.
-5. Wireless upload (Bluetooth, radio, WiFi) is set up over the same USB connection once and works without cable afterwards. The
+4. Use Chrome (not an in-app browser or Firefox); update Chrome to a current version. Chrome on tablets of about 10 inch and larger
+   often shows the *desktop site* (its user agent then says Linux, not Android): the page recognises this by the touch screen
+   (coarse primary pointer) and still uses WebUSB. The flasher dialog shows the method in use ("USB method: WebUSB" / "Web Serial").
+5. **If the device list is empty or nothing happens:** the message offers the button **Try the other USB method** (also in the flasher
+   dialog after a failed attempt). It switches between WebUSB and Web Serial and remembers the choice in this browser; then press
+   Download / Connect and flash again. The same can be set in the page address: `?usb=webusb`, `?usb=serial`, `?usb=auto` (forget the choice).
+6. Wireless upload (Bluetooth, radio, WiFi) is set up over the same USB connection once and works without cable afterwards. The
    radio stick also works on Android (USB OTG).
 
 ## 1. First flash (once per board)

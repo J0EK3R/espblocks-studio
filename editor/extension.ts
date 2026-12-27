@@ -33,7 +33,8 @@ import { registerBuiltinTransports } from "./transport/index";
 import { ProfileStore } from "./secure/profile";
 import { hex } from "./secure/crypto";
 import { StickManager } from "./espnow/stick";
-import { SerialApi, noSerialReason, serialApi as pickSerialApi } from "./usbserial/serial-api";
+import { SerialApi, currentNav, noSerialReason, serialApi as pickSerialApi } from "./usbserial/serial-api";
+import { isChooserError, offerOtherMethod } from "./usbserial/method-ui";
 import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
 import { MqttSettingsStore } from "./mqtt/settings";
 import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
@@ -109,7 +110,7 @@ function boardTitle(): string {
 
 /** What the transport plugins look at: the board and the browser. */
 function env(): Env {
-    return { board: selectedBoard(), boardTitle: boardTitle(), nav: navigator as any, storage: storage(), profile };
+    return { board: selectedBoard(), boardTitle: boardTitle(), nav: { ...currentNav(), bluetooth: (navigator as any).bluetooth, platform: navigator.platform }, storage: storage(), profile };
 }
 
 /** Whether Bluetooth upload can be offered for the selected board in this browser (with the reason when not). */
@@ -129,7 +130,7 @@ function setConnectionPref(id: string | null): void {
 
 /** Returns the serial API of the browser or null. */
 function serialApi(): SerialApi | null {
-    return pickSerialApi(navigator as any);
+    return pickSerialApi(currentNav());
 }
 
 /** Directory prefix for the uploaded files: always "" on a real board (tests redirect it). */
@@ -491,7 +492,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         }
         if (!serialApi()) {
             downloadBytes("espblocks-program.zip", buildFallbackZip(python, selectedBoard(), RUNTIME_BUNDLE));
-            notify(opts, noSerialReason(navigator as any) + " Downloaded a ZIP with the program and instructions." +
+            notify(opts, noSerialReason(currentNav()) + " Downloaded a ZIP with the program and instructions." +
                 (boardHasBle(selectedBoard()) && !(navigator as any).bluetooth ? " " + bleSupport().reason : ""));
             return;
         }
@@ -501,6 +502,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         notify(opts, "Upload failed: " + (wireless ? explainBleError(e) : (e && (e as Error).message || e)) +
             (wireless ? "" : ". A new board needs MicroPython first: use the Flash firmware button."));
         consolePanel?.appendText("ERROR: " + e + "\n");
+        if (!wireless && isChooserError(e)) offerOtherMethod(String((e as Error).message || e));       // wrong USB method guess: manual way out
     } finally {
         busy = false;
     }

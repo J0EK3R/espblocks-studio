@@ -3,8 +3,8 @@
 //  * Desktop browsers: Web Serial (`navigator.serial`), unchanged.
 //  * Android: WebUSB (`navigator.usb`) with the drivers in this folder. Chrome on Android may also have
 //    `navigator.serial`, but wired adapters only show up with Android 17 and a device that exposes them (otherwise the
-//    chooser says "no compatible devices"), so WebUSB is preferred there.
-// Everything else (upload, console, flasher, wireless setup dialogs, radio stick) asks `serialApi(navigator)`.
+//    chooser says "no compatible devices"), so WebUSB is preferred there (also in the "Desktop site" mode, see isAndroidLike; the user can switch methods by hand).
+// Everything else (upload, console, flasher, wireless setup dialogs, radio stick) asks `serialApi(currentNav())`.
 
 import { WebUsbSerialPort, findDriver, usbError } from "./usb-serial-port";
 import { UsbDeviceLike, UsbLike } from "./usb-types";
@@ -16,32 +16,94 @@ export interface SerialApi {
     requestPort(options?: any): Promise<any>;
 }
 
-/** The members of `navigator` that matter here. */
-export interface NavLike { serial?: any; usb?: any; userAgent?: string }
+/** The members of `navigator` (plus a few derived facts, see currentNav) that matter here. */
+export interface NavLike {
+    serial?: any;
+    usb?: any;
+    userAgent?: string;
+    /** navigator.maxTouchPoints */
+    maxTouchPoints?: number;
+    /** True when the PRIMARY pointer is coarse (finger): matchMedia("(pointer: coarse)"). A touch laptop's primary pointer is fine. */
+    coarsePointer?: boolean;
+    /** The user's choice of the USB method (localStorage / ?usb=), "auto" or missing = decide by detection. */
+    usbMethod?: string;
+}
 
 /** Which API is used. */
 export type SerialKind = "web-serial" | "webusb";
+
+/** localStorage key of the manual USB method choice. */
+export const USB_METHOD_KEY = "espblocks.usb";
 
 /** USB vendor id of Espressif (native USB of the ESP32-S2). */
 export const ESPRESSIF_VENDOR = 0x303a;
 /** USB device class of CDC devices (generic serial adapters). */
 const CDC_CLASS = 2;
 
-/** True on Android browsers. */
+/** True when the user agent says Android. */
 export function isAndroid(nav: NavLike): boolean {
     return /Android/i.test(nav.userAgent || "");
 }
 
-/** The API that is used in this browser, or null when there is none. */
+/**
+ * True for an Android browser, also in Chrome's "Desktop site" mode (tablets of about 10 inch and larger use it by default):
+ * its user agent is "X11; Linux x86_64" without "Android". Such a browser is recognised by Linux + WebUSB + a touch screen whose
+ * primary pointer is coarse. A Linux touch laptop has touch points too but a fine primary pointer (and its kernel driver owns
+ * the adapter), ChromeOS has its own serial support: both stay on Web Serial.
+ */
+export function isAndroidLike(nav: NavLike): boolean {
+    if (isAndroid(nav)) return true;
+    const ua = nav.userAgent || "";
+    return /Linux|X11/.test(ua) && !/CrOS/.test(ua) && !!nav.usb && (nav.maxTouchPoints || 0) > 1 && !!nav.coarsePointer;
+}
+
+/** The USB method that is used in this browser, or null when there is none. The manual choice wins when it can be satisfied. */
 export function serialKind(nav: NavLike): SerialKind | null {
-    if (isAndroid(nav) && nav.usb) return "webusb";
+    if (nav.usbMethod === "webusb" && nav.usb) return "webusb";
+    if (nav.usbMethod === "serial" && nav.serial) return "web-serial";
+    if (isAndroidLike(nav) && nav.usb) return "webusb";
     if (nav.serial) return "web-serial";
     return null;
 }
 
+/** Human readable name of a method, for messages and logs. */
+export function methodName(kind: SerialKind | null): string {
+    return kind === "webusb" ? "WebUSB" : kind === "web-serial" ? "Web Serial" : "none";
+}
+
+/** The other method (the one "Try the other USB method" switches to), or null when this browser has only one. */
+export function otherMethod(nav: NavLike): SerialKind | null {
+    const now = serialKind(nav);
+    if (now === "webusb") return nav.serial ? "web-serial" : null;
+    if (now === "web-serial") return nav.usb ? "webusb" : null;
+    return null;
+}
+
+/** Stores the manual choice ("webusb" / "serial"); "auto" forgets it. */
+export function setUsbMethod(method: string, storage: { setItem(k: string, v: string): void; removeItem(k: string): void } | null): void {
+    try { if (method === "webusb" || method === "serial") storage?.setItem(USB_METHOD_KEY, method); else storage?.removeItem(USB_METHOD_KEY); } catch (e) { /* not stored */ }
+}
+
+/** Reads `?usb=webusb|serial|auto` once (it is stored, so it survives reloads) and returns the stored choice. */
+function storedMethod(): string | undefined {
+    try {
+        const q = new URLSearchParams(location.search).get("usb");
+        if (q) setUsbMethod(q, window.localStorage);
+        return window.localStorage.getItem(USB_METHOD_KEY) || undefined;
+    } catch (e) { return undefined; }
+}
+
+/** The browser facts the selection needs, read from the real `navigator`. Callers pass this instead of `navigator`. */
+export function currentNav(): NavLike {
+    const n = navigator as any;
+    let coarse = false;
+    try { coarse = !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches; } catch (e) { /* no media queries */ }
+    return { serial: n.serial, usb: n.usb, userAgent: n.userAgent, maxTouchPoints: n.maxTouchPoints, coarsePointer: coarse, usbMethod: storedMethod() };
+}
+
 /** Why there is no USB serial in this browser (shown to the user). */
 export function noSerialReason(nav: NavLike): string {
-    return isAndroid(nav)
+    return isAndroidLike(nav)
         ? "This browser has no WebUSB (use Chrome on Android 13 or newer)."
         : "This browser has no Web Serial (use Chrome or Edge).";
 }
@@ -85,7 +147,8 @@ export class WebUsbSerialApi implements SerialApi {
         } catch (e) {
             if ((e as Error)?.name === "NotFoundError") {
                 throw usbError("NotFoundError", "No USB serial device was selected. If the list was empty: use a USB data cable (not charge-only), " +
-                    "an OTG adapter, check that the tablet's OTG / USB setting is on, and close other apps that use the board.");
+                    "an OTG adapter, check that the tablet's OTG / USB setting is on, and close other apps that use the board. " +
+                    "If it is still empty, try the other USB method (button below, or add ?usb=serial to the page address).");
             }
             throw e;
         }

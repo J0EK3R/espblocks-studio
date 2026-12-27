@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { WebUsbSerialPort, READ_AHEAD } = require("../../built/editor/usbserial/usb-serial-port");
 const { ch34xDivisor } = require("../../built/editor/usbserial/ch34x");
-const { WebUsbSerialApi, serialKind, serialApi } = require("../../built/editor/usbserial/serial-api");
+const { WebUsbSerialApi, serialKind, serialApi, isAndroidLike, otherMethod } = require("../../built/editor/usbserial/serial-api");
 
 /** Descriptor of a CH340: one vendor class interface with bulk IN 2 / OUT 2 and an interrupt IN 1. */
 function ch340Config() {
@@ -119,7 +119,7 @@ test("ch340: DTR/RTS are active low and a missing member keeps its value (classi
     assert.ok(dev.controls.every(c => c.request === 0xa4));
     await port.setBaudRate(460800);
     const last = dev.controls.slice(-2);
-    assert.deepEqual(last.map(c => [c.request, c.value, c.index]), [[0x9a, 0x1312, ch34xDivisor(460800).a], [0x9a, 0x0f2c, ch34xDivisor(460800).b]]);
+    assert.deepEqual(last.map(c => [c.request, c.value, c.index]), [[0x9a, 0x0f2c, ch34xDivisor(460800).b], [0x9a, 0x2518, 0xc3]]);
     await port.close();
 });
 
@@ -239,8 +239,6 @@ test("cdc-acm: claims both interfaces, selects the data alternate, line coding a
 test("api: selection by user agent, supported devices only, cached ports, cancel message", async () => {
     const androidUa = "Mozilla/5.0 (Linux; Android 13; 21051182G) Chrome/148 Mobile Safari/537.36";
     assert.equal(serialKind({ serial: {}, usb: {}, userAgent: androidUa }), "webusb");
-    assert.equal(serialKind({ serial: {}, usb: {}, userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/148" }), "web-serial");
-    assert.equal(serialKind({ usb: {}, userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/148" }), null);
     assert.equal(serialKind({ serial: {}, userAgent: androidUa }), "web-serial");        // Android without WebUSB
     const ch340 = new FakeDevice(0x1a86, 0x7523, ch340Config());
     const other = new FakeDevice(0x046d, 0xc077, { configurationValue: 1, interfaces: [{ interfaceNumber: 0, alternates: [{ alternateSetting: 0, interfaceClass: 3, interfaceSubclass: 0, interfaceProtocol: 0, endpoints: [] }] }] });
@@ -277,3 +275,44 @@ test("esptool-js Transport works on the WebUSB port (connect, reset lines, in-pl
     assert.equal(dev.opened, false);
 });
 
+test("detection: Android UA, Chrome 'Desktop site' mode (Linux UA + touch + coarse primary pointer), laptops, ChromeOS, manual choice", () => {
+    const androidUa = "Mozilla/5.0 (Linux; Android 13; 21051182G) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36";
+    const desktopSite = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
+    const crOs = "Mozilla/5.0 (X11; CrOS x86_64 15917.0.0) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36";
+    const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36";
+    const base = { serial: {}, usb: {} };
+    // Android UA, any pointer facts
+    assert.equal(serialKind({ ...base, userAgent: androidUa }), "webusb");
+    assert.equal(serialKind({ ...base, userAgent: androidUa, maxTouchPoints: 5, coarsePointer: true }), "webusb");
+    // desktop-site tablet: Linux UA + usb + touch points + coarse primary pointer
+    assert.equal(serialKind({ ...base, userAgent: desktopSite, maxTouchPoints: 5, coarsePointer: true }), "webusb");
+    assert.equal(isAndroidLike({ ...base, userAgent: desktopSite, maxTouchPoints: 5, coarsePointer: true }), true);
+    // every missing ingredient keeps Web Serial
+    assert.equal(serialKind({ ...base, userAgent: desktopSite }), "web-serial");                                          // plain Linux desktop
+    assert.equal(serialKind({ ...base, userAgent: desktopSite, maxTouchPoints: 0, coarsePointer: false }), "web-serial");
+    assert.equal(serialKind({ ...base, userAgent: desktopSite, maxTouchPoints: 10, coarsePointer: false }), "web-serial"); // Linux touch laptop: fine primary pointer
+    assert.equal(serialKind({ ...base, userAgent: desktopSite, maxTouchPoints: 1, coarsePointer: true }), "web-serial");
+    assert.equal(serialKind({ serial: {}, userAgent: desktopSite, maxTouchPoints: 5, coarsePointer: true }), "web-serial");  // no WebUSB at all
+    assert.equal(serialKind({ ...base, userAgent: crOs, maxTouchPoints: 5, coarsePointer: true }), "web-serial");
+    assert.equal(serialKind({ ...base, userAgent: win, maxTouchPoints: 5, coarsePointer: true }), "web-serial");
+    assert.equal(serialKind({ usb: {}, userAgent: desktopSite }), null);
+    // manual choice wins when satisfiable
+    assert.equal(serialKind({ ...base, userAgent: androidUa, usbMethod: "serial" }), "web-serial");
+    assert.equal(serialKind({ ...base, userAgent: desktopSite, usbMethod: "webusb" }), "webusb");
+    assert.equal(serialKind({ serial: {}, userAgent: androidUa, usbMethod: "webusb" }), "web-serial");                      // cannot be satisfied
+    assert.equal(serialKind({ ...base, userAgent: androidUa, usbMethod: "auto" }), "webusb");
+    // the switch target
+    assert.equal(otherMethod({ ...base, userAgent: androidUa }), "web-serial");
+    assert.equal(otherMethod({ ...base, userAgent: desktopSite }), "webusb");
+    assert.equal(otherMethod({ serial: {}, userAgent: desktopSite }), null);
+});
+
+test("ch340: an in-place baud change writes the divisor and the line control register again", async () => {
+    const dev = new FakeDevice(0x1a86, 0x7523, ch340Config());
+    const port = new WebUsbSerialPort(dev, null);
+    await port.open({ baudRate: 115200 });
+    dev.controls.length = 0;
+    await port.setBaudRate(921600);
+    assert.deepEqual(dev.controls.map(c => [c.request, c.value, c.index]), [[0x9a, 0x1312, 0xf983], [0x9a, 0x0f2c, 0x81], [0x9a, 0x2518, 0xc3]]);
+    await port.close();
+});

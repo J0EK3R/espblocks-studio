@@ -99,7 +99,13 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   them; on the user's tablet (Xiaomi Pad 5, Android 13) the port chooser says "no compatible devices". Chrome's documentation
   recommends WebUSB for that case.
 * **Selection (`editor/usbserial/serial-api.ts`).** Android with `navigator.usb` -> WebUSB (even when `navigator.serial` exists);
-  everything else -> Web Serial, unchanged. One `SerialApi` is used by upload, console, flasher, the wireless setup dialogs and the
+  everything else -> Web Serial, unchanged. "Android" = an Android user agent, **or** (Chrome "Desktop site" mode on tablets, UA
+  `X11; Linux x86_64`) Linux UA (not CrOS) + `navigator.usb` + `maxTouchPoints > 1` + a coarse PRIMARY pointer
+  (`matchMedia("(pointer: coarse)")`; a Linux touch laptop has a fine primary pointer and its kernel driver owns the adapter, so it
+  stays on Web Serial). The guess can be wrong, so there is a manual override: the button "Try the other USB method" (shown with an
+  empty / cancelled chooser, in the Download message and the flasher dialog), stored in `localStorage["espblocks.usb"]`, or
+  `?usb=webusb|serial|auto`. The switch only stores the setting; the next tap opens the chooser (user gesture). The flasher shows
+  "USB method: ..." and logs it. One `SerialApi` is used by upload, console, flasher, the wireless setup dialogs and the
   radio stick, so there is no other `navigator.serial` access in the editor.
 * **Library evaluation (nothing taken over).**
   esptool-js 0.8.0 (already pinned, Apache-2.0) ships `WebUSBSerialPort`, but only for CH340/CH341, with one 64 byte transfer in

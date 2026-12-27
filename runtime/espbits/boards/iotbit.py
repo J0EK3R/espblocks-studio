@@ -29,6 +29,15 @@ OLED_CONTROLLER = "ssd1306"
 
 # Accelerometer candidates in probing order: (driver, I2C address). The QMI8658C is on the schematic.
 IMU_CANDIDATES = (("qmi8658", 0x6B),)
+# Mounting of the chip (V1.6 photo of the back, edge connector at the left): the pin 1 dot is top left and the marking reads
+# downwards, so the QMI8658 axes are X to the right (away from the edge connector, towards the logo side), Y up (towards the
+# GND end of the edge connector = right when seen from the front) and Z out of the back (the right handed frame of the
+# datasheet turned by 90 degrees; the Fox:bit silkscreen axis cross shows the same chip turned the other way).
+# At rest the axis that points up reads +1 g. Our convention wants: x (tilt right) = -raw Y (the right edge down means the
+# raw Y axis points down), y (logo up) = +raw X, z (flat, front up) = -raw Z (Z points out of the back = down).
+# Derived from the photo, not yet confirmed on the running board (docs/hardware-test.md item 9).
+IMU_AXES = (1, 0, 2)
+IMU_SIGN = (-1, 1, -1)
 
 # 3x WS2812B in a chain
 LED_PIN = 17

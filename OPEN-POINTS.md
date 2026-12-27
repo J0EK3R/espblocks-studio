@@ -1,11 +1,13 @@
 # Open points
 
 * Hardware: nothing verified on a real board, see `docs/hardware-test.md` and `docs/pins-iotbit.md`.
-* OLED controller (SSD1306 vs SH1106), IMU register init, gesture signs, touch thresholds are unverified.
+* OLED controller (SSD1306 vs SH1106), IMU register init, touch thresholds are unverified. IMU axis mapping of the iot:bit V1.6 and the
+  Matrix-bit V2.00 (`IMU_AXES` / `IMU_SIGN`, QMI8658 on both) is derived from the board photos (pin 1 dot, datasheet frame) and
+  consistent with the Fox:bit silkscreen, but untested on running boards (`docs/hardware-test.md` 9 and 37).
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.
 * Phase 2 (Super:bit, external NeoPixel, WiFi / MQTT, edge pins) is implemented but nothing ran on real hardware: `docs/hardware-test.md` items 13-21.
-* Phase 3 boards: Matrix-bit (GPIO numbers assumed from the iot:bit / mPython design; OLED, accelerometer and
-  magnetometer chips unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order, ADC2 light
+* Phase 3 boards: Matrix-bit (GPIO numbers assumed from the iot:bit / mPython design; photo of the V2.00 shows QMI8658 and MMC5983MA, OLED
+  controller still unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order, ADC2 light
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
 * Fox:bit (Keyestudio FB0001): supported but unverified (`docs/pins-foxbit.md`, `docs/hardware-test.md` F1..F20). Open on hardware: IMU

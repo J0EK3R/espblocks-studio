@@ -1,6 +1,7 @@
-# test_boards.py - board selection: pin tables, capability errors, accelerometer / OLED probing,
+# test_boards.py - board selection: pin tables, capability errors, accelerometer (probing, axis mapping) / OLED probing,
 # the Web-bit V2 LED matrix text and the touch polarity of the ESP32-S2.
 import support
+import time
 
 REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "HAS_BLE", "TRANSPORTS", "MATRIX", "OLED_PROBE", "I2C_SDA", "I2C_SCL", "IMU_CANDIDATES",
             "LED_PIN", "LED_COUNT", "LED_BRIGHTNESS", "BUTTON_A", "BUTTON_B", "BUZZER_PIN", "LIGHT_ADC", "SOUND_ADC",
@@ -152,6 +153,91 @@ def test_matrixbit_probes_msa300_and_falls_back_to_a_flat_board():
     from espbits import input as inp
     assert [inp.acceleration(d) for d in (api.Dimension.X, api.Dimension.Y, api.Dimension.Z)] == [500, -250, 1000]
     assert ("m", 0x26, 0x11, b"\x00") in machine.I2C.log        # normal power mode
+
+
+def _set_qmi(machine, addr, x, y, z):
+    """Puts raw QMI8658 readings (mg of the chip axes) into the fake I2C device at addr."""
+    machine.I2C.mem[(addr, 0x00)] = b"\x05"
+    raw = b""
+    for v in (x, y, z):
+        raw += (v * 8192 // 1000 & 0xFFFF).to_bytes(2, "little")
+    machine.I2C.mem[(addr, 0x35)] = raw
+
+
+# Raw chip values (+ on the axis that points up) -> expected (x, y, z) in our convention. Chip axes of the iot:bit / Matrix-bit:
+# X away from the edge connector (logo side), Y towards the GND end (right seen from the front), Z out of the back.
+_QMI_POSES = {
+    "flat, front up": ((0, 0, -1000), (0, 0, 1000)),
+    "upright, logo up": ((1000, 0, 0), (0, 1000, 0)),
+    "upright, logo down": ((-1000, 0, 0), (0, -1000, 0)),
+    "tilted right": ((0, -1000, 0), (1000, 0, 0)),
+    "tilted left": ((0, 1000, 0), (-1000, 0, 0)),
+    "face down": ((0, 0, 1000), (0, 0, -1000)),
+    "mixed": ((250, -500, -750), (500, 250, 750)),
+}
+
+
+def _check_qmi_poses(board, addr):
+    """Every pose of _QMI_POSES must read as expected on the given board with the QMI8658 at addr."""
+    for name, (raw, expected) in _QMI_POSES.items():
+        machine = _use(board)
+        _set_qmi(machine, addr, *raw)
+        from espbits import imu
+        assert imu.read_mg() == expected, "%s on %s" % (name, board)
+
+
+def _check_qmi_gestures(board):
+    """Gestures follow the physical pose on the given board (QMI8658 at 0x6B)."""
+    # LOGO_UP = 4, LOGO_DOWN = 5, TILT_LEFT = 2, TILT_RIGHT = 3 (espbits/input.py)
+    for pose, gesture in (("upright, logo up", 4), ("upright, logo down", 5), ("tilted left", 2), ("tilted right", 3)):
+        machine = _use(board)
+        from espbits import input, _sched
+        _set_qmi(machine, 0x6B, *_QMI_POSES[pose][0])
+        seen = []
+        input.on_gesture(gesture, lambda: seen.append(1))
+        time.sleep_ms(25)
+        input.poll()
+        assert support.wait_for(lambda: seen == [1]), (pose, board)
+        _sched.stop()
+
+
+def test_iotbit_axes_are_swapped_and_signed_for_the_mounted_qmi8658():
+    _check_qmi_poses("iotbit", 0x6B)
+    _check_qmi_gestures("iotbit")
+
+
+def test_matrixbit_prefers_the_qmi8658_and_maps_its_axes_like_the_iotbit():
+    machine = _use("matrixbit")
+    from espbits import _board
+    assert _board.cfg().IMU_CANDIDATES[0] == ("qmi8658", 0x6B)
+    _check_qmi_poses("matrixbit", 0x6B)
+    _check_qmi_poses("matrixbit", 0x6A)
+    _check_qmi_gestures("matrixbit")
+
+
+def test_matrixbit_msa300_fallback_keeps_the_raw_axes():
+    # The mounting of an MSA300 on another revision is unknown: no permutation, no sign change.
+    machine = _use("matrixbit")
+    machine.I2C.mem[(0x26, 0x01)] = b"\x13"
+    raw = b""
+    for v in (500, -250, 1000):
+        raw += ((v * 2048 // 1000 << 2) & 0xFFFF).to_bytes(2, "little")
+    machine.I2C.mem[(0x26, 0x02)] = raw
+    from espbits import imu
+    assert imu.read_mg() == (500, -250, 1000)
+    assert imu._driver == "msa300"
+
+
+def test_imu_axes_without_board_setting_are_the_identity():
+    machine = _use("webbitv2")
+    from espbits import imu
+    assert imu._orient((1, 2, 3), "qmi8658") == (1, 2, 3)
+    from espbits import _board
+    _board.cfg().IMU_AXES = (2, 0, 1)             # plain tuple: applies to every driver, signs stay +1
+    assert imu._orient((1, 2, 3), "msa300") == (3, 1, 2)
+    _board.cfg().IMU_AXES = {"qmi8658": (2, 0, 1)}    # dict: only the named driver
+    assert imu._orient((1, 2, 3), "msa300") == (1, 2, 3)
+    assert imu._orient((1, 2, 3), "qmi8658") == (3, 1, 2)
 
 
 def test_matrixbit_probes_the_oled_and_ignores_drawing_without_one():

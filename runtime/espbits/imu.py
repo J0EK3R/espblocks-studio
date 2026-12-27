@@ -8,6 +8,14 @@
 # hardware (see docs/hardware-test.md).
 #   QMI8658C: WHO_AM_I 0x00 = 0x05, CTRL1 0x02, CTRL2 0x03 (range/ODR), CTRL7 0x08 (enable), data 0x35, 8192 LSB/g (+-4 g)
 #   MSA300:   WHO_AM_I 0x01 = 0x13, range 0x0F, ODR 0x10, power 0x11, data 0x02 (14 bit left aligned), 2048 LSB/g (+-4 g)
+#
+# Chip axes -> our axes. The raw chip axes depend on how the chip is mounted, so a board table may set, per board,
+#   IMU_AXES = (ix, iy, iz)   output axis i takes raw axis ix / iy / iz (a permutation of 0, 1, 2; default identity)
+#   IMU_SIGN = (sx, sy, sz)   then each output axis is multiplied by +1 / -1 (default all +1)
+# Our convention (micro:bit like): flat front up z = +1000, "logo up" y = +1000, tilt right x = +1000.
+# Either value may also be a dict {driver: value}; then it only applies to that driver and the other drivers stay
+# identity. A mounting is a fact of one chip on one PCB, so a board that probes several chips must use the dict form
+# for the chip whose mounting it knows (e.g. the Matrix-bit maps only its QMI8658, not an MSA300 of unknown orientation).
 
 from espbits import _board, _sched
 
@@ -76,6 +84,21 @@ def _signed(lo, hi):
     return v - 0x10000 if v & 0x8000 else v
 
 
+def _setting(name, driver, default):
+    """Returns the board setting `name` for `driver`: a plain tuple applies to every driver, a dict only to its keys."""
+    value = getattr(_board.cfg(), name, None)
+    if isinstance(value, dict):
+        value = value.get(driver)
+    return default if value is None else value
+
+
+def _orient(raw, driver):
+    """Applies the board's axis permutation and then its axis signs to the raw (x, y, z) values."""
+    axes = _setting("IMU_AXES", driver, (0, 1, 2))
+    sign = _setting("IMU_SIGN", driver, (1, 1, 1))
+    return tuple(raw[a] * s for a, s in zip(axes, sign))
+
+
 def read_mg():
     """Returns (x, y, z) acceleration in milli-g; a flat board when the chip is missing."""
     _board.need("IMU_CANDIDATES", "accelerometer")
@@ -95,7 +118,4 @@ def read_mg():
         v = _signed(raw[2 * i], raw[2 * i + 1])
         # MSA300 data is 14 bit left aligned: 2048 LSB/g after shifting, QMI8658C 8192 LSB/g
         out.append(v * 1000 // 8192 if _driver == "qmi8658" else (v >> 2) * 1000 // 2048)
-    sign = getattr(_board.cfg(), "IMU_SIGN", None)     # optional per board axis signs
-    if sign is not None:
-        out = [v * s for v, s in zip(out, sign)]
-    return tuple(out)
+    return _orient(out, _driver)       # board specific mounting of the chip

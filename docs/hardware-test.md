@@ -14,7 +14,10 @@ failures (with the serial console output). Use Chrome or Edge (Web Serial).
 7. Touch pads P, Y, T, H, O, N: do the events fire on touch and not by themselves (thresholds = idle * 0.7)? Is
    the mapping to the printed pad names right?
 8. Light and sound level: does a covered sensor give a low value? Is the polarity right?
-9. IMU: acceleration signs, rotation, gestures (shake, tilt left/right, logo up/down). Report wrong axis signs.
+9. IMU: acceleration signs, rotation, gestures (shake, tilt left/right, logo up/down). The axis mapping (`IMU_AXES = (1, 0, 2)`,
+   `IMU_SIGN = (-1, 1, -1)` in `iotbit.py`) is derived from the photo of the back (V1.6) and untested. Check: flat front up gives
+   z = +1000; standing on the edge connector (logo up) gives y = +1000; tilted right (right edge down) gives x = +1000; report every
+   axis that has the wrong sign or swapped x / y.
 10. I2C scan: expect 0x3C, 0x6B, 0x30 and the unknown 0x7E (ignored).
 11. Soak: a program with three `forever` loops and button handlers running 30 minutes without a crash or reset.
 12. Reconnect: unplug and plug the board, Download again; stop with Ctrl-C in the console.
@@ -98,8 +101,10 @@ Matrix-bit (ESP32, mPython compatible), pick *Matrix-bit*:
     and report the addresses (OLED, accelerometer, magnetometer).
 36. `show string`: does the OLED show text (SSD1306 assumed)? If the picture is shifted by two pixels or garbled it is an
     SH1106 (`OLED_CONTROLLER = "sh1106"` in `matrixbit.py`).
-37. Accelerometer: `acceleration (mg) z` is about 1000 flat; `on shake` fires; with a missing / unknown chip the value
-    stays 0 / 0 / 1000 (no error).
+37. Accelerometer: the photo shows a QMI8658 (marking 8658), probed at 0x6B / 0x6A before the MSA300. Same checks as item 9 (flat front up
+    z = +1000, logo up y = +1000, tilt right x = +1000; mapping `IMU_AXES` / `IMU_SIGN` of the QMI8658 in `matrixbit.py` is derived from
+    the photo, untested); `on shake` fires; with a missing / unknown chip the value stays 0 / 0 / 1000 (no error). Report which
+    address answered (and whether an MSA300 answered instead on your revision).
 38. Buttons A (P5 / GPIO0) and B (P11 / GPIO2), buzzer GPIO16, RGB LEDs (three? GPIO17), light and sound sensors, touch pads
     P Y T H O N: as on the iot:bit (items 1-12), the GPIOs are only assumed.
 39. Edge pins: `digital write P8`, `servo write P13` etc. behave as on the iot:bit; P12 is refused (not connected).

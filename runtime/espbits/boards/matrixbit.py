@@ -2,7 +2,7 @@
 #
 # UNVERIFIED: the Matrix-bit follows the mPython ("Zhangkong") reference design, so the GPIO numbers
 # are the same as on the iot:bit (docs/pins-iotbit.md); the vendor edge diagram only prints P-numbers
-# (docs/pins-matrixbit.md). The OLED, accelerometer and magnetometer chips are not documented, so
+# (docs/pins-matrixbit.md). The OLED and magnetometer chips are not documented, so
 # the runtime probes common addresses and degrades gracefully when nothing answers.
 
 NAME = "matrixbit"
@@ -28,9 +28,16 @@ OLED_WIDTH = 128
 OLED_HEIGHT = 64
 OLED_CONTROLLER = "ssd1306"
 
-# Accelerometer candidates in probing order: mPython boards use an MSA300 (0x26), newer ones a QMI8658.
-# The magnetometer (MMC5603 / MMC5983 at 0x30, QMC5883 at 0x0D) has no block, so it is not probed.
-IMU_CANDIDATES = (("msa300", 0x26), ("msa300", 0x62), ("qmi8658", 0x6B), ("qmi8658", 0x6A))
+# Accelerometer candidates in probing order. The V2.00 board in the photo carries a QMI8658 (marking 8658), so it comes
+# first; the MSA300 (0x26 / 0x62) stays as fallback for other revisions that follow the older mPython design.
+# The magnetometer (marking 5983 = MMC5983MA, usually 0x30) has no block, so it is not probed.
+IMU_CANDIDATES = (("qmi8658", 0x6B), ("qmi8658", 0x6A), ("msa300", 0x26), ("msa300", 0x62))
+# Mounting of the QMI8658 on the V2.00 (photo of the back, edge connector at the left): same as on the iot:bit, pin 1 dot
+# top left, so X points away from the edge connector (logo side), Y towards the GND end (right seen from the front),
+# Z out of the back. x = -raw Y, y = +raw X, z = -raw Z (details in boards/iotbit.py). Derived from the photo, unconfirmed.
+# The dict form limits it to the QMI8658: the orientation of an MSA300 on another revision is unknown, so it stays raw.
+IMU_AXES = {"qmi8658": (1, 0, 2)}
+IMU_SIGN = {"qmi8658": (-1, 1, -1)}
 
 # RGB LEDs (WS2812, "PIXELS" = P7)
 LED_PIN = 17

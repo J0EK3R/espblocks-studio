@@ -75,10 +75,10 @@ def _imu_regs(machine, x, y, z):
 
 def test_acceleration_converts_to_milli_g_and_configures_imu():
     machine, api, input, _sched = _setup()
-    _imu_regs(machine, 0, 0, 1000)
+    _imu_regs(machine, 0, 0, -1000)             # raw Z points down: front up
     assert input.acceleration(api.Dimension.Z) == 1000
-    _imu_regs(machine, -500, 250, 900)
-    assert input.acceleration(api.Dimension.X) == -500
+    _imu_regs(machine, -500, 250, 1000)         # raw chip axes; the iot:bit maps x = -rawY, y = rawX, z = -rawZ
+    assert [input.acceleration(d) for d in (api.Dimension.X, api.Dimension.Y, api.Dimension.Z)] == [-250, -500, -1000]
     assert ("m", 0x6B, 0x08, b"\x01") in machine.I2C.log   # accelerometer enabled
 
 

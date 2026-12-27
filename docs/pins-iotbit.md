@@ -10,7 +10,7 @@ Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6
 | --- | --- | --- |
 | I2C SDA / SCL | GPIO23 (P20) / GPIO22 (P19) | confirmed |
 | OLED | I2C 0x3C, **SSD1306** per schematic (SH1106 is the alternate, 2 column offset) | confirmed by schematic; chip fitted on the user board unverified |
-| IMU QMI8658C | I2C 0x6B | confirmed; register init values written from memory, unverified |
+| IMU QMI8658C | I2C 0x6B | chip type confirmed by schematic and by the photo of the V1.6 back (marking 8658); register init values written from memory, unverified |
 | Magnetometer MMC5603NJ | I2C 0x30 | confirmed, unused |
 | Unknown device | I2C 0x7E | unknown, ignored |
 | WS2812 x3 (RGB) | GPIO17 (P7 "PIXELS") | confirmed |
@@ -19,6 +19,22 @@ Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6
 | Light sensor ALS-PT19 | GPIO39 (P4) | confirmed, ADC polarity unverified |
 | Microphone / sound | GPIO36 (P10, input only) | confirmed, level scaling unverified |
 | Touch P / Y / T / H / O / N | GPIO27 / 14 / 12 / 13 / 15 / 4 | confirmed; thresholds (idle * 0.7) unverified; GPIO12 is a strapping pin |
+
+## Chips seen on the photo of the V1.6 back
+
+ESP32-D0WD-V3 (dual core, no PSRAM chip visible), Zetta 25VQ64 flash (8 MB), QMI8658 (marking 8658), a very small compass chip
+next to it, CH9102F USB bridge. Only seen on the photo, no readout from the running board.
+
+## IMU axis mapping
+
+On the photo (back side, edge connector at the left) the QMI8658 sits with the pin 1 dot top left and the marking reading
+downwards. With the datasheet frame (pin 1 top left in the top view: X right, Y up, Z out of the top) the chip axes are
+therefore X = away from the edge connector (logo side), Y = towards the GND end of the edge connector (right when seen from the
+front), Z = out of the back. At rest the axis that points up reads +1 g, so our convention (flat front up z = +1000, logo up
+y = +1000, tilt right x = +1000) needs `x = -rawY, y = +rawX, z = -rawZ`: `IMU_AXES = (1, 0, 2)`, `IMU_SIGN = (-1, 1, -1)` in
+`runtime/espbits/boards/iotbit.py`. Status: **derived from the photo, not yet tested on the running board** (`docs/hardware-test.md`
+item 9). The Fox:bit prints the axes on its silkscreen with the chip turned by 90 degrees the other way; that agrees with the same
+datasheet frame (see `docs/pins-foxbit.md`).
 
 ## Edge connector (micro:bit style names)
 

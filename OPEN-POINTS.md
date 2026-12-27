@@ -9,8 +9,8 @@
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
 * Fox:bit (Keyestudio FB0001): supported but unverified (`docs/pins-foxbit.md`, `docs/hardware-test.md` F1..F20). Open on hardware: IMU
-  address (0x6A / 0x6B) and axis signs, LED matrix pixel order and red / green order, current limit `LED_MAX_SUM`, touch readings, P0-high-at-reset,
-  CH340 auto reset, free heap with BLE; board photos are pending (todo of the user). Not supported yet: AHT20, SD card, supply-current sensor (no
+  axis signs (derived `(-1, -1, -1)`, F8) and address check (photo shows 0x6B), LED matrix pixel order and red / green order, current limit `LED_MAX_SUM`, touch readings, P0-high-at-reset,
+  CH340 auto reset, free heap with BLE; board photos are done (module ESP32-WROOM-32E "MGN4", chip type per manual conflicts: `flash_id`). Not supported yet: AHT20, SD card, supply-current sensor (no
   blocks). Backup size hint in the flasher dialog still says "The iot:bit has 8 MB". The Web-bit V2 `light_level()` (ADC2) has no WiFi message yet.
 * The browser flasher (ESP32 and ESP32-S2 images) is implemented but untested on a real chip (`docs/hardware-test.md` 22-27); the standard 4 MB image leaves 4 MB of the 8 MB iot:bit flash unused.
 * Board support: blocks a board lacks (OLED / accelerometer / microphone on the Web-bit V2, LED matrix blocks on the others)

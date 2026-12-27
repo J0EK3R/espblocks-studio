@@ -1,7 +1,7 @@
-# foxbit.py - pin map and device table of the Keyestudio Fox:bit (FB0001, ESP32-D0WDQ6, 4 MB flash).
+# foxbit.py - pin map and device table of the Keyestudio Fox:bit (FB0001, ESP32-WROOM-32E module marked MGN4, 4 MB flash assumed).
 #
-# Source: docs/pins-foxbit.md (vendor manual, vendor pin diagram, MicroBlocks firmware facts). Nothing here is
-# verified on our own hardware. Every value that only the board can confirm is marked UNVERIFIED and is
+# Source: docs/pins-foxbit.md (vendor manual, vendor pin diagram, MicroBlocks firmware facts). Photos of the board confirm
+# the module, the IMU address and the axis silkscreen; nothing here is verified by running code on the board. Every value that only the board can confirm is marked UNVERIFIED and is
 # listed in docs/hardware-test.md (section "Fox:bit", items F1..F20): the hardware test changes constants
 # of this file, not logic.
 
@@ -28,11 +28,16 @@ OLED_WIDTH = 128
 OLED_HEIGHT = 64
 OLED_CONTROLLER = "ssd1306"
 
-# QMI8658C accelerometer. UNVERIFIED address: three sources say 0x6B, the vendor MicroPython example 0x6A (F3).
-# 0x6B is probed first, then 0x6A; a board where neither answers behaves like a flat board.
+# QMI8658C accelerometer (chip marking 8658). The photo of the back shows a 0 ohm link fitted at 0X6B and the 0X6A pads empty, so
+# the address is 0x6B (F3 confirms it by an I2C scan). 0x6A stays as fallback for other board revisions; a board where neither
+# answers behaves like a flat board (FLAT = (0, 0, 1000) in imu.py).
 IMU_CANDIDATES = (("qmi8658", 0x6B), ("qmi8658", 0x6A))
-# Sign of the x / y / z axes (+1 or -1). UNVERIFIED: decide with the board flat (z must be +1000) and tilted (F8).
-IMU_SIGN = (1, 1, 1)
+# Sign of the x / y / z axes (+1 or -1). The silkscreen axis cross on the back has X towards the G end of the edge connector
+# (right with the front up and the edge connector down), Y towards the edge connector (down) and Z out of the back. An
+# accelerometer at rest reads + on the axis that points up, so raw values are flat front up z = -1000, upright (edge down)
+# y = -1000, tilted right x < 0, while our convention (micro:bit like) wants z = +1000, y > 0 for "logo up" and x > 0 for
+# "tilt right". All three axes are therefore negated, which matches the MicroBlocks firmware. Derived, final check F8.
+IMU_SIGN = (-1, -1, -1)
 
 # 35 WS2812-2020 on GPIO13 (= edge pin P3). Brightness starts low, like on the Web-bit V2.
 LED_PIN = 13

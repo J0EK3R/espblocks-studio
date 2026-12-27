@@ -27,7 +27,7 @@ may have taken numbers from the vendor. **Vendor only** = no second source. **Un
 | ADC2 and WiFi | analog reads on P0, P1, P3 .. P7, P10 .. P12 work only while the WiFi station interface is off (no WiFi connect, no ESP-NOW upload service, no Radio blocks); afterwards the program stops with "pin P1 (GPIO14) is on ADC2, which does not work while WiFi is on" (P2 stays usable) |
 | LED brightness | starts at 40 of 255; the sum of all colour channels is capped (`LED_MAX_SUM`, about 225 mA estimated); `set LED brightness 255` + white is scaled down. The simulator does not model the cap |
 | Pixel order | logical index `y * 7 + x`; the physical order on the data line is `MATRIX_ORDER` / `MATRIX_FLIP_X` / `MATRIX_FLIP_Y` in `foxbit.py` (default: row by row, firmware order) |
-| IMU | probes 0x6B, then 0x6A; neither answering gives a flat board; axis signs `IMU_SIGN` |
+| IMU | probes 0x6B, then 0x6A; neither answering gives a flat board; axis signs `IMU_SIGN = (-1, -1, -1)` |
 | Flasher | unchanged: `ESP32_GENERIC` (4 MB layout), detected as "ESP32"; USB filter vendor 0x1A86 (CH340) |
 
 ### Not supported yet (no blocks)
@@ -39,11 +39,11 @@ for it). Open: the SD example of the vendor does not match MicroPython, the curr
 
 | Item | Value | Status |
 | --- | --- | --- |
-| Chip | ESP32-D0WDQ6, dual core, 240 MHz, 520 KB SRAM | vendor only; module label not read |
-| Flash | 4 MB | vendor only (the iot:bit has 8 MB) |
-| PSRAM | not mentioned | unverified |
-| USB | USB-C; serial chip shows up as "USB-SERIAL CH340" | vendor only; automatic reset into the bootloader unverified |
-| Supply | USB, PH2.0 connector (diagram: 3.6 - 5 V), or edge connector; logic 3.3 V | vendor only |
+| Chip | module ESP32-WROOM-32E, marking "MGN4" (photo); dual core, 240 MHz, 520 KB SRAM | the manual says ESP32-D0WDQ6, but a WROOM-32E carries an ESP32-D0WD-V3 family chip: conflict, `esptool flash_id` decides (F1) |
+| Flash | 4 MB | vendor; "N4" in the module marking suggests 4 MB (photo); confirm with `flash_id` (F1) |
+| PSRAM | none expected | "N4" means no PSRAM; GPIO16 / 17 are used for P9 / P8, consistent with that; confirm with `flash_id` |
+| USB | USB-C; serial chip CH340C (photo), two J3Y transistors next to it (typical auto-reset circuit) | function of the automatic reset still to be tested (F1) |
+| Supply | USB, PH2.0 connector (silkscreen "IN:3.6~5V", photo), or edge connector; logic 3.3 V | photo for the connector; rest vendor only |
 | Maximum current | 1000 mA with all LEDs lit | vendor only |
 | Buttons / LEDs on the back | RESET; TX, RX, POW | diagram |
 
@@ -54,14 +54,14 @@ for it). Open: the SD example of the vendor does not match MicroPython, the curr
 | Button A / B (active low, internal pull-up) | GPIO0 (P5) / GPIO4 (P11) | two sources |
 | Touch pad (front, "logo") | GPIO27 (P4) | two sources; threshold unverified (see conflicts) |
 | 35 x WS2812-2020, GRB | GPIO13 (P3) | two sources |
-| Buzzer | GPIO33, not on the edge connector | two sources; both drive it with a tone signal |
+| Buzzer | GPIO33, not on the edge connector | two sources; both drive it with a tone signal; the photo shows it driven through a J3Y transistor |
 | Light sensor ALS-PT19-315C | GPIO39 (ADC1, input only), not on the edge connector | two sources; polarity unverified |
 | Microphone | GPIO35 (ADC1, input only), not on the edge connector | two sources; level scaling unverified |
 | Supply current, INA180A1 amplifier | GPIO36 (ADC1, input only), not on the edge connector | two sources for the pin; scaling unverified |
 | I2C SDA / SCL | GPIO21 (P20) / GPIO22 (P19) | two sources |
-| IMU QMI8658C | I2C **0x6A or 0x6B** | chip: two sources; address open, see below |
-| Temperature / humidity AHT20 | I2C 0x38 | chip: two sources; address from the firmware |
-| SD card (SPI) | CS GPIO5 (P16), MOSI GPIO23 (P15), MISO GPIO19 (P14), SCK GPIO18 (P13) | vendor only for the card slot |
+| IMU QMI8658C (marking "8658") | I2C **0x6B** | photo: 0 ohm link at 0X6B, 0X6A pads empty; 0x6A probed as fallback for other revisions |
+| Temperature / humidity AHT20 | I2C 0x38 | AHT20 marking readable on the photo; address from the firmware |
+| SD card (SPI) | CS GPIO5 (P16), MOSI GPIO23 (P15), MISO GPIO19 (P14), SCK GPIO18 (P13) | slot visible on the photo; pins vendor only |
 | OLED, magnetometer, separate RGB LEDs | - | not mentioned in any source |
 
 ## Edge connector
@@ -120,8 +120,8 @@ firmware order, pixel 0 is top left, 6 top right, 7 below pixel 0 and 34 bottom 
 | firmware | 107 = 0x6B |
 | diagram, back side | two marked positions "0X6A" and "0X6B"; a part is drawn on 0X6B, the 0X6A pads are drawn empty |
 
-Most sources point to 0x6B. The MicroPython example is weak evidence: it only writes register 0x02 (CTRL1) and never sets CTRL7
-(0x08), which the vendor library and the firmware use to enable the sensors. **Open: probe both addresses**, 0x6B first (the
+The photo of the real board settles it: a 0 ohm link is fitted at 0X6B and the 0X6A pads are empty, so the address is 0x6B (F3 still confirms it with a scan). Most sources point to 0x6B. The MicroPython example is weak evidence: it only writes register 0x02 (CTRL1) and never sets CTRL7
+(0x08), which the vendor library and the firmware use to enable the sensors. The runtime still probes both addresses for other board revisions, 0x6B first (the
 Matrix-bit runtime already does this).
 
 Axes: the firmware negates all three raw acceleration axes. The diagram prints an X / Y / Z cross on the back. Signs are unverified.
@@ -178,21 +178,22 @@ for P0, P6 and P12.
 * **Touch pins:** the manual counts 7. The ESP32 allows touch on 9 edge pins; the firmware menu offers P0, P1, P2, P4, P6, P12 and "logo"
   (= P4).
 * **Current sensor:** the vendor code divides the voltage by 0.1 but labels the factor both "A/V" and "100 mV/A". With the INA180A1
-  gain of 20 this would mean a 5 mOhm shunt, which no source states. The firmware pin table has GPIO36 at index 23, its Fox:bit
+  gain of 20 a 0.1 ohm shunt (R100 on the photo, next to the 6-lead SOT23 current sense part) would give 2 V/A at GPIO36
+  (computed, unverified; the vendor code only divides by 0.1). The firmware pin table has GPIO36 at index 23, its Fox:bit
   library reads index 36, which is outside that table.
 * **SD card in MicroPython:** the vendor example passes an SPI object and `cs` to `machine.SDCard`, which does not match the
   MicroPython ESP32 interface.
 
 ## Open points: check on the board
 
-1. Photos, front and back, sharp (pending): ESP32 module label, USB serial chip, 0x6A / 0x6B positions, edge connector labels,
-   shunt resistor marking.
+1. Photos, front and back: done (2026-12-27). Module ESP32-WROOM-32E "MGN4", CH340C, IMU 0x6B, R100 = 0.1 ohm, 7 x 5 matrix confirmed.
+   Not provable from photos: pixel order (all LEDs have the same orientation, F4 stays open) and the auto-reset function.
 2. `esptool flash_id`: chip type and flash size; does the automatic reset into the bootloader work?
 3. I2C scan on SDA 21 / SCL 22: expect 0x38 and either 0x6A or 0x6B; report every other address.
 4. LED matrix: light pixels 0, 6, 7 and 34 one at a time at low brightness and note the positions; check red / green order.
 5. Touch pad: idle and touched reading. Buttons A and B: active low?
 6. Light sensor (covered / lit), microphone (quiet / loud), buzzer tone.
-7. IMU: axis signs with the board flat, standing and tilted.
+7. IMU: axis signs with the board flat, standing and tilted (derived from the silkscreen axis cross: X to the G end of the edge connector, Y to the edge connector, Z out of the back; `IMU_SIGN = (-1, -1, -1)`, final check F8).
 8. Current sensor: raw value with the LEDs off and on, compared with a USB meter.
 9. SD card slot with the documented pins; does an inserted card disturb P13-P16?
 10. Super:bit: supply direction, level of P0 at reset, I2C scan with 0x40.

@@ -238,29 +238,69 @@ def test_imu_is_found_at_0x6b_then_at_0x6a_and_degrades_to_flat():
     assert input.acceleration(api.Dimension.Z) == 1000     # nothing answers
     machine = _use()
     machine.I2C.mem[(0x6A, 0x00)] = b"\x05"
-    machine.I2C.mem[(0x6A, 0x35)] = (0).to_bytes(2, "little") * 2 + (8192).to_bytes(2, "little")
+    machine.I2C.mem[(0x6A, 0x35)] = (0).to_bytes(2, "little") * 2 + (-8192 & 0xFFFF).to_bytes(2, "little")   # raw z = -1 g = flat, front up
     from espbits import input, api
     assert input.acceleration(api.Dimension.Z) == 1000
     assert [e for e in machine.I2C.log if e[0] == "m" and e[2] == 0x08] == [("m", 0x6A, 0x08, b"\x01")]
     machine = _use()
     machine.I2C.mem[(0x6B, 0x00)] = b"\x99"                # wrong WHO_AM_I falls through to 0x6A
     machine.I2C.mem[(0x6A, 0x00)] = b"\x05"
-    machine.I2C.mem[(0x6A, 0x35)] = (4096).to_bytes(2, "little") + b"\x00\x00\x00\x00"
+    machine.I2C.mem[(0x6A, 0x35)] = (-4096 & 0xFFFF).to_bytes(2, "little") + b"\x00\x00\x00\x00"
     from espbits import input, api
-    assert input.acceleration(api.Dimension.X) == 500
+    assert input.acceleration(api.Dimension.X) == 500      # raw -0.5 g is tilted right, negated by IMU_SIGN
 
 
 def test_imu_sign_is_applied_per_axis():
     machine = _use()
     from espbits import _board
-    _board.cfg().IMU_SIGN = (1, -1, -1)
+    _board.cfg().IMU_SIGN = (1, -1, -1)                    # the board module is shared: restore it below
     machine.I2C.mem[(0x6B, 0x00)] = b"\x05"
     raw = b""
     for v in (1000, 500, 1000):
         raw += (v * 8192 // 1000 & 0xFFFF).to_bytes(2, "little")
     machine.I2C.mem[(0x6B, 0x35)] = raw
     from espbits import imu
-    assert imu.read_mg() == (1000, -500, -1000)
+    try:
+        assert imu.read_mg() == (1000, -500, -1000)
+    finally:
+        _board.cfg().IMU_SIGN = (-1, -1, -1)
+
+
+def _set_raw_qmi(machine, x, y, z):
+    """Puts raw QMI8658 readings (mg of the sensor axes) into the fake I2C device at 0x6B."""
+    machine.I2C.mem[(0x6B, 0x00)] = b"\x05"
+    raw = b""
+    for v in (x, y, z):
+        raw += (v * 8192 // 1000 & 0xFFFF).to_bytes(2, "little")
+    machine.I2C.mem[(0x6B, 0x35)] = raw
+
+
+def test_foxbit_imu_orientation_from_raw_sensor_values():
+    # Raw values as the QMI8658 reports them (+ on the axis pointing up) -> our convention and gestures.
+    from espbits import imu
+    cases = {
+        "flat, front up": ((0, 0, -1000), (0, 0, 1000)),
+        "upright, edge connector down": ((0, -1000, 0), (0, 1000, 0)),
+        "tilted right": ((-1000, 0, 0), (1000, 0, 0)),
+    }
+    for name, (raw, expected) in cases.items():
+        machine = _use()
+        _set_raw_qmi(machine, *raw)
+        assert imu.read_mg() == expected, name
+
+
+def test_foxbit_gestures_follow_the_physical_orientation():
+    # Upright (edge connector down) is "logo up"; the right edge down is "tilt right".
+    for raw, gesture in (((0, -1000, 0), 4), ((-1000, 0, 0), 3), ((1000, 0, 0), 2), ((0, 1000, 0), 5)):   # LOGO_UP, TILT_RIGHT, TILT_LEFT, LOGO_DOWN
+        machine = _use()
+        from espbits import input, _sched      # imported after every _use(): it drops the modules
+        _set_raw_qmi(machine, *raw)
+        seen = []
+        input.on_gesture(gesture, lambda: seen.append(1))
+        time.sleep_ms(25)
+        input.poll()
+        assert support.wait_for(lambda: seen == [1]), gesture
+        _sched.stop()
 
 
 def test_touch_pads_and_buttons_use_the_foxbit_gpios():

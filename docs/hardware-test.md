@@ -159,10 +159,10 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
 Keyestudio Fox:bit FB0001. Every value tested here is a constant in `runtime/espbits/boards/foxbit.py` (and `sim/profiles.ts` for the
 simulator); a result that differs changes the constant, not the logic. Items are numbered F1 .. F20 so they do not collide with the numbered list above.
 
-* F1. `esptool flash_id`: chip (expect ESP32-D0WDQ6), flash size (expect 4 MB), PSRAM yes / no. In the flasher dialog the log says "ESP32" and
+* F1. `esptool flash_id`: chip (the manual says ESP32-D0WDQ6, the module is a WROOM-32E "MGN4", so expect an ESP32-D0WD-V3 family chip), flash size (expect 4 MB), PSRAM (expect none). In the flasher dialog the log says "ESP32" and
   installs `ESP32_GENERIC`. Does the automatic reset through the CH340 work? If not: hold button A, press RESET, then flash. The backup `.bin` is 4 MB.
 * F2. Install the runtime; "Hello" scrolls over the 7x5 matrix. `os.statvfs('/')` free flash is noted.
-* F3. I2C scan on SDA 21 / SCL 22: expect 0x38 and one of 0x6A / 0x6B. Report every other address. Which IMU address answers?
+* F3. I2C scan on SDA 21 / SCL 22: expect 0x38 and 0x6B (the photo shows the 0X6B link fitted, 0X6A empty). Report every other address.
 * F4. Pixel order: `plot x 0 y 0`, `plot x 6 y 0`, `plot x 0 y 1` and `plot x 6 y 4` one at a time (brightness 40). Pixel 0 must be top left, 6 top right,
   0 / 1 below 0 and 34 bottom right with the edge connector pointing down; red / green order must be correct. If not, edit `MATRIX_ORDER` /
   `MATRIX_FLIP_X` / `MATRIX_FLIP_Y` in `foxbit.py` (the vendor Arduino order is `"cols-snake"`) and repeat.
@@ -170,8 +170,9 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * F6. Brightness and current (USB meter): `show color white` at brightness 40, 100 and 255. The sum limit `LED_MAX_SUM` (6000) must keep the supply
   below 500 mA and the board must not reset. Write down mA per brightness; correct the constant.
 * F7. Light sensor covered / lit (polarity of `light level`), microphone quiet / loud (`sound level`, DC bias), buzzer tone and melody.
-* F8. Accelerometer: `acceleration` with the board flat (z must be +1000), standing and tilted; shake and tilt gestures; "logo up / down" means edge connector up / down.
-  Wrong signs: edit `IMU_SIGN` in `foxbit.py`.
+* F8. Accelerometer: `acceleration` with the board flat, front up (z must be +1000), standing with the edge connector down (y must be +1000, gesture "logo up"),
+  tilted right (right edge down, x must be +1000, "tilt right"); shake and tilt gestures. "Logo up" = edge connector down, "logo down" = edge connector up.
+  `IMU_SIGN = (-1, -1, -1)` is derived from the silkscreen axis cross and the MicroBlocks firmware; wrong signs: edit `IMU_SIGN` in `foxbit.py`.
 * F9. Touch: logo pad and the pads on P0, P1, P2, P6, P12: idle and touched readings (`machine.TouchPad`), the relative 30 % rule triggers on a finger.
 * F10. Buttons A / B: active low, `A+B`. Safe mode: hold B while resetting (the program does not start). Holding A at reset enters the bootloader.
 * F11. Edge outputs P7 .. P10: digital, PWM, servo. P13 .. P16 with and without an SD card inserted. P3 is refused as an output with the reservation message; P4, P5 and P11 are refused as outputs too but can be read as inputs.
@@ -183,7 +184,7 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * F17. Super:bit supply through the edge connector: direction and level of P0 at reset (check with a meter before connecting).
 * F18. Bluetooth upload (items 41 .. 53 above) and WiFi / MQTT upload (items 67 .. 77 below) and radio stick upload (items 54 .. 66 above, the Fox:bit is board code 4 and shows as "Fox:bit" in the stick list) on the Fox:bit, as target and as stick. `gc.mem_free()` with nothing, Bluetooth on, ESP-NOW on and 8 workers (no PSRAM); ADC2 pins stop working while ESP-NOW is on (F13).
 * F19. 30 minute soak with two `forever` loops and a text animation on the matrix: no reset, no heat problem.
-* F20. Photograph the board front and back; compare the module marking and the edge labels with `docs/pins-foxbit.md` and update its status columns.
+* F20. Photos of the board front and back were compared with `docs/pins-foxbit.md` on 2026-12-27 (done); repeat only for another board revision.
 
 ## Phase 7: WiFi upload over an MQTT broker (docs/mqtt-upload.md, docs/broker-setup.md)
 

@@ -2,6 +2,7 @@
 // Download button before the framework existed: one serial connection shared with the flasher, the raw REPL for the
 // upload, a soft reset afterwards and the board's own console.
 
+import { noSerialReason, serialKind } from "../usbserial/serial-api";
 import { RawRepl } from "../webserial/rawrepl";
 import { SerialTransport } from "../webserial/transport";
 import { RawReplFileStore } from "../upload/filestore";
@@ -25,7 +26,7 @@ export function usbPlugin(host: UsbHost): TransportPlugin {
         id: "usb",
         label: "USB cable",
         availability(env: Env): Availability {
-            return env.nav.serial ? { state: "ready" } : { state: "unavailable", reason: "This browser has no Web Serial (use Chrome or Edge)." };
+            return serialKind(env.nav) ? { state: "ready" } : { state: "unavailable", reason: noSerialReason(env.nav) };
         },
         async open(): Promise<Connection> {
             const t = await host.connect();

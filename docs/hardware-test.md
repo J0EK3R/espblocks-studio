@@ -1,7 +1,7 @@
 # Hardware test checklist (iot:bit)
 
 Nothing of the runtime has run on real hardware yet. Please go through this list with one board and report
-failures (with the serial console output). Use Chrome or Edge (Web Serial).
+failures (with the serial console output). Use Chrome or Edge (Web Serial); the Android items are at the end.
 
 1. Flash MicroPython once with the **Flash firmware** button of the editor (see the flasher checks below), or with
    esptool (`write_flash 0x1000 ESP32_GENERIC-...bin`, v1.24 or newer).
@@ -209,3 +209,16 @@ simulator); a result that differs changes the constant, not the logic. Items are
     On `MemoryError` lower `_sched.MAX_WORKERS` to 6 while `/mqtt.json` is enabled and write the numbers into D6.
 76. Is the pure Python AES fast enough over WiFi (time of the 22 KB runtime upload) and is `cryptolib` present in the firmware?
 77. `/mqtt.json` cannot be read or written through the upload protocol; *Disable (USB)* removes it and with it the WiFi password.
+
+### Android over WebUSB (task 210, never tried on real hardware)
+
+78. Fox:bit (CH340) on the Android tablet (Chrome, OTG adapter, data cable): *Flash firmware* -> Chrome's device list shows the board, Android
+    asks for permission once, *Connect and flash* works at 230400 (note whether the board needs the BOOT / A button for the reset into the
+    bootloader). Then try 460800 and 921600 (any "Failed" / hash mismatch means lost bytes: report the speed).
+79. Same board: *Install runtime now*, then *Download* a program: the console shows the output, *Reset* restarts the board, *Stop* interrupts
+    it. Pull the cable while the console is open: the console must say the link is lost, replug and *Download* again works.
+80. Second *Download* after the permission was granted: no device list appears (remembered device), the upload starts directly.
+81. Cancel the device list once: no second list opens, the message names data cable / OTG. No cable: same message.
+82. iot:bit (CH9102, CDC-ACM) and the Web-bit V2 (native USB, hold BOOT while plugging in for flashing) on the tablet: flash + download.
+83. Radio stick and Bluetooth / WiFi setup over USB from the tablet; afterwards the wireless Download from the tablet.
+84. Tablet in portrait (800 px wide): header buttons do not cover the Blocks / JavaScript toggle, dialogs reachable with touch.

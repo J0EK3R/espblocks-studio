@@ -77,6 +77,7 @@ export function explainError(e: unknown): FlasherError {
     const text = String((e as Error)?.message || e);
     const name = (e as Error)?.name || "";
     if (name === "NotFoundError" || /No port selected/i.test(text)) {
+        if (/USB serial device/.test(text)) return new FlasherError(text, "connect");       // WebUSB message with Android hints
         return new FlasherError("No port was selected. Plug in the board, press the button again and choose the port (CH9102 / USB serial).", "connect");
     }
     if (/Failed to open serial port|already open|InvalidStateError|NetworkError|port is already/i.test(text) || name === "InvalidStateError" || name === "NetworkError") {

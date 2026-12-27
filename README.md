@@ -1,7 +1,7 @@
 # ESPBlocks Studio
 
 A block editor for ESP32 boards (iot:bit, Matrix-bit, Web-bit V2, Fox:bit), built as an own PXT target. Blocks or JavaScript/Python run on
-the board as MicroPython; the program is uploaded straight from the browser over Web Serial (Chrome / Edge).
+the board as MicroPython; the program is uploaded straight from the browser over Web Serial (Chrome / Edge) or, on Android tablets, WebUSB (Chrome).
 Includes a simulator for each board.
 
 Live: https://j0ek3r.github.io/espblocks-studio/

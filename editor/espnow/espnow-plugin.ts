@@ -5,6 +5,7 @@
 // SecureChannelLink -> LinkFileStore. If the board does not answer, the plugin searches once more (it may have moved to
 // another channel because it joined a WiFi network) before giving up.
 
+import { noSerialReason, serialKind } from "../usbserial/serial-api";
 import { LinkFileStore } from "../upload/linkstore";
 import { BleError } from "../upload/protocol-link";
 import { SecureChannelLink, SecureLinkOptions } from "../secure/channel";
@@ -73,7 +74,7 @@ export function espnowPlugin(host: EspNowHost): TransportPlugin {
         label: "Radio (ESP-NOW)",
         availability(env: Env): Availability {
             if (!boardSupports(env.board, "espnow")) return { state: "unavailable", reason: `The ${env.boardTitle} cannot use ESP-NOW.` };
-            if (!env.nav.serial) return { state: "unavailable", reason: "The radio stick needs Web Serial (use Chrome or Edge)." };
+            if (!serialKind(env.nav)) return { state: "unavailable", reason: "The radio stick needs USB serial: " + noSerialReason(env.nav) };
             const profile = !!host.profile.get();
             const stick = host.stick.known();
             const configured = profile || stick;

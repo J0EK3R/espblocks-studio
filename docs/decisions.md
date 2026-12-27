@@ -92,3 +92,41 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   starting. Numbers still to be measured (hardware items 67+); BLE + WiFi on boards without PSRAM may be too tight.
 * **Live check:** `npm run test:live-mqtt` (opt-in, needs `ESPB_LIVE_WSS` and `ESPB_LIVE_TCP`) ran against `broker.hivemq.com` with the real
   board code over TCP and the editor client over wss.
+
+## D9 USB serial on Android: own WebUSB driver (task 210)
+
+* **Problem.** Chrome 148+ on Android has `navigator.serial`, but wired adapters only appear with Android 17 and a device that exposes
+  them; on the user's tablet (Xiaomi Pad 5, Android 13) the port chooser says "no compatible devices". Chrome's documentation
+  recommends WebUSB for that case.
+* **Selection (`editor/usbserial/serial-api.ts`).** Android with `navigator.usb` -> WebUSB (even when `navigator.serial` exists);
+  everything else -> Web Serial, unchanged. One `SerialApi` is used by upload, console, flasher, the wireless setup dialogs and the
+  radio stick, so there is no other `navigator.serial` access in the editor.
+* **Library evaluation (nothing taken over).**
+  esptool-js 0.8.0 (already pinned, Apache-2.0) ships `WebUSBSerialPort`, but only for CH340/CH341, with one 64 byte transfer in
+  flight (data loss risk at 460800+ baud), no CDC-ACM (CH9102, CH343, ESP32-S2) and no unplug handling; it also cannot be used for
+  the console / upload / stick. esp-web-tools (Apache-2.0) has no WebUSB drivers of its own, it uses the Web Serial API
+  (and the archived google/web-serial-polyfill is CDC-ACM only). usb-serial-for-android (MIT) is a Java library: used as protocol
+  reference only. No GPL code (Linux `ch341.c` was not copied). So the editor has its own small driver set (~400 lines, MIT) behind
+  a SerialPort-like class.
+* **Drivers.** CH340/CH341 (vendor class 0xFF; the Fox:bit): vendor requests 0xA1 init, 0x9A baud divisor + line control 8N1, 0xA4 modem
+  lines (active low). CDC-ACM (class 0x02 + 0x0A): SET_LINE_CODING 0x20, SET_CONTROL_LINE_STATE 0x22. **The CH9102 of the iot:bit
+  (1A86:55D4) and the CH343 (55D3) are CDC-ACM devices** (Linux shows them as ttyACM), not vendor specific, so they share the CDC driver
+  with the native USB of the ESP32-S2 (303A). CP210x and FTDI boards have no WebUSB driver (desktop Web Serial still lists them).
+* **Port class (`usb-serial-port.ts`).** Exactly what esptool-js `Transport`, `SerialTransport` and the stick use of a SerialPort:
+  `open` / `close` (re-openable, streams created per open), `readable`, `writable`, `setSignals`, in-place `setBaudRate`, `getInfo`.
+  Reads keep 4 bulk IN transfers in flight (8 packets each) and enqueue without back pressure; a stalled endpoint is cleared and read
+  again; an unplug (`navigator.usb` disconnect event or a failing transfer) errors the readable stream with `NetworkError`.
+  Writes are chunked to 4096 bytes. Open errors are `NetworkError` / `SecurityError` with "Failed to open serial port" so the existing
+  "port busy" advice applies.
+* **Reset lines.** esptool-js classic reset (`D0|R1|W|D1|R0|W|D0`) and the editor's `hardReset()` only use `setSignals`; the driver
+  merges missing members with the last value, CH340 lines are active low (`0xA4` with the inverted mask), CDC sets both in one request.
+  DTR and RTS are released after open (the CH340 would otherwise reset the board on every open).
+* **Baud.** CH340 divisor from the 1532620800 base (errors below 0.01 % for 115200..921600). The flasher dialog defaults to 230400 on
+  Android (460800 elsewhere): not hardware-tested yet, the user can raise it.
+* **User gesture.** `requestDevice` runs straight from the click (only `getDevices()`, which resolves at once, precedes it). The old
+  `requestPort(filters).catch(() => requestPort())` retry reopened a chooser after a cancel: removed. Desktop filters now list WCH,
+  Espressif, Silicon Labs and FTDI so those boards stay selectable without the retry. The WebUSB wrapper turns a cancelled or empty
+  chooser into a message about data cable, OTG adapter / OTG setting and other apps holding the board.
+* **Header layout.** The five fixed header buttons covered PXT's centred Blocks / JavaScript toggle (also on a 1280 px desktop window).
+  `editor/header-layout.ts` now places them in two compact rows left of the toggle (and right of it when needed). Buttons in the
+  editor's own dialogs get 40 px touch targets on touch screens.

@@ -7,6 +7,7 @@
 import { addHeaderButton } from "../header-bar";
 import { FIRMWARE_PINS } from "../firmware-pin.generated";
 import { downloadBytes } from "../fallback";
+import { isAndroid, noSerialReason, serialKind } from "../usbserial/serial-api";
 import { FirmwareError, FirmwareImage, loadBundledFirmware, pinForChip, wrapLocalFirmware } from "./firmware";
 import { EspToolLike, FlasherError, Stage, explainError, runFlash } from "./flasher";
 
@@ -60,7 +61,9 @@ let dialogOpen = false;
 export function openFlasherDialog(host: FlasherHost): void {
     if (dialogOpen) return;
     dialogOpen = true;
-    const hasSerial = !!(navigator as any).serial;
+    const kind = serialKind(navigator as any);
+    const hasSerial = !!kind;
+    const android = isAndroid(navigator as any);
     let running = false;
     let cancelled = false;
 
@@ -72,14 +75,16 @@ export function openFlasherDialog(host: FlasherHost): void {
         "padding:18px 22px;font:14px/1.45 sans-serif;box-shadow:0 4px 24px rgba(0,0,0,.5)";
     const notice = el("p", { className: "esp-flasher-notice" });
     notice.textContent = hasSerial
-        ? "Flashing installs MicroPython on the board and ERASES everything on it. Use Chrome or Edge, a USB data cable, and on Windows / macOS the CH9102 USB driver."
-        : "This browser has no Web Serial. Open the page in Chrome or Edge (desktop) to flash the board.";
+        ? "Flashing installs MicroPython on the board and ERASES everything on it. " + (android
+            ? "Use Chrome, a USB data cable and an OTG adapter; Android asks once for permission to use the board."
+            : "Use Chrome or Edge, a USB data cable, and on Windows / macOS the CH9102 USB driver.")
+        : noSerialReason(navigator as any) + " Open the page in Chrome (Android 13 or newer, or desktop) to flash the board.";
     notice.style.cssText = "background:" + (hasSerial ? "#fff6e0" : "#fde4e4") + ";padding:8px 10px;border-radius:4px";
 
     const backup = el("input", { type: "checkbox", id: "esp-flasher-backup" });
-    const backupLabel = el("label", {}, backup, " Back up the current flash first (saved as a .bin file). The iot:bit has 8 MB: this takes about 3 to 6 minutes at 460800 baud.");
+    const backupLabel = el("label", {}, backup, " Back up the current flash first (saved as a .bin file). The iot:bit has 8 MB: this takes about 3 to 6 minutes at 460800 baud (twice as long at the 230400 default of Android).");
     const baud = el("select", { id: "esp-flasher-baud" });
-    for (const b of [115200, 230400, 460800, 921600]) baud.append(el("option", { value: String(b), textContent: String(b), selected: b === 460800 }));
+    for (const b of [115200, 230400, 460800, 921600]) baud.append(el("option", { value: String(b), textContent: String(b), selected: b === (android ? 230400 : 460800) }));
     const baudLabel = el("label", {}, "Speed (baud): ", baud, "  (lower it when the transfer fails)");
 
     const bundled = el("input", { type: "radio", name: "esp-fw", id: "esp-flasher-bundled", checked: true });
@@ -111,7 +116,8 @@ export function openFlasherDialog(host: FlasherHost): void {
     bleSetup.addEventListener("click", () => host.openBluetooth());
     const close = el("button", { id: "esp-flasher-close", textContent: "Close" });
     const buttons = el("div", {}, start, " ", install, " ", bleSetup, " ", close);
-    buttons.style.cssText = "display:flex;gap:6px;margin-top:6px";
+    buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px";
+    for (const b of [start, install, bleSetup, close]) { b.style.minHeight = "40px"; b.style.padding = "6px 14px"; }      // touch targets (keeps install's display:none)
 
     box.append(el("h3", { textContent: "Flash MicroPython firmware" }), notice, el("p", {}, backupLabel), el("p", {}, baudLabel),
         fwBox, status, bar, error, log, bleLabel, blePin, buttons);

@@ -1,0 +1,193 @@
+// android.test.js - Playwright tests of the Android path: an Android user agent, a touch tablet viewport and a mocked
+// navigator.usb with a CH340 (the Fox:bit chip). The REAL WebUSB driver of the editor runs in the page; only the
+// USBDevice is fake. Bulk OUT bytes go to a REAL MicroPython raw REPL (unix port) and its output comes back as bulk IN
+// data, so Download exercises the whole chain. navigator.serial exists but is empty, like Chrome on Android 13.
+// Screenshots of the dialogs (portrait + landscape) go to $ANDROID_SHOTS when set. Needs `npm run build` first.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawn } = require("child_process");
+const { chromium } = require("playwright-core");
+const { serve } = require("../../scripts/serve-static");
+
+const ROOT = path.resolve(__dirname, "../..");
+const MICROPYTHON = process.env.MICROPYTHON || path.join(os.homedir(), "tools/micropython-v1.29.0/bin/micropython");
+const IGNORED = [/Permissions policy violation: unload/];
+const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; 21051182G) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
+const PROGRAM = 'basic.showString("Hi")\n';
+const SHOTS = process.env.ANDROID_SHOTS;
+
+let server, baseUrl, browser;
+test.before(async () => {
+    server = await serve(path.join(ROOT, "built/packaged"), 0);
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch();
+});
+test.after(async () => { await browser.close(); server.close(); });
+
+/** Init script: fake navigator.usb with a CH340 device, empty navigator.serial, scripted esptool-js. */
+const FAKES = () => {
+    window.__usb = { controls: [], requests: 0, bulkOut: 0, calls: [] };
+    const waiters = [];
+    const queue = [];
+    const flush = () => { while (waiters.length && queue.length) waiters.shift()({ status: "ok", data: new DataView(Uint8Array.from(queue.shift()).buffer) }); };
+    window.__rxPush = bytes => { queue.push(bytes); flush(); };
+    window.__espUploadRoot = window.__uploadRoot;
+    const device = {
+        vendorId: 0x1a86, productId: 0x7523, productName: "USB Serial", opened: false, configuration: null,
+        configurations: [{ configurationValue: 1, interfaces: [{ interfaceNumber: 0, alternates: [{ alternateSetting: 0, interfaceClass: 0xff, interfaceSubclass: 1, interfaceProtocol: 2,
+            endpoints: [{ endpointNumber: 2, direction: "in", type: "bulk", packetSize: 32 }, { endpointNumber: 2, direction: "out", type: "bulk", packetSize: 32 }] }] }] }],
+        async open() { this.opened = true; },
+        async close() { this.opened = false; },
+        async selectConfiguration() { this.configuration = this.configurations[0]; },
+        async claimInterface() { },
+        async releaseInterface() { },
+        async selectAlternateInterface() { },
+        async controlTransferOut(s) { window.__usb.controls.push([s.request, s.value, s.index]); return { status: "ok", bytesWritten: 0 }; },
+        transferIn() { return new Promise(r => { waiters.push(r); flush(); }); },
+        async transferOut(ep, data) { window.__usb.bulkOut += data.length; if (window.__serialWrite) await window.__serialWrite(Array.from(data)); return { status: "ok", bytesWritten: data.length }; },
+        async clearHalt() { }
+    };
+    const usb = {
+        getDevices: async () => (window.__usb.granted ? [device] : []),
+        requestDevice: async o => {
+            window.__usb.requests++;
+            window.__usb.filters = o.filters;
+            if (window.__usbNone) { const e = new Error("No device selected."); e.name = "NotFoundError"; throw e; }
+            window.__usb.granted = true;
+            return device;
+        },
+        addEventListener() { }, removeEventListener() { }
+    };
+    Object.defineProperty(navigator, "usb", { value: usb, configurable: true });
+    // Chrome on Android 13: Web Serial exists but never lists wired adapters
+    Object.defineProperty(navigator, "serial", { value: { getPorts: async () => [], requestPort: async () => { const e = new Error("No port selected by the user."); e.name = "NotFoundError"; throw e; } }, configurable: true });
+    window.__espFlasherEsptool = {
+        Transport: class { constructor(port) { this.port = port; } async disconnect() { await this.port.close(); } },
+        ESPLoader: class {
+            constructor(o) { this.o = o; this.chip = { CHIP_NAME: "ESP32-D0WDQ6" }; window.__usb.calls.push(["loader", o.baudrate]); }
+            async main() {
+                const port = this.o.transport.port;
+                await port.open({ baudRate: this.o.romBaudrate });
+                await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+                await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+                await port.setBaudRate(this.o.baudrate);
+                return "ESP32-D0WDQ6";
+            }
+            async detectFlashSize() { return "4MB"; }
+            async writeFlash(o) { o.reportProgress(0, 1, 2); o.reportProgress(0, 2, 2); }
+            async after() { }
+        }
+    };
+};
+
+/** Opens the editor as an Android tablet (touch, given viewport) with a project. */
+async function openTablet(viewport, ...inits) {
+    const context = await browser.newContext({ userAgent: ANDROID_UA, viewport, hasTouch: true, acceptDownloads: true });
+    const page = await context.newPage();
+    page.errors = [];
+    page.on("console", m => { if (m.type() === "error" && !IGNORED.some(r => r.test(m.text()))) page.errors.push(m.text()); });
+    page.on("pageerror", e => { if (!/reading 'config'/.test(e.message)) page.errors.push("pageerror: " + e.message); });
+    for (const i of inits) await page.addInitScript(i);
+    await page.addInitScript(FAKES);
+    await page.goto(baseUrl + "/index.html", { waitUntil: "networkidle" });
+    await page.waitForSelector(".newprojectcard", { timeout: 30000 });
+    await page.locator(".newprojectcard").tap();
+    await page.waitForSelector("#esp-flash-button", { timeout: 30000 });
+    await page.waitForTimeout(2500);
+    return page;
+}
+
+/** Saves a screenshot when ANDROID_SHOTS is set. */
+async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + ".png") }); }
+
+const notices = page => page.evaluate(() => window.__espNotices || []);
+const waitNotice = (page, re) => page.waitForFunction(r => (window.__espNotices || []).some(n => new RegExp(r).test(n)), re.source, { timeout: 60000 });
+
+/** Replaces main.ts through the JavaScript tab. */
+async function setJavaScript(page, code) {
+    await page.locator(".javascript-menuitem").first().click();
+    await page.waitForFunction(() => window.monaco && monaco.editor.getModels().some(m => /main\.ts/.test(m.uri.toString())));
+    await page.evaluate(c => monaco.editor.getModels().find(m => /main\.ts/.test(m.uri.toString())).setValue(c), code);
+    await page.waitForTimeout(4000);
+}
+
+test("android: Download uploads over WebUSB (CH340) although navigator.serial is empty", { timeout: 240000 }, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-android-"));
+    const proc = spawn(MICROPYTHON, ["-i"], { cwd: root });
+    const page = await openTablet({ width: 800, height: 1280 }, `window.__uploadRoot = ${JSON.stringify(root)};`);
+    await page.exposeFunction("__serialWrite", bytes => { proc.stdin.write(Buffer.from(bytes)); });
+    proc.stdout.on("data", d => page.evaluate(b => window.__rxPush && window.__rxPush(b), Array.from(d)).catch(() => { }));
+    try {
+        await setJavaScript(page, PROGRAM);
+        await page.locator(".download-button:visible").first().tap();
+        await page.waitForFunction(() => /Board console \(running\)/.test((document.querySelector("#esp-console") || {}).textContent || ""), null, { timeout: 120000 });
+        await shot(page, "portrait-console");
+        const usb = await page.evaluate(() => window.__usb);
+        assert.equal(usb.requests, 1, "one chooser");
+        assert.ok(usb.filters.some(f => f.vendorId === 0x1a86) && usb.filters.some(f => f.vendorId === 0x303a));
+        assert.deepEqual(usb.controls.slice(0, 5).map(c => c[0]), [0xa1, 0x9a, 0x9a, 0x9a, 0xa4]);     // CH340 init sequence
+        assert.ok(usb.bulkOut > 1000);
+        assert.match(fs.readFileSync(path.join(root, "program.py"), "utf8"), /basic\.show_string\("Hi"\)/);
+        assert.ok(fs.existsSync(path.join(root, "lib/espbits/boot.py")));
+        assert.deepEqual(page.errors, []);
+    } finally {
+        proc.kill();
+        await page.context().close();
+    }
+});
+
+test("android: an empty or cancelled chooser explains cable / OTG and does not open a second chooser", { timeout: 240000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800 }, "window.__usbNone = true;");
+    await setJavaScript(page, PROGRAM);
+    await page.locator(".download-button:visible").first().tap();
+    await waitNotice(page, /Upload failed/);
+    const text = (await notices(page)).join("\n");
+    assert.match(text, /data cable/);
+    assert.match(text, /OTG/);
+    assert.equal((await page.evaluate(() => window.__usb.requests)), 1, "no retry after a cancel");
+    await page.context().close();
+});
+
+test("android: flasher dialog over WebUSB (portrait + landscape), 230400 baud default, reset lines and baud change reach the CH340", { timeout: 240000 }, async () => {
+    for (const viewport of [{ width: 800, height: 1280 }, { width: 1280, height: 800 }]) {
+        const orient = viewport.width < viewport.height ? "portrait" : "landscape";
+        const page = await openTablet(viewport);
+        await page.locator("#esp-flash-button").tap();
+        const notice = await page.locator(".esp-flasher-notice").textContent();
+        assert.match(notice, /OTG adapter/);
+        assert.equal(await page.locator("#esp-flasher-baud").inputValue(), "230400");
+        await shot(page, `flasher-${orient}`);
+        // the dialog fits the screen and the buttons are reachable
+        const box = await page.locator("#esp-flasher > div").boundingBox();
+        assert.ok(box.width <= viewport.width && box.x >= 0 && box.y >= 0, "dialog inside the viewport");
+        await page.locator("#esp-flasher-start").tap();
+        await page.waitForFunction(() => /MicroPython was flashed/.test(document.querySelector("#esp-flasher-status").textContent), null, { timeout: 60000 });
+        await shot(page, `flasher-done-${orient}`);
+        const usb = await page.evaluate(() => window.__usb);
+        assert.equal(usb.requests, 1);
+        assert.deepEqual(usb.calls[0], ["loader", 230400]);
+        const regs = usb.controls.map(c => c[0]);
+        assert.ok(regs.includes(0xa4), "DTR/RTS written");
+        const baud = usb.controls.filter(c => c[0] === 0x9a && c[1] === 0x1312).pop();
+        assert.equal(baud[2], 0xe683, "last baud divisor is the 230400 one");
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+    }
+});
+
+test("android: header buttons stay on screen in portrait and the Radio / WiFi dialogs fit", { timeout: 240000 }, async () => {
+    const page = await openTablet({ width: 800, height: 1280 });
+    await shot(page, "portrait-editor");
+    for (const id of ["esp-flash-button", "esp-ble-button", "esp-radio-button", "esp-wifi-button"]) {
+        const b = await page.locator("#" + id).boundingBox();
+        assert.ok(b && b.x >= 0 && b.x + b.width <= 800, id + " visible in 800 px");
+    }
+    await page.locator("#esp-radio-button").tap();
+    await page.waitForTimeout(800);
+    await shot(page, "portrait-radio");
+    await page.context().close();
+});

@@ -2,7 +2,7 @@
 
 Upload without a cable per board: one ESP32 board stays on the PC as the **radio stick**, the editor uploads through it to any
 board in range that has radio upload enabled. Encrypted end to end (`docs/secure-channel.md`), the stick only relays.
-Needs Chrome or Edge (Web Serial). Targets: iot:bit, Matrix-bit, Web-bit V2, Fox:bit.
+Needs Chrome or Edge (Web Serial) or Chrome on Android (WebUSB, see getting-started.md). Targets: iot:bit, Matrix-bit, Web-bit V2, Fox:bit.
 
 ## Set up (once)
 
@@ -31,6 +31,6 @@ host can talk to a board at a time (*BUSY*); a stuck session ends after 30 s.
 
 | Symptom | Reason |
 |---|---|
-| "No radio stick found" | stick not plugged in / `/bridge.json` missing / browser has no Web Serial |
+| "No radio stick found" | stick not plugged in / `/bridge.json` missing / browser has no Web Serial / WebUSB |
 | board not listed | wrong access code (shown as foreign), out of range, radio upload not enabled, safe mode does not stop it but a crashed program may |
 | "busy" | another editor talks to it; wait 30 s |

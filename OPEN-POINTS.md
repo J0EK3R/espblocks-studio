@@ -83,3 +83,7 @@
 * DNS lookup of a broker name is still blocking and has no timeout of its own (the TCP connect is limited to 2 s and not tried while BLE / ESP-NOW has a session); use an IP address on the board if needed.
 * Retained `hello` overwrite, old presence replay and client id takeover on public brokers cannot be prevented (documented in `docs/mqtt-upload.md`).
 * The refused-subscription error of the board is only printed on its console (no status channel to the editor while it is not connected); the editor shows the refusal of its own subscriptions.
+* Android over WebUSB (task 210): the CH340 / CDC-ACM drivers are tested against fake USB devices and the esptool-js `Transport` only; nothing ran
+  on a real tablet and board (`docs/hardware-test.md` 78-84). Open: CH340 byte loss above 230400 baud with Android's USB stack, whether
+  the ESP32-S2 native USB needs the manual BOOT reset, a CP210x / FTDI driver (not planned), Chrome 148+ with Android 17 would also offer
+  Web Serial (WebUSB is preferred on Android anyway). Header buttons are 24 px high now (two rows); dialog buttons 40 px on touch screens.

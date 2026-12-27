@@ -33,6 +33,7 @@ import { registerBuiltinTransports } from "./transport/index";
 import { ProfileStore } from "./secure/profile";
 import { hex } from "./secure/crypto";
 import { StickManager } from "./espnow/stick";
+import { SerialApi, noSerialReason, serialApi as pickSerialApi } from "./usbserial/serial-api";
 import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
 import { MqttSettingsStore } from "./mqtt/settings";
 import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
@@ -41,6 +42,9 @@ import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
 const WCH_VENDOR_ID = 0x1A86;
 /** USB vendor id of Espressif's native USB (ESP32-S2 of the Web-bit V2, ROM bootloader and MicroPython CDC). */
 const ESPRESSIF_VENDOR_ID = 0x303A;
+/** USB vendor ids of Silicon Labs (CP210x) and FTDI boards (desktop Web Serial only: no WebUSB driver for them). */
+const SILABS_VENDOR_ID = 0x10C4;
+const FTDI_VENDOR_ID = 0x0403;
 const DEFAULT_BOARD = "iotbit";
 /** localStorage key that remembers the board chosen in the hardware dialog. */
 const BOARD_STORAGE_KEY = "espblocks.board";
@@ -124,8 +128,8 @@ function setConnectionPref(id: string | null): void {
 }
 
 /** Returns the serial API of the browser or null. */
-function serialApi(): { getPorts(): Promise<SerialPortLike[]>; requestPort(o?: any): Promise<SerialPortLike> } | null {
-    return (navigator as any).serial || null;
+function serialApi(): SerialApi | null {
+    return pickSerialApi(navigator as any);
 }
 
 /** Directory prefix for the uploaded files: always "" on a real board (tests redirect it). */
@@ -159,9 +163,12 @@ async function currentPython(pv: ProjectViewLike): Promise<{ python?: string; er
 /** Lets the user pick the port (remembered ports are reused without a dialog). */
 async function choosePort(): Promise<SerialPortLike> {
     const api = serialApi()!;
-    const known = await api.getPorts();
+    const known = await api.getPorts();          // resolves at once: the click's user activation is still valid
     if (known.length === 1) return known[0];
-    return api.requestPort({ filters: [{ usbVendorId: WCH_VENDOR_ID }, { usbVendorId: ESPRESSIF_VENDOR_ID }] }).catch(() => api.requestPort());
+    // no retry without filters: a cancelled chooser must not open a second one. CP210x / FTDI boards stay selectable
+    // on desktop because their vendors are in the filter list.
+    const filters = [WCH_VENDOR_ID, ESPRESSIF_VENDOR_ID, SILABS_VENDOR_ID, FTDI_VENDOR_ID].map(usbVendorId => ({ usbVendorId }));
+    return api.requestPort({ filters });
 }
 
 /** Opens (or reuses) the connection and shows the console. */
@@ -351,6 +358,13 @@ function installHeaderButton(id: string, text: string, title: string, color: str
     return b;
 }
 
+/** Larger touch targets for the buttons inside the editor's own dialogs on touch screens (tablets). */
+function installTouchStyles(): void {
+    const style = document.createElement("style");
+    style.textContent = "@media (pointer: coarse) { body > div[id^='esp-'] button, body > div[id^='esp-'] select, body > div[id^='esp-'] input[type=text] { min-height: 40px; } }";
+    document.head.appendChild(style);
+}
+
 // ---- wireless download ------------------------------------------------------------------------------------------------
 
 /** Services the transport plugins use: log into the console, status line, boards list, PIN dialog. */
@@ -477,7 +491,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         }
         if (!serialApi()) {
             downloadBytes("espblocks-program.zip", buildFallbackZip(python, selectedBoard(), RUNTIME_BUNDLE));
-            notify(opts, "This browser has no Web Serial: downloaded a ZIP with the program and instructions." +
+            notify(opts, noSerialReason(navigator as any) + " Downloaded a ZIP with the program and instructions." +
                 (boardHasBle(selectedBoard()) && !(navigator as any).bluetooth ? " " + bleSupport().reason : ""));
             return;
         }
@@ -505,6 +519,7 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
         espnow: { profile, stick },
         mqtt: { profile, settings: mqttSettings }
     });
+    installTouchStyles();
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));

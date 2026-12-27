@@ -3,14 +3,31 @@
 ## What you need
 
 * An iot:bit (ESP32) board and a USB **data** cable (charge-only cables do not work).
-* A computer with **Chrome or Edge** (desktop). Firefox and Safari have no Web Serial: there you can only build
-  programs and download a ZIP, flashing and one-click upload are not available.
+* A computer with **Chrome or Edge** (desktop), or an **Android tablet / phone with Chrome** (see "Android" below). Firefox and
+  Safari have neither Web Serial nor WebUSB: there you can only build programs and download a ZIP, flashing and one-click upload are
+  not available. iPhones and iPads cannot talk to USB devices from a browser at all.
 * The **CH9102 USB driver** on Windows and macOS (the board's USB-serial chip, vendor id 0x1A86; Linux and ChromeOS
   need nothing). If the board does not show up as a port when you press *Connect*, install the driver from WCH and
   replug the board.
 
 Close everything else that may use the serial port first (Arduino IDE, serial monitors, other ESPBlocks tabs): a port
 can only be opened by one program.
+
+## Android (tablet or phone)
+
+Chrome on Android talks to the board over **WebUSB** (the page chooses it automatically; Chrome's Web Serial does not list wired
+boards on most devices). Supported USB chips: CH340 (Fox:bit), CH9102 / CH343 (iot:bit, Matrix-bit) and the native USB of the
+ESP32-S2 (Web-bit V2). Not supported: CP210x and FTDI boards.
+
+1. Connect the board with a USB **data** cable and, if the tablet has only USB-C, a USB-C to USB-A (or micro-USB) **OTG adapter**.
+   Some tablets have an "OTG" switch in the settings; turn it on. Powering a hungry board from a tablet can fail: use a powered hub.
+2. Press **Download** or **Flash firmware**. Chrome shows its own device list: choose the board (CH340 / "USB Serial"). Android then asks
+   once for permission to use the device: tick "always" and confirm. If the list is empty: other cable (data!), OTG adapter, replug,
+   and close other apps that use USB serial (serial monitors, Arduino apps).
+3. Flashing defaults to 230400 baud on Android (the backup takes twice as long); raise it to 460800 when it works.
+4. Use Chrome (not an in-app browser or Firefox); update Chrome to a current version.
+5. Wireless upload (Bluetooth, radio, WiFi) is set up over the same USB connection once and works without cable afterwards. The
+   radio stick also works on Android (USB OTG).
 
 ## 1. First flash (once per board)
 

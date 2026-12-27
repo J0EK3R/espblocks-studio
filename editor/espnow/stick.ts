@@ -8,11 +8,8 @@ import { StorageLike } from "../ble/pin-store";
 import { BleError } from "../upload/protocol-link";
 import { SerialBridge, StickInfo } from "./serial-bridge";
 
-/** The serial API of the browser. */
-export interface SerialApi {
-    getPorts(): Promise<SerialPortLike[]>;
-    requestPort(options?: any): Promise<SerialPortLike>;
-}
+/** The serial API of the browser (Web Serial or the WebUSB wrapper of usbserial/). */
+export type SerialApi = import("../usbserial/serial-api").SerialApi;
 
 interface PortInfo { usbVendorId?: number; usbProductId?: number }
 type InfoPort = SerialPortLike & { getInfo?: () => PortInfo };
@@ -50,7 +47,7 @@ export class StickManager {
     /** The remembered port when it is unique among the known ports, else the browser's chooser. */
     async choosePort(): Promise<SerialPortLike> {
         const api = this.serial();
-        if (!api) throw new BleError("This browser has no Web Serial (use Chrome or Edge).");
+        if (!api) throw new BleError("This browser has no USB serial support (use Chrome or Edge, on Android Chrome with WebUSB).");
         const want = this.saved();
         const match = (await api.getPorts()).filter(p => {
             const i = (p as InfoPort).getInfo?.() || {};

@@ -24,3 +24,14 @@ Chromium needs `LD_LIBRARY_PATH` to point to the extracted shared libraries when
 The pins live in `scripts/firmware.json` (one entry per chip family; also compiled into the editor, which verifies the hash in the browser). The flasher picks the image by the detected chip. The
 build downloads the file from micropython.org into `.cache/firmware/` (git-ignored), verifies it and copies it into the
 site. To update: change `scripts/firmware.json` (version, file, url, size, sha256) and this table.
+
+## Studio version
+
+The version of ESPBlocks Studio itself is `version` in `package.json` (and the matching two lines of `package-lock.json`); it is the only
+place to edit. PXT shows it in Settings, About; the page shows `v<version>` in the header; tap or click it for the short git commit and the
+build date. `scripts/build-version.js` adds commit and date at build time into `editor/version.generated.ts` (git-ignored; without git it
+uses `$GITHUB_SHA` or "unknown", `$SOURCE_DATE_EPOCH` fixes the date for reproducible builds).
+
+How to raise it: bump the version with every release to `main` that users notice, in `package.json` and `package-lock.json` in the same
+commit. Patch (0.5.0 to 0.5.1) = fix, minor (0.5.x to 0.6.0) = new feature. Changes nobody sees (docs, tests, refactoring) need no bump.
+`test/e2e/header.test.js` checks that the label equals `package.json`.

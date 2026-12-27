@@ -12,6 +12,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { chromium } = require("playwright-core");
 const { serve } = require("../../scripts/serve-static");
+const { clickHeader } = require("../helpers/header");
 const { SimBoard } = require("../webserial/ble_sim");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -213,7 +214,7 @@ test("device not found: clear message, no crash", { timeout: 120000 }, async () 
 
 test("browser without Web Bluetooth: the Bluetooth dialog and Download explain it", { timeout: 120000 }, async () => {
     const page = await openEditor({ bt: { noBluetooth: true }, storage: { "espblocks.connection": "ble" } });
-    await page.locator("#esp-ble-button").click();
+    await clickHeader(page, "#esp-ble-button");
     assert.equal(await page.locator("#esp-ble-use").isDisabled(), true);
     assert.match(await page.locator("#esp-ble-support").textContent(), /Web Bluetooth/);
     await page.locator("#esp-ble-close").click();
@@ -224,7 +225,7 @@ test("browser without Web Bluetooth: the Bluetooth dialog and Download explain i
 
 test("Web-bit V2 has no Bluetooth: the dialog is disabled and Download says why", { timeout: 120000 }, async () => {
     const page = await openEditor({ boardId: "webbitv2", storage: { "espblocks.board": "webbitv2", "espblocks.connection": "ble" } });
-    await page.locator("#esp-ble-button").click();
+    await clickHeader(page, "#esp-ble-button");
     assert.equal(await page.locator("#esp-ble-use").isDisabled(), true);
     assert.match(await page.locator("#esp-ble-support").textContent(), /Web-bit V2 has no Bluetooth/);
     await page.locator("#esp-ble-close").click();
@@ -278,7 +279,7 @@ test("connection chooser appears once Bluetooth was set up; USB stays the defaul
 test("enable over USB: runtime, boot files and /ble.json are written, the PIN is shown and saved", { timeout: 180000 }, async () => {
     const usbRoot = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-usb-"));
     const page = await openEditor({ usbRoot });
-    await page.locator("#esp-ble-button").click();
+    await clickHeader(page, "#esp-ble-button");
     await page.locator("#esp-ble-enable").click();
     await page.waitForFunction(() => /Enabled\./.test(document.querySelector("#esp-ble-status").textContent), null, { timeout: 90000 });
     const pin = (await page.locator("#esp-ble-pin-shown").textContent()).trim();
@@ -300,7 +301,7 @@ test("disable over USB: /ble.json is removed and the saved PINs are forgotten", 
     const usbRoot = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-usb-"));
     fs.writeFileSync(path.join(usbRoot, "ble.json"), '{"enabled": true}');
     const page = await openEditor({ usbRoot, storage: { "espblocks.ble.pending": PIN } });
-    await page.locator("#esp-ble-button").click();
+    await clickHeader(page, "#esp-ble-button");
     await page.locator("#esp-ble-disable").click();
     await page.waitForFunction(() => /off on the board/.test(document.querySelector("#esp-ble-status").textContent), null, { timeout: 60000 });
     assert.ok(!fs.existsSync(path.join(usbRoot, "ble.json")));

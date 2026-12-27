@@ -15,7 +15,7 @@ can only be opened by one program.
 ## 1. First flash (once per board)
 
 1. Open https://j0ek3r.github.io/espblocks-studio/ and create a project.
-2. Pick your board with the **Board** button in the header (iot:bit is the default), then click **Flash firmware** (header). The dialog installs MicroPython (`ESP32_GENERIC` for an ESP32, `ESP32_GENERIC_S2` for an ESP32-S2 such as the Web-bit V2, chosen by the detected chip; the version is shown in the
+2. Pick your board with the **Board** button in the header (iot:bit is the default), then click **Flash firmware** (header). On a small screen (tablet, phone) these buttons are in the **Device** menu in the header, left of the Blocks / JavaScript switch; the version of the studio is shown at the right of the header (tap it for commit and build date). The dialog installs MicroPython (`ESP32_GENERIC` for an ESP32, `ESP32_GENERIC_S2` for an ESP32-S2 such as the Web-bit V2, chosen by the detected chip; the version is shown in the
    dialog; it is hosted by the page itself and its SHA-256 is checked before anything is written).
 3. Optional: tick **Back up the current flash first**. The iot:bit has 8 MB of flash; the backup takes about 3 to 6
    minutes at 460800 baud and is saved as a `.bin` file you can restore with `esptool write_flash 0 <file>`.

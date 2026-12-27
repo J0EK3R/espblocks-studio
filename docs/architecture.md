@@ -39,7 +39,8 @@ edge pin table, pin rules, art). The runtime side is `runtime/espbits/boards/<id
 program header; `pxt.hwVariant` also decides which header the upload writes.
 
 The stock PXT dialog is not reachable from this target's menus and its default action starts a cloud compile, so the editor
-adds a **Board: <name>** header button (`editor/board-button.ts`) that opens the dialog with `skipDownload`. The choice is a
+adds a **Board: <name>** header button (`editor/board-button.ts`) that opens the dialog with `skipDownload`.
+All custom header buttons belong to ONE bar (`editor/header-bar.ts`, see "Header bar" below). The choice is a
 global browser setting (localStorage `espblocks.board`), not stored per project. Projects made before this change have no `hw`
 dependency: their simulator stays on the iot:bit profile while the upload uses the chosen board.
 
@@ -56,3 +57,23 @@ same text; the blocks stay visible in the toolbox (PXT cannot hide blocks per va
   removed, own favicon. `test/e2e/audit.test.js` guards this.
 * Wireless upload (task 203): `Uploader` works on a `FileStore` (`editor/upload/filestore.ts`); USB uses the raw REPL, Bluetooth uses
   `editor/ble/*` against `runtime/espbits/_ble.py` + `_bleproto.py`. See `docs/ble-upload.md`, `docs/ble-protocol.md` and decision D5. Transports are plugins of a framework (`_xport.py`, `editor/transport/`); ESP-NOW upload, the MQTT relay upload and the Radio blocks are described in `docs/espnow-upload.md`, `docs/mqtt-upload.md`, `docs/radio.md` and decision D6.
+
+## Header bar and studio version
+
+`editor/header-bar.ts` owns every custom control of the page header (Flash firmware, Board, Bluetooth, Radio, WiFi) and the
+version label. Modules create their button as before (element ids unchanged) and hand it over with `addHeaderButton(button, visible)`;
+`visible` decides whether the control is offered (the Board button only inside an open project). The bar never uses hard-coded
+positions: it measures the free gaps of PXT's header (`#mainmenu`: logo, Blocks / JavaScript toggle, icons on the right) with
+`getBoundingClientRect` and recomputes on resize, orientation change, DOM changes of the header and on a 500 ms timer.
+
+* The buttons stay in a row in the gap right of the logo when they fit.
+* Else one **Device** menu button holds them (touch friendly entries of at least 44 px, arrow keys, Escape, `aria-haspopup` /
+  `aria-expanded`, `role=menu`); the menu also lists the version. Status marks that a module adds to its button move with the button into the menu.
+* Else (about 60 px or less, e.g. phones) the menu button shows only the trigram icon; as a last resort it uses the widest gap.
+* The version label `v<package.json version>` sits in another free gap (or beside the buttons); a click or tap opens a box with commit and
+  build date, the tooltip shows the same.
+* Two small PXT header fixes live in the same file: the settings icon was white on the white header, and a stray "0" text node sat next to the home icon.
+
+The studio version comes from `package.json` (PXT shows it in Settings, About). `scripts/build-version.js` writes the git-ignored
+`editor/version.generated.ts` (version, short commit, UTC build date; falls back to `$GITHUB_SHA` and "unknown" without git).
+See `docs/versions.md` for when to raise it. `test/e2e/header.test.js` checks the layout for six window sizes.

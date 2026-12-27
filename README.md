@@ -9,7 +9,7 @@ Live: https://j0ek3r.github.io/espblocks-studio/
 ## Features
 
 * Blocks, JavaScript and Python editors, simulator that follows the chosen board
-* Boards (header button **Board**): iot:bit (default, ESP32), Matrix-bit (ESP32, mPython compatible, pins assumed) and
+* Boards (**Board** button, or **Device** menu on small screens): iot:bit (default, ESP32), Matrix-bit (ESP32, mPython compatible, pins assumed) and
   Web-bit V2 (ESP32-S2, 5x5 LED matrix instead of the OLED, pins from the vendor table) and Fox:bit (ESP32, 7x5 LED matrix, pins from the
   vendor documents, unverified); only the iot:bit pin map is read from its schematic
 * Display (OLED), RGB LEDs, buttons, touch pads, buzzer and melodies, light, sound and motion sensors

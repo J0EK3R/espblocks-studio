@@ -87,10 +87,10 @@ namespace pxsim {
   <circle id="esp-led2" cx="86" cy="20" r="9" fill="#222" stroke="#000"/>
   <g id="esp-btnA" style="cursor:pointer"><circle cx="30" cy="52" r="10" fill="#d8d8d8" stroke="#555"/><text x="30" y="56" font-size="11" text-anchor="middle">A</text></g>
   <g id="esp-btnB" style="cursor:pointer"><circle cx="64" cy="52" r="10" fill="#d8d8d8" stroke="#555"/><text x="64" y="56" font-size="11" text-anchor="middle">B</text></g>
-  <g id="esp-buzzer"><circle cx="232" cy="22" r="13" fill="#111" stroke="#666"/><circle cx="232" cy="22" r="4" fill="#444"/></g>
-  <text x="232" y="48" font-size="8" fill="#fff" text-anchor="middle">buzzer</text>
+  <g id="esp-buzzer"><circle cx="236" cy="22" r="12" fill="#111" stroke="#666"/><circle cx="236" cy="22" r="4" fill="#444"/></g>
+  <text x="236" y="46" font-size="7" fill="#fff" text-anchor="middle">buzzer</text>
   ${this.state.profile.touchLabels.map((l, i) =>
-                `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${110 + i * 20}" y="38" width="16" height="22" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${118 + i * 20}" y="53" font-size="10" text-anchor="middle">${l}</text></g>`).join("")}
+                `<g class="esp-pad" data-pad="${i}" style="cursor:pointer"><rect x="${102 + i * 19}" y="38" width="16" height="22" rx="3" fill="#c9a24a" stroke="#6b5420"/><text x="${110 + i * 19}" y="53" font-size="10" text-anchor="middle">${l}</text></g>`).join("")}
 </svg>`;
         }
 

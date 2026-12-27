@@ -12,6 +12,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { chromium } = require("playwright-core");
 const { serve } = require("../../scripts/serve-static");
+const { clickHeader } = require("../helpers/header");
 const PINS = require("../../scripts/firmware.json").chips;
 const PIN = PINS.ESP32;
 
@@ -88,13 +89,13 @@ async function openEditor(...inits) {
     await page.goto(baseUrl + "/index.html", { waitUntil: "networkidle" });
     await page.waitForSelector(".newprojectcard", { timeout: 30000 });
     await page.locator(".newprojectcard").click();
-    await page.waitForSelector("#esp-flash-button", { timeout: 30000 });
+    await page.waitForSelector("#esp-flash-button", { state: "attached", timeout: 30000 });
     return page;
 }
 
 /** Opens the dialog and presses start. */
 async function startFlash(page) {
-    await page.locator("#esp-flash-button").click();
+    await clickHeader(page, "#esp-flash-button");
     await page.locator("#esp-flasher-start").click();
 }
 
@@ -144,7 +145,7 @@ test("flasher: a firmware with the wrong hash is rejected before anything is era
 
 test("flasher: backup first reads the whole flash, offers the file, then writes", async () => {
     const page = await openEditor();
-    await page.locator("#esp-flash-button").click();
+    await clickHeader(page, "#esp-flash-button");
     await page.locator("#esp-flasher-backup").check();
     const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 30000 }),
@@ -177,7 +178,7 @@ test("flasher: a Cancel during the last backup packet does not start the erase",
     const page = await openEditor(() => {
         window.__mock = { chip: "ESP32-D0WDQ6", writeSteps: 3, stepDelay: 0, afterLastBackupPacket: () => document.querySelector("#esp-flasher-close").click() };
     });
-    await page.locator("#esp-flash-button").click();
+    await clickHeader(page, "#esp-flash-button");
     await page.locator("#esp-flasher-backup").check();
     await page.locator("#esp-flasher-start").click();
     await page.waitForFunction(() => /Cancelled/.test(document.querySelector("#esp-flasher-error").textContent), null, { timeout: 15000 });
@@ -208,7 +209,7 @@ test("flasher: a chip without firmware (ESP32-S3) is refused", async () => {
 
 test("flasher: a local file is sanity checked and written without a pinned hash", async () => {
     const page = await openEditor();
-    await page.locator("#esp-flash-button").click();
+    await clickHeader(page, "#esp-flash-button");
     await page.locator("#esp-flasher-file").setInputFiles({ name: "bad.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(300 * 1024, 1) });
     await page.locator("#esp-flasher-start").click();
     await page.waitForFunction(() => /does not look like/.test(document.querySelector("#esp-flasher-error").textContent), null, { timeout: 15000 });
@@ -223,7 +224,7 @@ test("flasher: a local file is sanity checked and written without a pinned hash"
 
 test("flasher: without Web Serial the dialog explains and the start button is disabled", async () => {
     const page = await openEditor("window.__noSerial = true;");
-    await page.locator("#esp-flash-button").click();
+    await clickHeader(page, "#esp-flash-button");
     assert.match(await page.locator(".esp-flasher-notice").textContent(), /Chrome or Edge/);
     assert.equal(await page.locator("#esp-flasher-start").isDisabled(), true);
     await page.close();

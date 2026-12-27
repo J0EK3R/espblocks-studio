@@ -9,3 +9,4 @@ runtime-bundle.generated.ts
 test-results/
 .cache/
 editor/firmware-pin.generated.ts
+editor/version.generated.ts

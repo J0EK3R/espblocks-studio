@@ -13,6 +13,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { chromium } = require("playwright-core");
 const { serve } = require("../../scripts/serve-static");
+const { clickHeader } = require("../helpers/header");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MICROPYTHON = process.env.MICROPYTHON || path.join(os.homedir(), "tools/micropython-v1.29.0/bin/micropython");
@@ -244,7 +245,7 @@ test("download without Web Serial: offers a ZIP with program and runtime", async
 
 /** Opens the hardware chooser through the header button and picks the card of a board. */
 async function chooseBoard(page, cardText) {
-    await page.locator("#esp-board-button").click();
+    await clickHeader(page, "#esp-board-button");
     await page.locator(".ui.modal .card").filter({ hasText: cardText }).click();
     await page.waitForTimeout(3000);        // the project reloads with the new hardware package
 }

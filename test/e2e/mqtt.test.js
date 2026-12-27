@@ -12,6 +12,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { chromium } = require("playwright-core");
 const { serve } = require("../../scripts/serve-static");
+const { clickHeader } = require("../helpers/header");
 const { MqttSim, PROFILE, tmpFlash } = require("../webserial/mqtt_sim");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -133,7 +134,7 @@ test("an unreachable broker gives a clear message", { timeout: 120000 }, async (
 test("setup over USB: runtime, boot files and /mqtt.json (WiFi, broker, master key, no access code) are written", { timeout: 240000 }, async () => {
     const usbRoot = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-usb-"));
     const page = await openEditor({ usbRoot });
-    await page.locator("#esp-wifi-button").click();
+    await clickHeader(page, "#esp-wifi-button");
     await page.locator("#esp-wifi-url").fill("wss://broker.example.net:8884/mqtt");
     await page.locator("#esp-wifi-bhost").fill("192.168.0.5");
     await page.locator("#esp-wifi-ssid").fill("MyFritz");
@@ -157,7 +158,7 @@ test("setup over USB: runtime, boot files and /mqtt.json (WiFi, broker, master k
 
 test("the chooser lists WiFi with its state and Web-bit V2 offers it", { timeout: 180000 }, async () => {
     const page = await openEditor({ storage: { "espblocks.board": "webbitv2", "espblocks.connection": "" }, usbRoot: fs.mkdtempSync(path.join(os.tmpdir(), "e2e-usb-")) });
-    await page.locator("#esp-wifi-button").click();
+    await clickHeader(page, "#esp-wifi-button");
     assert.equal(await page.locator("#esp-wifi-problem").textContent(), "");
     assert.equal(await page.locator("#esp-wifi-enable").isDisabled(), false);
     await page.locator("#esp-wifi-close").click();

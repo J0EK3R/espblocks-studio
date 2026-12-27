@@ -20,6 +20,7 @@ import { tsToPython } from "./pyconvert";
 import { buildFallbackZip, downloadBytes } from "./fallback";
 import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
 import { installBoardButton } from "./board-button";
+import { addHeaderButton } from "./header-bar";
 import { BleError } from "./upload/protocol-link";
 import { bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
 import { PinStore } from "./ble/pin-store";
@@ -338,16 +339,15 @@ const flasherHost: FlasherHost = {
     choosePort, disconnect: disconnectAll, installRuntime: installRuntimeNow, boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
 };
 
-/** Adds a header button (next to the board button). */
-function installHeaderButton(id: string, text: string, title: string, left: number, color: string, onClick: () => void): HTMLButtonElement {
+/** Adds a button to the header bar (editor/header-bar.ts places it; it never covers PXT's own controls). */
+function installHeaderButton(id: string, text: string, title: string, color: string, onClick: () => void): HTMLButtonElement {
     const b = document.createElement("button");
     b.id = id;
     b.textContent = text;
     b.title = title;
-    b.style.cssText = `position:fixed;left:${left}px;top:14px;z-index:1000;padding:6px 10px;border-radius:4px;border:0;` +
-        `background:${color};color:#fff;font:bold 12px sans-serif;cursor:pointer`;
+    b.style.background = color;
     b.addEventListener("click", onClick);
-    document.body.appendChild(b);
+    addHeaderButton(b);
     return b;
 }
 
@@ -507,9 +507,9 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     });
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
-    installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", 490, "#6a3d9a", () => openBluetoothDialog(bleHost));
-    installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", 580, "#2e7d32", () => openRadioDialog(radioHost));
-    installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", 650, "#00796b", () => openWifiDialog(wifiHost));
+    installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));
+    installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", "#2e7d32", () => openRadioDialog(radioHost));
+    installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));
     (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)

@@ -4,6 +4,7 @@
 // presses "Connect and flash" (the click is the user gesture Web Serial needs), watches the progress and
 // can then install the ESPBlocks runtime with one more click.
 
+import { addHeaderButton } from "../header-bar";
 import { FIRMWARE_PINS } from "../firmware-pin.generated";
 import { downloadBytes } from "../fallback";
 import { FirmwareError, FirmwareImage, loadBundledFirmware, pinForChip, wrapLocalFirmware } from "./firmware";
@@ -44,13 +45,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
     return e;
 }
 
-/** Adds the small "Flash firmware" button to the page and returns it. */
+/** Adds the "Flash firmware" button to the header bar and returns it. */
 export function installFlasherButton(host: FlasherHost): HTMLButtonElement {
     const b = el("button", { id: "esp-flash-button", textContent: "Flash firmware", title: "Install MicroPython on a new board" });
-    b.style.cssText = "position:fixed;left:190px;top:14px;z-index:1000;padding:6px 10px;border-radius:4px;border:0;" +
-        "background:#0b7a75;color:#fff;font:bold 12px sans-serif;cursor:pointer";
+    b.style.background = "#0b7a75";
     b.addEventListener("click", () => openFlasherDialog(host));
-    document.body.appendChild(b);
+    addHeaderButton(b);
     return b;
 }
 

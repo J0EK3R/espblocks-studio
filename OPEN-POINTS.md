@@ -86,4 +86,4 @@
 * Android over WebUSB (task 210): the CH340 / CDC-ACM drivers are tested against fake USB devices and the esptool-js `Transport` only; nothing ran
   on a real tablet and board (`docs/hardware-test.md` 78-85). Open: CH340 byte loss above 230400 baud with Android's USB stack, whether
   the ESP32-S2 native USB needs the manual BOOT reset, a CP210x / FTDI driver (not planned), Chrome 148+ with Android 17 would also offer
-  Web Serial (WebUSB is preferred on Android anyway). Header buttons are 24 px high now (two rows); dialog buttons 40 px on touch screens.
+  Web Serial (WebUSB is preferred on Android anyway). Dialog buttons are 40 px on touch screens.

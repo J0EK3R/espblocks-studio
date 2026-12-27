@@ -133,6 +133,5 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   `requestPort(filters).catch(() => requestPort())` retry reopened a chooser after a cancel: removed. Desktop filters now list WCH,
   Espressif, Silicon Labs and FTDI so those boards stay selectable without the retry. The WebUSB wrapper turns a cancelled or empty
   chooser into a message about data cable, OTG adapter / OTG setting and other apps holding the board.
-* **Header layout.** The five fixed header buttons covered PXT's centred Blocks / JavaScript toggle (also on a 1280 px desktop window).
-  `editor/header-layout.ts` now places them in two compact rows left of the toggle (and right of it when needed). Buttons in the
-  editor's own dialogs get 40 px touch targets on touch screens.
+* **Header.** The header buttons are laid out by `editor/header-bar.ts` (task 212: free gaps around PXT's toggle, "Device" menu on small
+  screens); this task only keeps its 40 px touch targets for the editor's own dialogs on touch screens (`installTouchStyles`).

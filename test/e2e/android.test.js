@@ -105,6 +105,22 @@ async function openTablet(spec, ...inits) {
     return page;
 }
 
+/** Taps a header control with a finger, through the "Device" menu when the bar shows it there (editor/header-bar.ts). */
+async function tapHeader(page, selector) {
+    const control = page.locator(selector);
+    await control.waitFor({ state: "attached", timeout: 30000 });
+    let lastError;
+    for (let attempt = 0; attempt < 8; attempt++) {
+        await page.waitForTimeout(200);                              // the bar lays itself out on a timer
+        try {
+            if (!(await control.isVisible())) await page.locator("#esp-header-menu-button").tap({ timeout: 3000 });
+            await control.tap({ timeout: 3000 });
+            return;
+        } catch (e) { lastError = e; }
+    }
+    throw lastError;
+}
+
 /** Saves a screenshot when ANDROID_SHOTS is set. */
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + ".png") }); }
 
@@ -160,7 +176,7 @@ test("android: flasher dialog over WebUSB (portrait + landscape), 230400 baud de
     for (const viewport of [{ width: 800, height: 1280 }, { width: 1280, height: 800 }]) {
         const orient = viewport.width < viewport.height ? "portrait" : "landscape";
         const page = await openTablet(viewport);
-        await page.locator("#esp-flash-button").tap();
+        await tapHeader(page, "#esp-flash-button");
         const notice = await page.locator(".esp-flasher-notice").textContent();
         assert.match(notice, /OTG adapter/);
         assert.equal(await page.locator("#esp-flasher-baud").inputValue(), "230400");
@@ -183,23 +199,42 @@ test("android: flasher dialog over WebUSB (portrait + landscape), 230400 baud de
     }
 });
 
-test("android: header buttons stay on screen in portrait and the Radio / WiFi dialogs fit", { timeout: 240000 }, async () => {
-    const page = await openTablet({ width: 800, height: 1280 });
-    await shot(page, "portrait-editor");
-    for (const id of ["esp-flash-button", "esp-ble-button", "esp-radio-button", "esp-wifi-button"]) {
-        const b = await page.locator("#" + id).boundingBox();
-        assert.ok(b && b.x >= 0 && b.x + b.width <= 800, id + " visible in 800 px");
+test("android: header bar on a touch tablet in portrait and landscape: toggle free, controls reachable by tap, menu tap keeps the gesture for the chooser", { timeout: 240000 }, async () => {
+    for (const viewport of [{ width: 800, height: 1280 }, { width: 1280, height: 800 }]) {
+        const orient = viewport.width < viewport.height ? "portrait" : "landscape";
+        const page = await openTablet(viewport);
+        await page.waitForTimeout(1500);
+        await shot(page, `header-${orient}`);
+        // nothing of ours covers PXT's Blocks / JavaScript toggle
+        const covered = await page.evaluate(() => {
+            const t = document.querySelector(".editor-menuitem").getBoundingClientRect();
+            return [t.left + 5, t.left + t.width / 2, t.right - 5].map(x => { const e = document.elementFromPoint(x, t.top + t.height / 2); return !!(e && (e.closest("[id^='esp-']"))); });
+        });
+        assert.deepEqual(covered, [false, false, false], "toggle is free in " + orient);
+        // every function is a visible control or inside the Device menu
+        for (const id of ["esp-flash-button", "esp-board-button", "esp-ble-button", "esp-radio-button", "esp-wifi-button"]) {
+            const box = await page.locator("#" + id).boundingBox();
+            const inMenu = !box || box.width === 0;
+            if (inMenu) assert.ok(await page.locator("#esp-header-menu-button").isVisible(), id + " needs the Device menu");
+            else assert.ok(box.x >= 0 && box.x + box.width <= viewport.width, id + " inside the window");
+        }
+        // open the Radio dialog by touch, then the flasher through the menu path and press start: the chooser opens (gesture intact)
+        await tapHeader(page, "#esp-radio-button");
+        await page.waitForTimeout(600);
+        await shot(page, `radio-${orient}`);
+        await page.locator("body > div[id^='esp-'] button", { hasText: "Close" }).first().tap();
+        await tapHeader(page, "#esp-flash-button");
+        await page.locator("#esp-flasher-start").tap();
+        await page.waitForFunction(() => window.__usb.requests >= 1, null, { timeout: 30000 });
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
     }
-    await page.locator("#esp-radio-button").tap();
-    await page.waitForTimeout(800);
-    await shot(page, "portrait-radio");
-    await page.context().close();
 });
 
 test("desktop-site tablet (Linux user agent, touch, coarse primary pointer) is detected: WebUSB is used and shown in the flasher", { timeout: 240000 }, async () => {
     const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA, isMobile: true });
     assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 1), true, "the emulation is a coarse touch device");
-    await page.locator("#esp-flash-button").tap();
+    await tapHeader(page, "#esp-flash-button");
     assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: WebUSB");
     await page.locator("#esp-flasher-start").tap();
     await page.waitForFunction(() => /MicroPython was flashed/.test(document.querySelector("#esp-flasher-status").textContent), null, { timeout: 60000 });
@@ -213,7 +248,7 @@ test("desktop-site tablet (Linux user agent, touch, coarse primary pointer) is d
 
 test("desktop Linux without touch stays on Web Serial", { timeout: 120000 }, async () => {
     const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA });      // hasTouch but a fine primary pointer
-    await page.locator("#esp-flash-button").click();
+    await tapHeader(page, "#esp-flash-button");
     assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
     await page.context().close();
 });
@@ -239,7 +274,7 @@ test("manual switch: an empty chooser offers 'Try the other USB method', the cho
     assert.match(await page.locator("#esp-usb-method-switch").textContent(), /WebUSB/);
     await page.locator("#esp-usb-method-close").tap();
     // flasher: shows the method, reports the failed chooser and offers the switch
-    await page.locator("#esp-flash-button").tap();
+    await tapHeader(page, "#esp-flash-button");
     assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
     await page.locator("#esp-flasher-start").tap();
     await page.waitForSelector("#esp-flasher-switch", { state: "visible", timeout: 30000 });
@@ -251,7 +286,7 @@ test("manual switch: an empty chooser offers 'Try the other USB method', the cho
 
 test("manual switch by address: ?usb=serial is stored, ?usb=auto forgets it", { timeout: 120000 }, async () => {
     const page = await openTablet({ width: 1280, height: 800, query: "?usb=serial" });
-    await page.locator("#esp-flash-button").tap();
+    await tapHeader(page, "#esp-flash-button");
     assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
     assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "serial");
     await page.context().close();

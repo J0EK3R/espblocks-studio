@@ -34,7 +34,7 @@ import { ProfileStore } from "./secure/profile";
 import { hex } from "./secure/crypto";
 import { StickManager } from "./espnow/stick";
 import { SerialApi, currentNav, noSerialReason, serialApi as pickSerialApi } from "./usbserial/serial-api";
-import { isChooserError, offerOtherMethod } from "./usbserial/method-ui";
+import { isGestureError, isPortError, offerOtherMethod, tapToChoose } from "./usbserial/method-ui";
 import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
 import { MqttSettingsStore } from "./mqtt/settings";
 import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
@@ -99,7 +99,7 @@ function storage(): Storage | null {
 }
 const pins = new PinStore(storage());
 const profile = new ProfileStore(storage());
-const stick = new StickManager(serialApi, storage());
+const stick = new StickManager(serialApi, storage(), reportPortError);
 const mqttSettings = new MqttSettingsStore(storage());
 
 /** Readable name of the selected board for messages. */
@@ -175,9 +175,34 @@ async function choosePort(): Promise<SerialPortLike> {
 /** Opens (or reuses) the connection and shows the console. */
 async function connect(): Promise<SerialTransport> {
     if (transport) return transport;
-    usbPort = await choosePort();
-    const t = new SerialTransport(usbPort);
-    await t.open();
+    try {
+        usbPort = await choosePortWithGesture();
+        const t0 = new SerialTransport(usbPort);
+        await t0.open();
+        return finishConnect(t0);
+    } catch (e) {
+        reportPortError(e);
+        throw e;
+    }
+}
+
+/** Shows the way out of a wrong USB method guess after ANY failure to choose or open a port. */
+function reportPortError(e: unknown): void {
+    if (isPortError(e)) offerOtherMethod(String((e as Error).message || e));
+}
+
+/** Like choosePort(), but when the browser says the user activation expired (slow compile before it) asks for a fresh tap. */
+async function choosePortWithGesture(): Promise<SerialPortLike> {
+    try {
+        return await choosePort();
+    } catch (e) {
+        if (!isGestureError(e)) throw e;
+        return tapToChoose("The browser needs a fresh tap to show the list of USB devices.", choosePort);
+    }
+}
+
+/** Second half of connect(): remembers the open transport and shows the console. */
+function finishConnect(t: SerialTransport): SerialTransport {
     transport = t;
     consolePanel = new ConsolePanel({
         stop: () => void t.write(new Uint8Array([0x03, 0x03])),
@@ -502,7 +527,6 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
         notify(opts, "Upload failed: " + (wireless ? explainBleError(e) : (e && (e as Error).message || e)) +
             (wireless ? "" : ". A new board needs MicroPython first: use the Flash firmware button."));
         consolePanel?.appendText("ERROR: " + e + "\n");
-        if (!wireless && isChooserError(e)) offerOtherMethod(String((e as Error).message || e));       // wrong USB method guess: manual way out
     } finally {
         busy = false;
     }

@@ -22,7 +22,7 @@ export class StickManager {
     private transport: SerialTransport | null = null;
     info: StickInfo | null = null;
 
-    constructor(private serial: () => SerialApi | null, private storage: StorageLike | null) { }
+    constructor(private serial: () => SerialApi | null, private storage: StorageLike | null, private onPortError: (e: unknown) => void = () => { }) { }
 
     /** True when a stick was set up in this browser. */
     known(): boolean {
@@ -61,9 +61,15 @@ export class StickManager {
     /** Opens the stick (once) and checks that it really is a radio stick. */
     async ensure(): Promise<SerialBridge> {
         if (this.bridge) return this.bridge;
-        const port = await this.choosePort();
-        const t = new SerialTransport(port);
-        await t.open();
+        let t: SerialTransport;
+        try {
+            const port = await this.choosePort();
+            t = new SerialTransport(port);
+            await t.open();
+        } catch (e) {
+            this.onPortError(e);            // offers "Try the other USB method"
+            throw e;
+        }
         const bridge = new SerialBridge(t);
         try {
             this.info = await bridge.hello();

@@ -104,7 +104,10 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   (`matchMedia("(pointer: coarse)")`; a Linux touch laptop has a fine primary pointer and its kernel driver owns the adapter, so it
   stays on Web Serial). The guess can be wrong, so there is a manual override: the button "Try the other USB method" (shown with an
   empty / cancelled chooser, in the Download message and the flasher dialog), stored in `localStorage["espblocks.usb"]`, or
-  `?usb=webusb|serial|auto`. The switch only stores the setting; the next tap opens the chooser (user gesture). The flasher shows
+  `?usb=webusb|serial|auto`. The button is offered after ANY failure to choose or open a port (Download, wireless setup dialogs,
+  radio stick, flasher), so a desktop user who switched to WebUSB and fails at `claimInterface` (OS driver) can go back; the
+  flasher's "USB method" line is a permanent toggle. If the browser reports an expired user activation (slow compile before the
+  chooser in Download) a "Tap here to choose the board" button opens the chooser from its own tap. The switch only stores the setting; the next tap opens the chooser (user gesture). The flasher shows
   "USB method: ..." and logs it. One `SerialApi` is used by upload, console, flasher, the wireless setup dialogs and the
   radio stick, so there is no other `navigator.serial` access in the editor.
 * **Library evaluation (nothing taken over).**

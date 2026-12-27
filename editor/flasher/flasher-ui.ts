@@ -8,7 +8,7 @@ import { addHeaderButton } from "../header-bar";
 import { FIRMWARE_PINS } from "../firmware-pin.generated";
 import { downloadBytes } from "../fallback";
 import { currentNav, isAndroidLike, noSerialReason, serialKind } from "../usbserial/serial-api";
-import { activeMethodName, isChooserError, switchLabel, switchMethod } from "../usbserial/method-ui";
+import { activeMethodName, isPortError, switchLabel, switchMethod } from "../usbserial/method-ui";
 import { FirmwareError, FirmwareImage, loadBundledFirmware, pinForChip, wrapLocalFirmware } from "./firmware";
 import { EspToolLike, FlasherError, Stage, explainError, runFlash } from "./flasher";
 
@@ -116,17 +116,21 @@ export function openFlasherDialog(host: FlasherHost): void {
     const bleSetup = el("button", { id: "esp-flasher-ble-setup", textContent: "Bluetooth setup ...", title: "Switch wireless upload on or off over USB" });
     bleSetup.addEventListener("click", () => host.openBluetooth());
     const close = el("button", { id: "esp-flasher-close", textContent: "Close" });
-    const methodLine = el("div", { id: "esp-flasher-method", textContent: "USB method: " + activeMethodName() });
-    methodLine.style.cssText = "font-size:12px;color:#456;margin-top:4px";
+    // permanently tappable (also before the first attempt): switches between Web Serial and WebUSB
+    const methodText = () => "USB method: " + activeMethodName() + (switchLabel() ? " (tap to change)" : "");
+    const methodLine = el("button", { id: "esp-flasher-method", textContent: methodText(), title: "Switch between Web Serial and WebUSB" });
+    methodLine.style.cssText = "font-size:12px;color:#245;margin-top:4px;background:none;border:0;padding:6px 0;text-decoration:underline;cursor:pointer;text-align:left";
     const switchBtn = el("button", { id: "esp-flasher-switch", textContent: switchLabel() || "" });
     switchBtn.style.display = "none";                       // shown after an empty / cancelled port chooser
-    switchBtn.addEventListener("click", () => {
+    const doSwitch = () => {
         switchMethod();
-        methodLine.textContent = "USB method: " + activeMethodName();
+        methodLine.textContent = methodText();
         switchBtn.textContent = switchLabel() || "";
         error.textContent = "";
         setStatus(`Switched to ${activeMethodName()}. Press Connect and flash again.`);
-    });
+    };
+    switchBtn.addEventListener("click", doSwitch);
+    methodLine.addEventListener("click", () => { if (switchLabel()) doSwitch(); });
     const buttons = el("div", {}, start, " ", install, " ", bleSetup, " ", switchBtn, " ", close);
     buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px";
     for (const b of [start, install, bleSetup, switchBtn, close]) { b.style.minHeight = "40px"; b.style.padding = "6px 14px"; }      // touch targets (keeps install's display:none)
@@ -184,7 +188,7 @@ export function openFlasherDialog(host: FlasherHost): void {
         } catch (e) {
             const err = e instanceof FirmwareError ? e : explainError(e);
             error.textContent = err.message;
-            if (isChooserError(e) && switchLabel()) { switchBtn.textContent = switchLabel()!; switchBtn.style.display = ""; }
+            if (isPortError(e) && switchLabel()) { switchBtn.textContent = switchLabel()!; switchBtn.style.display = ""; }
             setStatus(err instanceof FlasherError && err.code === "cancelled" ? "Cancelled." : "Failed.");
             if (err instanceof FlasherError && err.code === "cancelled") error.textContent = "Cancelled. The board may have no firmware now: run the flasher again.";
         } finally {

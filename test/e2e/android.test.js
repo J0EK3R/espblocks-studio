@@ -44,7 +44,7 @@ const FAKES = () => {
         async open() { this.opened = true; },
         async close() { this.opened = false; },
         async selectConfiguration() { this.configuration = this.configurations[0]; },
-        async claimInterface() { },
+        async claimInterface() { if (window.__usbClaimFail) { const e = new Error("Unable to claim interface."); e.name = "NetworkError"; throw e; } },
         async releaseInterface() { },
         async selectAlternateInterface() { },
         async controlTransferOut(s) { window.__usb.controls.push([s.request, s.value, s.index]); return { status: "ok", bytesWritten: 0 }; },
@@ -57,6 +57,7 @@ const FAKES = () => {
         requestDevice: async o => {
             window.__usb.requests++;
             window.__usb.filters = o.filters;
+            if (window.__usbGestureFail > 0) { window.__usbGestureFail--; const e = new Error("Must be handling a user gesture to show a permission request."); e.name = "SecurityError"; throw e; }
             if (window.__usbNone) { const e = new Error("No device selected."); e.name = "NotFoundError"; throw e; }
             window.__usb.granted = true;
             return device;
@@ -235,7 +236,7 @@ test("desktop-site tablet (Linux user agent, touch, coarse primary pointer) is d
     const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA, isMobile: true });
     assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 1), true, "the emulation is a coarse touch device");
     await tapHeader(page, "#esp-flash-button");
-    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: WebUSB");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: WebUSB/);
     await page.locator("#esp-flasher-start").tap();
     await page.waitForFunction(() => /MicroPython was flashed/.test(document.querySelector("#esp-flasher-status").textContent), null, { timeout: 60000 });
     assert.match(await page.locator("#esp-flasher-log").textContent(), /USB method: WebUSB/);
@@ -249,7 +250,7 @@ test("desktop-site tablet (Linux user agent, touch, coarse primary pointer) is d
 test("desktop Linux without touch stays on Web Serial", { timeout: 120000 }, async () => {
     const page = await openTablet({ width: 1280, height: 800, ua: DESKTOP_SITE_UA });      // hasTouch but a fine primary pointer
     await tapHeader(page, "#esp-flash-button");
-    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: Web Serial/);
     await page.context().close();
 });
 
@@ -275,11 +276,11 @@ test("manual switch: an empty chooser offers 'Try the other USB method', the cho
     await page.locator("#esp-usb-method-close").tap();
     // flasher: shows the method, reports the failed chooser and offers the switch
     await tapHeader(page, "#esp-flash-button");
-    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: Web Serial/);
     await page.locator("#esp-flasher-start").tap();
     await page.waitForSelector("#esp-flasher-switch", { state: "visible", timeout: 30000 });
     await page.locator("#esp-flasher-switch").tap();
-    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: WebUSB");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: WebUSB/);
     assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "webusb");
     await page.context().close();
 });
@@ -287,7 +288,62 @@ test("manual switch: an empty chooser offers 'Try the other USB method', the cho
 test("manual switch by address: ?usb=serial is stored, ?usb=auto forgets it", { timeout: 120000 }, async () => {
     const page = await openTablet({ width: 1280, height: 800, query: "?usb=serial" });
     await tapHeader(page, "#esp-flash-button");
-    assert.equal(await page.locator("#esp-flasher-method").textContent(), "USB method: Web Serial");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: Web Serial/);
     assert.equal(await page.evaluate(() => localStorage.getItem("espblocks.usb")), "serial");
     await page.context().close();
+});
+
+test("claim failure (OS driver owns the adapter) offers the way back: flasher method line and Download dialog switch to Web Serial", { timeout: 240000 }, async () => {
+    const page = await openTablet({ width: 1280, height: 800 }, "window.__usbClaimFail = true;");
+    // flasher: the method line is tappable before any attempt; here the failure shows the switch button as well
+    await tapHeader(page, "#esp-flash-button");
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: WebUSB \(tap to change\)/);
+    await page.locator("#esp-flasher-start").tap();
+    await page.waitForSelector("#esp-flasher-switch", { state: "visible", timeout: 30000 });
+    assert.match(await page.locator("#esp-flasher-error").textContent(), /could not be opened|Failed to open/);
+    await page.locator("#esp-flasher-switch").tap();
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: Web Serial/);
+    await page.locator("#esp-flasher-start").tap();
+    await page.waitForFunction(() => window.__usb.serialRequests >= 1, null, { timeout: 30000 });
+    await page.locator("#esp-flasher-close").tap();
+    // permanently tappable method line: back to WebUSB without any failure
+    await tapHeader(page, "#esp-flash-button");
+    await page.locator("#esp-flasher-method").tap();
+    assert.match(await page.locator("#esp-flasher-method").textContent(), /^USB method: WebUSB/);
+    await page.locator("#esp-flasher-close").tap();
+    await page.evaluate(() => localStorage.removeItem("espblocks.usb"));
+    // Download: claim fails -> dialog with the switch -> Web Serial is used on the next tap
+    const before = await page.evaluate(() => window.__usb.serialRequests);
+    await setJavaScript(page, PROGRAM);
+    await page.locator(".download-button:visible").first().tap();
+    await page.waitForSelector("#esp-usb-method-switch", { timeout: 60000 });
+    assert.match(await page.locator("#esp-usb-method").textContent(), /claim the USB interface/);
+    await page.locator("#esp-usb-method-switch").tap();
+    await page.locator("#esp-usb-method-close").tap();
+    await page.locator(".download-button:visible").first().tap();
+    await page.waitForFunction(b => window.__usb.serialRequests > b, before, { timeout: 60000 });
+    await page.context().close();
+});
+
+test("expired user activation: a clear 'Tap here to choose the board' button opens the chooser from the tap and the upload goes on", { timeout: 240000 }, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-gesture-"));
+    const proc = spawn(MICROPYTHON, ["-i"], { cwd: root });
+    const page = await openTablet({ width: 1280, height: 800 }, `window.__uploadRoot = ${JSON.stringify(root)}; window.__usbGestureFail = 1;`);
+    await page.exposeFunction("__serialWrite", bytes => { proc.stdin.write(Buffer.from(bytes)); });
+    proc.stdout.on("data", d => page.evaluate(b => window.__rxPush && window.__rxPush(b), Array.from(d)).catch(() => { }));
+    try {
+        await setJavaScript(page, PROGRAM);
+        await page.locator(".download-button:visible").first().tap();
+        await page.waitForSelector("#esp-usb-tap", { timeout: 60000 });
+        assert.equal(await page.evaluate(() => window.__usb.requests), 1, "the first chooser was refused");
+        assert.equal(await page.locator("#esp-usb-method").count(), 0, "no raw error dialog");
+        await shot(page, "tap-to-choose");
+        await page.locator("#esp-usb-tap").tap();
+        await page.waitForFunction(() => /Board console \(running\)/.test((document.querySelector("#esp-console") || {}).textContent || ""), null, { timeout: 120000 });
+        assert.equal(await page.evaluate(() => window.__usb.requests), 2);
+        assert.ok(fs.existsSync(path.join(root, "program.py")));
+    } finally {
+        proc.kill();
+        await page.context().close();
+    }
 });

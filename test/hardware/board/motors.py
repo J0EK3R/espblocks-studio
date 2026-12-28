@@ -6,6 +6,9 @@ from espbits import _board
 _board.use("__BOARD_ID__")
 from espbits import superbit, _sched
 import machine
+# mpremote interrupts the user program that main.py started (Ctrl-C), which leaves the runtime's stop flag set;
+# every later _sched.pause() (e.g. inside the PCA9685 start) would then raise Stopped. Clear it like a program start does.
+_sched.reset()
 
 MOTOR, SERVO = __MOTOR__, __SERVO__
 

@@ -66,6 +66,9 @@ export abstract class ProtocolLink {
     protected async repeatLast(): Promise<boolean> {
         return false;
     }
+    /** True only while request() hands its frame to writeBytes(): transports that repeat remember exactly that message
+     *  (writeBytes reads and clears it before its first await, so no other frame can be mistaken for the request). */
+    protected sendingRequest = false;
     /** Opens the transport (connect, handshake). Must call `markOpen()` through connect(). */
     protected abstract openTransport(): Promise<void>;
     /** Closes the transport on purpose. */
@@ -163,7 +166,8 @@ export abstract class ProtocolLink {
     /** Sends a command and returns the payload of its reply; an ERROR frame becomes a BleError. */
     async request(type: number, payload: Uint8Array = new Uint8Array(0), what = "waiting for the board"): Promise<Uint8Array> {
         this.drop(f => f.type === T.ERROR);                       // stale errors of an earlier resynchronisation
-        await this.send(type, payload);
+        this.sendingRequest = true;
+        try { await this.send(type, payload); } finally { this.sendingRequest = false; }
         const f = await this.takeReply(x => x.type === replyOf(type) || x.type === T.ERROR, what);
         if (f.type === T.ERROR) throw errorFromFrame(f);
         return f.payload;

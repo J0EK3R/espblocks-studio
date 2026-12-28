@@ -16,6 +16,7 @@ const { ProfileStore } = require("../../built/editor/secure/profile");
 const { LinkFileStore } = require("../../built/editor/upload/linkstore");
 const { Uploader, MAIN_PY, programHeader } = require("../../built/editor/webserial/uploader");
 const { autoChoice } = require("../../built/editor/transport/registry");
+const { T } = require("../../built/editor/ble/protocol");
 const { buildBundle } = require("../../scripts/build-runtime-bundle");
 
 const MAC_A = "a1b2c3d4e5f6", MAC_B = "a1b2c3d4e5f7", MAC_C = "a1b2c3d4e5f8";
@@ -232,6 +233,17 @@ test("a lost reply is answered from the board's cache when the editor repeats th
     const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { loseReply: [2] });   // reply 1 = HS2, 2 = the HELLO reply
     const link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 5000 });
     await link.sayHello();
+    link.disconnect();
+});
+
+test("a repeat sends the request itself, not a frame that was sealed after it", async () => {
+    // the HELLO request (message 2) and a PING sent right after it (message 3) are both lost: the repeat must be the HELLO
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: [2, 3] });
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 5000 });
+    const hello = link.sayHello();
+    await new Promise(res => setTimeout(res, 60));
+    await link.send(T.PING);
+    await hello;
     link.disconnect();
 });
 

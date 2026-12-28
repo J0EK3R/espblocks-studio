@@ -47,7 +47,7 @@ export class SecureChannelLink extends ProtocolLink {
     private out = 0;
     private lastIn = 0;
     private seenIn = new Set<number>();                // recent board sequence numbers (replay window, see onMessage)
-    private lastSealed: Uint8Array | null = null;      // the newest request as sent, for repeatLast()
+    private lastRequest: Uint8Array | null = null;     // the newest REQUEST as sent, for repeatLast()
     private reply: ((m: Uint8Array) => void) | null = null;
     private opts: Required<SecureLinkOptions>;
 
@@ -70,7 +70,7 @@ export class SecureChannelLink extends ProtocolLink {
         this.keys = null;
         this.out = this.lastIn = 0;
         this.seenIn.clear();
-        this.lastSealed = null;
+        this.lastRequest = null;
         this.pipe.onMessage = m => void this.onMessage(m);
         this.pipe.onClose = () => this.lost();
         await this.pipe.open();
@@ -131,15 +131,17 @@ export class SecureChannelLink extends ProtocolLink {
 
     protected async writeBytes(bytes: Uint8Array): Promise<void> {
         if (!this.keys) throw new BleError("The secure channel is not open.");
+        const isRequest = this.sendingRequest;             // read before the first await: it belongs to this very frame
+        this.sendingRequest = false;
         const sealed = await this.keys.seal(DATA, ++this.out, bytes);
-        this.lastSealed = sealed;
+        if (isRequest) this.lastRequest = sealed;          // a frame sealed later (window acknowledge) never replaces it
         await this.pipe.send(sealed);
     }
 
     /** Sends the newest request once more: the same sealed bytes, so the same sequence number (never a new seal of old data). */
     protected async repeatLast(): Promise<boolean> {
-        if (!this.keys || !this.lastSealed || !this.connected) return false;
-        try { await this.pipe.send(this.lastSealed); } catch (e) { return false; }
+        if (!this.keys || !this.lastRequest || !this.connected) return false;
+        try { await this.pipe.send(this.lastRequest); } catch (e) { return false; }
         return true;
     }
 

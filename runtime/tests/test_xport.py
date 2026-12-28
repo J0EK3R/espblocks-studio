@@ -229,3 +229,86 @@ def test_transport_starts_when_the_dupterm_call_fails_unexpectedly():
     _xport.register("ble", lambda cfg, r: t)
     _config(root, "ble")
     assert _xport.start_all(root, threaded=False) == [t]
+
+
+# ---- the service thread must be gone before the REPL (soft reboot safety) ----
+
+def test_runner_stop_waits_until_the_thread_left_its_loop():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner._alive = True                                  # as if the thread were still inside loop()
+    waited = []
+
+    def fake_sleep(ms):
+        waited.append(ms)
+        if len(waited) == 3:
+            runner._alive = False                         # the thread ends after three polls
+    _xport._sleep_ms = fake_sleep
+    runner.running = True
+    runner.stop()
+    assert runner.running is False and len(waited) == 3
+
+
+def test_runner_stop_gives_up_after_the_limit():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner._alive = True                                  # never ends (a step blocked in a driver)
+    _xport._sleep_ms = lambda ms: None
+    runner.stop(wait_ms=50)                               # returns instead of hanging the REPL
+    assert runner.running is False
+
+
+def test_runner_loop_clears_the_alive_flag_when_it_ends():
+    _xport, _ = _fresh()
+    t = Fake("ble")
+    runner = _xport.Runner([t])
+    _xport._sleep_ms = lambda ms: setattr(runner, "running", False)   # one round, then stop
+    runner.running = True
+    runner.loop()
+    assert t.steps == 1 and runner._alive is False
+
+
+def test_park_waits_while_the_runner_runs_and_stops_it_afterwards():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner.running = True
+    _xport._runner = runner
+    rounds = []
+
+    def fake_sleep(ms):
+        rounds.append(ms)
+        if len(rounds) == 4:
+            runner.running = False                        # e.g. every transport switched itself off
+    _xport._sleep_ms = fake_sleep
+    _xport.park()
+    assert len(rounds) == 4 and _xport._runner is None
+
+
+def test_park_ends_on_ctrl_c_and_stops_the_runner():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner.running = True
+    _xport._runner = runner
+
+    def ctrl_c(ms):
+        raise KeyboardInterrupt
+    _xport._sleep_ms = ctrl_c
+    _xport.park()                                         # the KeyboardInterrupt is swallowed: the REPL follows
+    assert runner.running is False and _xport._runner is None
+
+
+def test_park_stops_at_once_when_ctrl_c_was_already_seen():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner.running = True
+    _xport._runner = runner
+    _xport._sleep_ms = lambda ms: (_ for _ in ()).throw(AssertionError("must not wait"))
+    _xport.park(interrupted=True)
+    assert runner.running is False and _xport._runner is None
+
+
+def test_park_without_a_runner_returns_at_once():
+    _xport, _ = _fresh()
+    _xport._runner = None
+    _xport._sleep_ms = lambda ms: (_ for _ in ()).throw(AssertionError("must not wait"))
+    _xport.park()

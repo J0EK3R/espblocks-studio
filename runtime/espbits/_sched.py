@@ -33,6 +33,7 @@ bus_lock = _thread.allocate_lock()
 init_lock = _thread.allocate_lock()
 _state_lock = _thread.allocate_lock()
 _stop = False
+interrupted = False   # the pump ended because of Ctrl-C (a person is at the console), see boot.run
 _workers = 0
 _handlers = {}      # event key -> list of _Handler
 _forevers = []     # forever bodies waiting for the pump to start them
@@ -42,8 +43,9 @@ _cleanups = []      # callables run on stop (switch outputs off)
 
 def reset():
     """Forgets all registrations; used by the tests between programs."""
-    global _stop, _workers
+    global _stop, _workers, interrupted
     _stop = False
+    interrupted = False
     _workers = 0
     _handlers.clear()
     del _forevers[:]
@@ -205,6 +207,7 @@ def pump(duration_ms=None):
 
     duration_ms is only used by tests; the board runs until Ctrl-C or request_stop().
     """
+    global interrupted
     for fn in _forevers:
         spawn(lambda f=fn: _forever_loop(f))
     del _forevers[:]
@@ -217,6 +220,6 @@ def pump(duration_ms=None):
             if duration_ms is not None and time.ticks_diff(time.ticks_ms(), start) >= duration_ms:
                 break
     except KeyboardInterrupt:
-        pass
+        interrupted = True
     finally:
         stop()

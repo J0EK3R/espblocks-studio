@@ -8,6 +8,11 @@
 # so a program that blocks the serial port can always be replaced. Otherwise /program.py
 # is imported (its top level registers handlers and runs the "on start" code) and the
 # main thread becomes the event pump until Ctrl-C.
+#
+# Wireless transports run in ONE background service thread (_xport.Runner). boot.run() never returns to the REPL
+# while that thread runs: after the program ended it parks the main thread (the board still answers a wireless STOP
+# or upload) until Ctrl-C, and it always stops the thread first. The reason: a soft reboot (Ctrl-D, how the editor
+# restarts a board after a USB session) with a live service thread froze the iot:bit within a few reboots.
 
 import sys
 import machine
@@ -48,24 +53,46 @@ def run_bridge(cfg):
 
 
 def run():
-    """Runs the uploaded program. Returns when the program stopped or safe mode is active."""
+    """Runs the uploaded program. Returns when the program stopped (and no wireless transport needs the board) or safe mode is active.
+
+    The wireless service thread is always stopped before this function returns, so the REPL (and a Ctrl-D soft reboot
+    of the editor) never meets a live background thread."""
+    interrupted = True            # an exception (Ctrl-C while starting) counts as a person at the console
+    try:
+        interrupted = _run()
+    finally:
+        park(interrupted)
+
+
+def park(interrupted):
+    """Waits while a wireless transport runs (a board that is only waiting for an upload) and stops it afterwards."""
+    try:
+        from espbits import _xport
+        _xport.park(interrupted)
+    except ImportError:
+        pass
+
+
+def _run():
+    """The boot sequence. Returns True when Ctrl-C ended the program, False otherwise."""
     safe = safe_mode_requested()
     stick = None if safe else bridge_config()
     if stick is None:
         start_transports()    # first, before the program fragments the heap; also in safe mode (wireless recovery)
     if safe:
         print("espbits: safe mode (button B held) - program not started")
-        return
+        return False
     if stick is not None:
         run_bridge(stick)     # a stick does nothing else; after EXIT the REPL is free (flash / upload to the stick itself)
-        return
+        return False
     try:
         __import__("program")
     except KeyboardInterrupt:
         _sched.stop()
-        return
+        return True
     except Exception as e:
         sys.print_exception(e)
         _sched.stop()
-        return
+        return False
     _sched.pump()
+    return _sched.interrupted

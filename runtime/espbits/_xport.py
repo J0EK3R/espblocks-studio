@@ -17,6 +17,8 @@ import machine
 from espbits import _bleproto, _console, _sched
 
 STEP_MS = 5                   # pause between two rounds of the service thread
+PARK_MS = 50                  # poll interval of park()
+STOP_WAIT_MS = 1000           # how long stop() waits for the service thread to leave its loop
 MAX_STEP_ERRORS = 10          # a transport whose step() raised this often in a row is switched off
 
 # indirection the tests replace (attributes of built-in modules cannot be assigned on the MicroPython unix port)
@@ -212,6 +214,7 @@ class Runner:
         self.transports = list(transports)
         self.errors = {}
         self.running = False
+        self._alive = False          # the thread body is inside loop() (a started thread has not ended yet)
 
     def step_all(self):
         """One round over all transports (also used directly by the tests)."""
@@ -231,19 +234,32 @@ class Runner:
 
     def loop(self):
         """Thread body."""
-        while self.running and self.transports:
-            self.step_all()
-            _sleep_ms(STEP_MS)
+        self._alive = True
+        try:
+            while self.running and self.transports:
+                self.step_all()
+                _sleep_ms(STEP_MS)
+        finally:
+            self._alive = False
 
     def start(self):
         """Starts the thread."""
         import _thread
         self.running = True
+        self._alive = True           # set here as well: stop() right after start() must still wait for the thread
         _thread.start_new_thread(self.loop, ())
 
-    def stop(self):
-        """Ends the loop (tests)."""
+    def stop(self, wait_ms=STOP_WAIT_MS):
+        """Ends the loop and waits until the thread has left it (at most wait_ms).
+
+        A service thread that is still alive while the interpreter restarts (Ctrl-D soft reboot) can freeze the whole
+        board: measured on the iot:bit with ESP-NOW enabled, the REPL did not come back after the 2nd to 5th soft reboot
+        and never after the thread had been stopped first (docs/espnow-upload.md)."""
         self.running = False
+        waited = 0
+        while self._alive and waited < wait_ms:
+            _sleep_ms(5)
+            waited += 5
 
 
 _runner = None
@@ -255,6 +271,29 @@ def start_runner(transports):
     _runner = Runner(transports)
     _runner.start()
     return _runner
+
+
+def stop_runner():
+    """Stops the service thread (and forgets it) so that nothing runs in the background any more."""
+    global _runner
+    if _runner is not None:
+        _runner.stop()
+        _runner = None
+
+
+def park(interrupted=False):
+    """Keeps the main thread busy while the service thread runs, then stops that thread.
+
+    Called when the program is over (or never started, safe mode): the board must still answer a wireless STOP / upload,
+    so the main thread does not return to the REPL on its own. Ctrl-C (the way every USB session starts) ends the wait.
+    The thread is always stopped before the REPL is reachable, because a soft reboot with a live thread can freeze the
+    board. `interrupted` = Ctrl-C was already seen (the pump ended because of it): stop at once."""
+    try:
+        while not interrupted and _runner is not None and _runner.running:
+            _sleep_ms(PARK_MS)
+    except KeyboardInterrupt:
+        pass
+    stop_runner()
 
 
 def _ble_factory(cfg, root):

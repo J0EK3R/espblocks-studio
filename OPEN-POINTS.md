@@ -60,6 +60,11 @@
 
 ## Task 204 part A (ESP-NOW upload, Radio blocks, transport framework)
 * Nothing ran on real hardware: items 54-66 of `docs/hardware-test.md`; RAM numbers are a gate (D6).
+* ESP-NOW service thread and soft reboot (measured 2026-12-28 on the iot:bit, fixed in 0.7.2 by stopping the thread on Ctrl-C, docs/espnow-upload.md): not yet
+  verified on the Web-bit V2. That board froze twice after steps that end in a soft reboot (USB lost at the kernel level; later console deaf, radio answered a few
+  messages, uploads timed out at "checking a file" / "storing data"); a hardware watchdog (`machine.WDT` 20 s, fed from a `Timer`) reset it once from a
+  deliberate deadlock, but the board was not usable afterwards. Suspected: the file system after an interrupted write, not proven. Needs a hardware reset and a
+  retest; the 10-upload proof, the USB-download-while-enabled check and the role swap are still open.
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
 * The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.
 * Pure Python AES is slow; pre-compiled `.mpy` or `cryptolib` would help (measure first, item 62).

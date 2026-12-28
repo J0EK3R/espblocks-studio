@@ -159,6 +159,8 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
 63. `sta.config(channel=)` and the service thread calling `espnow` do not crash; the USB REPL still works with ESP-NOW and BLE on.
 64. Radio blocks: two boards in one group exchange number / string / value; a third board in another group receives nothing; signal strength is plausible.
 65. Radio blocks and the radio upload at the same time on one board work (shared core).
+66a. Soft reboot loop: with radio upload enabled, 10 times Ctrl-C, Ctrl-D, wait 8 s: the REPL must come back every time (iot:bit: 12 of 12 with
+    the 0.7.2 runtime; before the fix it froze at the 2nd to 5th reboot). Still open on the Web-bit V2.
 66. Stick serial: Chrome on Windows and Linux find the stick again after replugging; with two USB serial devices the port chooser appears.
 
 ## Phase 6: Fox:bit (docs/pins-foxbit.md) - nothing has run on real hardware

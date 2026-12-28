@@ -62,11 +62,11 @@
 * Nothing ran on real hardware: items 54-66 of `docs/hardware-test.md`; RAM numbers are a gate (D6).
 * ESP-NOW service thread and soft reboot (measured 2026-12-28 on the iot:bit, fixed in 0.7.2 by stopping the thread on Ctrl-C, docs/espnow-upload.md): the Web-bit V2
   (flash erased and reflashed) did 20 of 20 USB sessions with restart without a hang. The two hangs of the old board were not reproduced; cause unknown.
-* ESP-NOW upload reliability (docs/espnow-upload.md, "Radio measurements"): fixed on the way (S2 receive padding, repeats counted as bad, BUSY after a lost BYE, stick start time),
-  but editor driven series still ranged from 0 of 10 to 10 of 10 on the bench. Failures are single lost control messages that the editor does not repeat (8 s timeout), in
-  clusters of several uploads. Not found: why the board's replies are unacknowledged in editor driven sessions (CPython host: all acknowledged) and why `JITTER_MS` 20 / a scan dwell of
-  80 ms break the Web-bit V2 direction. Next step: let the editor repeat unanswered requests (same sequence number is dropped by the board, a repeated request would need an answer cache).
-* After a lost USB connection of the stick the editor keeps the dead port: the next upload in the same page fails at once with "Could not connect to the board" (misleading); reload fixes it.
+* ESP-NOW upload reliability (docs/espnow-upload.md, "Radio measurements"): causes found and fixed in 0.7.4 (the editor opened the stick's hop channel instead of the
+  beacon's channel; unanswered requests are repeated and answered from a board cache). Bench, real editor: 20 of 20 in a row (iot:bit stick, Web-bit V2 target), roles swapped 8 of 10
+  (two timeouts at the end of the series). Not measured: distance, other WiFi load, the origin of one channel reading of 142 seen once in an unverified beacon (the board now ignores
+  values outside 1..14).
+* A lost USB connection of the stick ends a running link with a clear message and the next upload in the same page opens the stick again (5 of 5 on the bench, hardware-test 66g).
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
 * The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.
 * Pure Python AES is slow; pre-compiled `.mpy` or `cryptolib` would help (measure first, item 62).

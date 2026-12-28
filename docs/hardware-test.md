@@ -167,6 +167,15 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
     0.7.2 runtime: 4, 4, 7 of 10 (also 6, 3, 0, 0 of 10 in later A/B runs); with the receive fixes: 9, 9, 10 of 10;
     after repeated messages stopped counting as bad: 10 and 10 of 10. The final build: 2, 8, 8 of 10, then (after the role swap below) 2 of 10; swapped roles 8 and 9 of 10. The failures are lost control messages (list in
     `docs/espnow-upload.md`).
+66g. Build 0.7.4 (2026-12-28, real editor in Chromium on the Pi, stick iot:bit, target Web-bit V2, 10 uploads per series): channel fix alone
+    7 of 10 (failures: checking a file, stopping the program, checking a file); with repeated requests 10 and 10 of 10; final build
+    (all three steps) 20 of 20 in a row (7.9 to 11.1 s per upload), roles swapped (Web-bit V2 stick, iot:bit target) 8 of 10 (failures:
+    "Timeout while restarting the board", "Timeout while greeting the board", the last two runs). Wrong access code 2 of 2 rejected
+    (4 of 4 over the whole day) and `program.py` unchanged (hash and size compared before and after). Stick lost (USB device disabled
+    for 3 s, N=3 uploads per series so the next upload runs in the same page): five series; in four the cut came at the end and run 2
+    ended "uploaded ..., but the console could not reconnect: The radio stick was unplugged or stopped answering", in one (cut 3 s after
+    the start) "The connection to the board was lost"; in all five the next upload in the same page worked at once. USB: one raw REPL
+    write of `program.py` per board (not through the editor's USB dialog), verified by reading it back, followed by a radio upload.
 66c. Wrong access code (browser profile with another code): "No board answered. Is it powered, in range and enabled for radio upload with
     this browser's access code?" after 2.1 s, `program.py` on the board unchanged (2 of 2 attempts; an earlier attempt showed "not a radio
     stick" because the stick was left at its REPL by a bench tool).

@@ -67,3 +67,6 @@ again, up to 3 times, within the same total timeout as before.
 * A replayed old `HS1` can replace a pending handshake slot; it cannot reveal or forge keys, it only makes the legitimate host retry.
 * The flood guard (20 bad messages per minute) also silences a legitimate host for the rest of that minute while someone floods
   the board. Accepted: an attacker in radio range can jam ESP-NOW anyway.
+
+Note: while a session is still open (MQTT editors send no BYE; the board ends it after 30 s of silence) a replayed request of that
+session gets the byte-identical recorded answer again, nothing runs a second time, nothing new is produced.

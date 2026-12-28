@@ -12,6 +12,8 @@ const MAX_PAYLOAD = 300;
 export const SCAN_DWELL_MS = 40;
 /** Listening time of the second scan that runs when the first one heard nothing: it also finds a board that answers slowly (ms). */
 export const SLOW_SCAN_DWELL_MS = 100;
+/** The write to the stick failed: the USB device went away. */
+const STICK_LOST = "The radio stick was unplugged or stopped answering. Plug it in again and try again.";
 const HELLO_TRIES = 3;                    // HELLO writes before the port is declared "not a radio stick"
 const HELLO_TRY_MS = 2000;                // wait for the answer to one HELLO
 
@@ -96,6 +98,8 @@ export class SerialBridge {
     private chain: Promise<unknown> = Promise.resolve();
     /** Called for every secure message the stick relays from the opened board. */
     onRx: ((mac: string, rssi: number, data: Uint8Array) => void) | null = null;
+    /** Called when the stick's USB device went away while the port was in use (set by the pipe of the running link). */
+    onLost: (() => void) | null = null;
 
     constructor(private transport: Transport, private timeoutMs = 3000) {
         transport.setDataHandler(d => this.onData(d));
@@ -123,7 +127,7 @@ export class SerialBridge {
         const run = () => new Promise<Uint8Array>((resolve, reject) => {
             const t = setTimeout(() => { this.waiter = null; reject(new BleError("The radio stick did not answer.")); }, timeoutMs);
             this.waiter = { type: type + 0x80, resolve: p => { clearTimeout(t); resolve(p); }, reject: e => { clearTimeout(t); reject(e); } };
-            this.transport.write(encodeBridgeFrame(type, payload)).catch(e => { clearTimeout(t); this.waiter = null; reject(e); });
+            this.transport.write(encodeBridgeFrame(type, payload)).catch(() => { clearTimeout(t); this.waiter = null; reject(new BleError(STICK_LOST)); });
         });
         const next = this.chain.then(run, run);
         this.chain = next.catch(() => { });

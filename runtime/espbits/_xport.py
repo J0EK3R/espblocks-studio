@@ -241,6 +241,7 @@ class Runner:
                 _sleep_ms(STEP_MS)
         finally:
             self._alive = False
+            self.running = False     # also when the loop ended by itself (no transport left): park() must not wait for it
 
     def start(self):
         """Starts the thread."""
@@ -258,7 +259,10 @@ class Runner:
         self.running = False
         waited = 0
         while self._alive and waited < wait_ms:
-            _sleep_ms(5)
+            try:
+                _sleep_ms(5)
+            except KeyboardInterrupt:
+                pass                 # a second Ctrl-C while waiting: the thread must still be gone before the REPL appears
             waited += 5
 
 
@@ -277,8 +281,10 @@ def stop_runner():
     """Stops the service thread (and forgets it) so that nothing runs in the background any more."""
     global _runner
     if _runner is not None:
-        _runner.stop()
-        _runner = None
+        try:
+            _runner.stop()
+        finally:
+            _runner = None           # forgotten even if the wait was cut short
 
 
 def park(interrupted=False):

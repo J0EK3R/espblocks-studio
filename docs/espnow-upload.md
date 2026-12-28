@@ -100,3 +100,10 @@ returned True and read back right), a wrong `config("channel")` on the target, h
 
 The editor sends an unanswered request again (identical message, 1.2 s, 3 times); the board answers a repeat from a small cache
 without running the request twice. Details and the compatibility rules: `docs/secure-channel.md`.
+
+## A lost stick and Ctrl-C (0.7.4)
+
+When the radio stick disappears (unplugged, port taken by another program) a running link ends at once with "The radio stick was
+unplugged or stopped answering"; the next upload in the same page opens the stick again, or says "The radio stick is not connected
+or is used by another program" instead of a misleading "Could not connect to the board". On the board the runner thread now clears
+`running` whenever its loop ends, and a Ctrl-C while `stop_runner()` waits for the thread no longer leaves a half-stopped runner.

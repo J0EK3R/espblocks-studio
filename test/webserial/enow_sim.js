@@ -55,8 +55,9 @@ class EnowSim {
             readable: null, writable: null,
             getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
             open() {
+                if (sim.unplugged) return Promise.reject(new DOMException("The device has been lost.", "NetworkError"));
                 this.readable = new ReadableStream({ start(c) { controller = c; } });
-                this.writable = new WritableStream({ write(chunk) { sim.written += chunk.length; return new Promise(res => sim.proc.stdin.write(Buffer.from(chunk), res)); } });
+                this.writable = new WritableStream({ write(chunk) { if (sim.unplugged) throw new DOMException("The device has been lost.", "NetworkError"); sim.written += chunk.length; return new Promise(res => sim.proc.stdin.write(Buffer.from(chunk), res)); } });
                 return Promise.resolve();
             },
             close() { return Promise.resolve(); },
@@ -64,7 +65,18 @@ class EnowSim {
         };
         this.proc.stdout.on("data", d => { try { controller && controller.enqueue(new Uint8Array(d)); } catch (e) { /* port closed */ } });
         this.port = port;
+        Object.defineProperty(this, "controller", { get: () => controller });
         return { getPorts: async () => [port], requestPort: async () => port };
+    }
+
+    /** The stick's USB cable is pulled: reads fail, writes fail, open() fails until replug(). */
+    unplug() {
+        this.unplugged = true;
+        try { this.controller.error(new DOMException("The device has been lost.", "NetworkError")); } catch (e) { /* already closed */ }
+    }
+
+    replug() {
+        this.unplugged = false;
     }
 
     dispose() {

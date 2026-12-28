@@ -16,6 +16,9 @@ type InfoPort = SerialPortLike & { getInfo?: () => PortInfo };
 
 const KEY = "espblocks.stick";
 
+/** What the user sees when the stick cannot be used (a DOMException "NetworkError" would be read as a Bluetooth problem). */
+export const STICK_GONE = "The radio stick is not connected or is used by another program. Plug it in (or close the other program) and try again.";
+
 /** The radio stick of this browser. */
 export class StickManager {
     private bridge: SerialBridge | null = null;
@@ -60,6 +63,7 @@ export class StickManager {
 
     /** Opens the stick (once) and checks that it really is a radio stick. */
     async ensure(): Promise<SerialBridge> {
+        if (this.bridge && this.transport?.lost) await this.close();      // the stick was unplugged since: open it again
         if (this.bridge) return this.bridge;
         let t: SerialTransport;
         try {
@@ -68,8 +72,10 @@ export class StickManager {
             await t.open();
         } catch (e) {
             this.onPortError(e);            // offers "Try the other USB method"
-            throw e;
+            if (e instanceof BleError) throw e;
+            throw new BleError(STICK_GONE + " (" + String((e as Error)?.message || e).slice(0, 120) + ")");
         }
+        t.onLost = () => { if (this.transport === t) { const b = this.bridge; void this.close(); b?.onLost?.(); } };       // unplugged while idle: forget it at once
         const bridge = new SerialBridge(t);
         try {
             this.info = await bridge.hello();

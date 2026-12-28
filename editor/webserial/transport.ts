@@ -33,6 +33,10 @@ export class SerialTransport implements Transport {
     private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
     private closed = false;
+    /** Called once when the port dies on its own (unplugged), not when `close()` was called. */
+    onLost: (() => void) | null = null;
+    /** True after the port died on its own. */
+    lost = false;
 
     constructor(private port: SerialPortLike, private baudRate = 115200) { }
 
@@ -52,7 +56,12 @@ export class SerialTransport implements Transport {
                 if (value && this.handler) this.handler(value);
             }
         } catch (e) {
-            // port unplugged or closed: the loop just ends
+            // port unplugged: the read fails; handled below
+        }
+        // the loop only ends by itself when the device went away (close() sets `closed` first)
+        if (!this.closed) {
+            this.lost = true;
+            this.onLost?.();
         }
     }
 

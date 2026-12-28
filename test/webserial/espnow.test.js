@@ -293,6 +293,30 @@ test("a request that is slower than the repeat time still gets the whole timeout
     assert.equal(sent.filter(x => x === "repeat").length, 3);
 });
 
+test("after the stick was unplugged the next use opens it again instead of failing on the dead port", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const first = await r.stick.ensure();
+    await first.hello();
+    r.sim.unplug();
+    await new Promise(res => setTimeout(res, 100));                 // the read loop notices
+    await assert.rejects(r.stick.ensure(), /radio stick is not connected/);   // still unplugged: a clear message, not "Could not connect to the board"
+    r.sim.replug();
+    const again = await r.stick.ensure();                           // plugged in again: a fresh connection
+    assert.notEqual(again, first);
+    assert.equal((await again.hello()).role, 1);
+});
+
+test("a link that is running when the stick is unplugged ends at once with a clear error", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
+    const link = await connectTo(r, MAC_A, 6, { timeoutMs: 5000 });
+    await link.sayHello();
+    const lostFired = new Promise(res => { link.onDisconnect = res; });
+    r.sim.unplug();
+    await lostFired;
+    assert.equal(link.connected, false);
+    await assert.rejects(link.sayHello(), /connection to the board was lost/);
+});
+
 test("plugin: discover + open, picks the board, uploads; a moved board is searched again", { timeout: 120000 }, async () => {
     const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
     const plugin = espnowPlugin({ profile: r.profile, stick: r.stick, linkOptions: { handshakeMs: 500, handshakeTries: 2, timeoutMs: 5000 } });

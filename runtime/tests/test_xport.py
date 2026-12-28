@@ -268,6 +268,29 @@ def test_runner_loop_clears_the_alive_flag_when_it_ends():
     assert t.steps == 1 and runner._alive is False
 
 
+def test_runner_loop_clears_running_when_it_ends_by_itself():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])                            # no transport: the loop ends at once
+    runner.running = True
+    runner.loop()
+    assert runner.running is False and runner._alive is False
+
+
+def test_stop_runner_survives_ctrl_c_while_waiting_and_forgets_the_runner():
+    _xport, _ = _fresh()
+    runner = _xport.Runner([])
+    runner._alive = True                                  # a step that never returns
+    _xport._runner = runner
+    calls = []
+
+    def ctrl_c(ms):
+        calls.append(ms)
+        raise KeyboardInterrupt
+    _xport._sleep_ms = ctrl_c
+    _xport.stop_runner()                                  # must not raise
+    assert runner.running is False and _xport._runner is None and calls
+
+
 def test_park_waits_while_the_runner_runs_and_stops_it_afterwards():
     _xport, _ = _fresh()
     runner = _xport.Runner([])

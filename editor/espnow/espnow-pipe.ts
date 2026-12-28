@@ -13,6 +13,7 @@ export class StickPipe implements MessagePipe {
     /** Locks the stick on the board's channel. */
     async open(): Promise<void> {
         this.bridge.onRx = (mac, _rssi, data) => { if (mac === this.mac) this.onMessage?.(data); };
+        this.bridge.onLost = () => this.onClose?.();                 // the stick was unplugged: the link ends at once
         await this.bridge.open(this.mac, this.channel);
     }
 
@@ -23,6 +24,7 @@ export class StickPipe implements MessagePipe {
 
     close(): void {
         this.bridge.onRx = null;
+        this.bridge.onLost = null;
         void this.bridge.close(this.mac).catch(() => { });
     }
 }

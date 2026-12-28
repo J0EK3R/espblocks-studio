@@ -13,7 +13,13 @@ HAS_OLED = False
 HAS_SOUND = False
 TRANSPORTS = ("espnow", "mqtt")   # wireless upload transports the hardware can run (names of runtime/espbits/_xport.py)
 HAS_BLE = "ble" in TRANSPORTS   # kept for the Bluetooth code and docs
-MATRIX = (5, 5)         # columns, rows; pixel index = y * 5 + x (row by row, UNVERIFIED wiring order)
+MATRIX = (5, 5)         # columns, rows; the logical index is y * 5 + x everywhere (blocks, trace, simulator)
+# Wiring order of the strip: column by column starting at the top right, going down (vendor "5*5 LED Sequential List",
+# front view, edge connector down; rows top to bottom: 20 15 10 5 0 / 21 16 11 6 1 / ... / 24 19 14 9 4).
+# Confirmed on a real board (camera check 2026-12-28, raw neopixel write: pixel 0 top right, 4 bottom right, 20 top left). led._show() applies it via _board.matrix_perm().
+MATRIX_ORDER = "cols"
+MATRIX_FLIP_X = True
+MATRIX_FLIP_Y = False
 OLED_PROBE = ()
 
 # I2C bus on the edge connector (P19 = SCL = GPIO16, P20 = SDA = GPIO15); no on-board devices

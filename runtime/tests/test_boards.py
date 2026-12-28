@@ -116,15 +116,55 @@ def test_webbit_text_scrolls_on_the_matrix_and_clears():
     assert all(p == (0, 0, 0) for p in np.px)
 
 
-def test_webbit_plot_uses_row_major_index_and_low_default_brightness():
+# Vendor "5*5 LED Sequential List" (BPI-Bit-S2), front view, edge connector down: physical strip position at
+# every matrix position, rows top to bottom. Written out by hand, not derived from the code under test.
+VENDOR_TABLE = [
+    [20, 15, 10, 5, 0],
+    [21, 16, 11, 6, 1],
+    [22, 17, 12, 7, 2],
+    [23, 18, 13, 8, 3],
+    [24, 19, 14, 9, 4],
+]
+
+
+def test_webbit_pixel_permutation_matches_the_vendor_table():
+    _use("webbitv2")
+    from espbits import _board
+    perm = _board.matrix_perm(_board.cfg())
+    assert perm == [VENDOR_TABLE[y][x] for y in range(5) for x in range(5)]
+    assert sorted(perm) == list(range(25))
+
+
+def test_webbit_led_blocks_write_through_the_pixel_order():
+    _use("webbitv2")
+    import neopixel
+    from espbits import led, basic
+    led.plot_color(0, 0, 0xFFFFFF)                      # top left of the front view = strip position 20
+    np = neopixel.NeoPixel.instances[0]
+    assert [i for i, p in enumerate(np.px) if p != (0, 0, 0)] == [20]
+    led.plot_color(4, 0, 0xFF0000)                      # top right = strip start
+    led.plot_color(4, 4, 0x00FF00)                      # bottom right = 4
+    led.plot_color(0, 4, 0x0000FF)                      # bottom left = last pixel
+    assert np.px[0] == (40, 0, 0) and np.px[4] == (0, 40, 0) and np.px[24] == (0, 0, 40)
+    led.clear()
+    assert all(p == (0, 0, 0) for p in np.px)
+    led.set_color(7, 0xFFFFFF)                          # "set LED 7" = logical (2, 1) = strip position 11
+    assert [i for i, p in enumerate(np.px) if p != (0, 0, 0)] == [VENDOR_TABLE[1][2]]
+    led.set_brightness(100)                             # brightness rewrites the frame, same positions
+    assert np.px[11] == (100, 100, 100) and sum(1 for p in np.px if p != (0, 0, 0)) == 1
+    basic.clear_screen()
+    assert all(p == (0, 0, 0) for p in np.px)
+
+
+def test_webbit_plot_uses_logical_index_and_low_default_brightness():
     _use("webbitv2")
     import neopixel
     from espbits import led
     led.plot_color(2, 1, 0xFFFFFF)
     np = neopixel.NeoPixel.instances[0]
-    assert np.px[1 * 5 + 2] == (40, 40, 40)             # brightness starts at 40
+    assert np.px[VENDOR_TABLE[1][2]] == (40, 40, 40)    # brightness starts at 40
     led.unplot(2, 1)
-    assert np.px[7] == (0, 0, 0)
+    assert np.px[VENDOR_TABLE[1][2]] == (0, 0, 0)
     assert "outside the 5x5" in support.raises(ValueError, led.plot_color, 5, 0, 1)
 
 

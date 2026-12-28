@@ -85,8 +85,10 @@ Web-bit V2 (ESP32-S2), pick *Web-bit V2* first:
 
 28. Flash (item 26a), install the runtime. `Hello` scrolls over the LED matrix in red.
 29. `show string "HELLO"`, `show number 42`, `clear screen`: readable text, scrolling speed about 100 ms per column. Plot
-    `x=0 y=0`, `x=4 y=0`, `x=0 y=4`: which corners light? Report if the matrix is wired in snake order (rows alternate) or
-    mirrored: `MATRIX` indexing in `runtime/espbits/led.py` / `boards/webbitv2.py` then needs a mapping.
+    `x=0 y=0`, `x=4 y=0`, `x=0 y=4` (edge connector down): top left, top right, bottom left must light, and `set LED 0..24` must
+    run row by row. The runtime uses the vendor order (column by column from the top right, `MATRIX_ORDER = "cols"`, flipped X,
+    `docs/pins-webbit-v2.md`); that order was confirmed with a raw `neopixel` write on 2026-12-28, but the studio runtime has not
+    shown it yet: if the corners or the text are turned or mirrored, correct `boards/webbitv2.py`.
 30. Buttons A (GPIO38) and B (GPIO33): `on button A pressed` / `B` / `A+B`; hold B while resetting: safe mode text in the console.
 31. `play tone`, melody: buzzer on GPIO17 (volume of the PWM drive).
 32. `light level`: covering the left / right sensor changes the value in the expected direction (dark = 0?); thermistor not used yet.

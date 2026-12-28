@@ -52,7 +52,7 @@ def test_pixel_orders_place_the_corner_pixels_as_documented():
 
 
 def test_boards_without_matrix_order_keep_the_identity_mapping():
-    for board in ("iotbit", "matrixbit", "webbitv2"):
+    for board in ("iotbit", "matrixbit"):
         _use(board)
         from espbits import _board
         assert _board.matrix_perm(_board.cfg()) is None

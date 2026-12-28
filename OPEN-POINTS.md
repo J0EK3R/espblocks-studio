@@ -7,7 +7,7 @@
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.
 * Phase 2 (Super:bit, external NeoPixel, WiFi / MQTT, edge pins) is implemented but nothing ran on real hardware: `docs/hardware-test.md` items 13-21.
 * Phase 3 boards: Matrix-bit (GPIO numbers assumed from the iot:bit / mPython design; photo of the V2.00 shows QMI8658 and MMC5983MA, OLED
-  controller still unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order, ADC2 light
+  controller still unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order is the vendor's column order from the top right (confirmed by a raw neopixel write 2026-12-28, studio runtime not run yet); ADC2 light
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
 * Fox:bit (Keyestudio FB0001): supported but unverified (`docs/pins-foxbit.md`, `docs/hardware-test.md` F1..F20). Open on hardware: IMU

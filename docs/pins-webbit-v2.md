@@ -10,7 +10,7 @@ Pin table in the runtime: `runtime/espbits/boards/webbitv2.py`; simulator profil
 
 | Function | GPIO | Status |
 | --- | --- | --- |
-| 5x5 WS2812 RGB LED matrix | GPIO18 | from the table; pixel order assumed row by row (`y * 5 + x`), **unverified** |
+| 5x5 WS2812 RGB LED matrix | GPIO18 | from the table; pixel order column by column from the top right (vendor list, see below), verified on hardware (camera check) |
 | Button A / B (active low) | GPIO38 / GPIO33 | from the table |
 | Buzzer | GPIO17 (= P0, DAC1) | from the table; driven by PWM like the iot:bit buzzer |
 | Thermistor | GPIO14 (ADC2) | no block yet |
@@ -37,6 +37,23 @@ without scrolling) and the block returns when the text has left the display. `cl
 letters are shown as capitals (5x5 font `runtime/espbits/_font5.py`, same table in `sim/font5.ts`). The LED blocks address the
 pixels: `plot x y color`, `unplot x y` (column / row 0..4), `set LED <0..24>`, `show color`, `set LED brightness`. The matrix
 starts at brightness 40 of 255 (full white is painfully bright).
+
+Pixel order: the vendor's "5*5 LED Sequential List" of the BPI-Bit-S2 (https://docs.banana-pi.org/en/BPI-Bit-S2/BananaPi_BPI-Bit-S2)
+numbers the strip column by column, starting at the top right and going down (front view, edge connector down):
+
+    20 15 10  5  0
+    21 16 11  6  1
+    22 17 12  7  2
+    23 18 13  8  3
+    24 19 14  9  4
+
+The board file sets `MATRIX_ORDER = "cols"`, `MATRIX_FLIP_X = True`, `MATRIX_FLIP_Y = False`; the logical index stays `y * 5 + x`
+(blocks, trace, simulator), `led._show()` maps it to the strip position. A test compares the mapping with this table.
+**Verified on the board** (2026-12-28, PCB V2.0.1, MicroPython v1.29.0 `ESP32_GENERIC_S2`, camera check of a raw `neopixel` write on
+GPIO18, front view, edge connector down): pixel 0 = top right, pixel 4 = bottom right, pixel 20 = top left. Flashing over native USB
+works, GPIO18 drives the matrix and the PSRAM is detected. The studio runtime itself has not run on the board yet; buttons, buzzer,
+light sensors and touch are still unverified. Further data from the vendor: the chip is an ESP32-S2FN4R2 (4 MB flash, 2 MB
+PSRAM), and the single mono LED is on GPIO0 (BOOT strapping pin; not used by the runtime).
 
 ## Flashing and upload
 

@@ -66,6 +66,8 @@
   beacon's channel; unanswered requests are repeated and answered from a board cache). Bench, real editor: 20 of 20 in a row (iot:bit stick, Web-bit V2 target), roles swapped 8 of 10
   (one lost FINISH reply, then the stale session: fixed in 0.7.5, docs/espnow-upload.md). Not measured: distance, other WiFi load, the origin of one channel reading of 142 seen once in an unverified beacon (the board now ignores
   values outside 1..14).
+* A cut during the DATA phase can leave a stale `program.py.part` when the board is reset before its 30 s idle timeout; nothing reads it, the next transfer of that file overwrites it (hardware-test 66i).
+* Web-bit V2 over USB: a second upload in the same page fails with "The device has been lost" (native USB port re-enumerates after the restart); a new page works (hardware-test 66j).
 * A lost USB connection of the stick ends a running link with a clear message and the next upload in the same page opens the stick again (5 of 5 on the bench, hardware-test 66g).
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
 * The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.

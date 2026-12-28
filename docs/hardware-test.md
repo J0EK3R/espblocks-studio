@@ -176,6 +176,25 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
     ended "uploaded ..., but the console could not reconnect: The radio stick was unplugged or stopped answering", in one (cut 3 s after
     the start) "The connection to the board was lost"; in all five the next upload in the same page worked at once. USB: one raw REPL
     write of `program.py` per board (not through the editor's USB dialog), verified by reading it back, followed by a radio upload.
+66h. Roles swapped (Web-bit V2 = stick, iot:bit = target), cause of the failures of 66g (2026-12-28, taps of the stick's USB frames, a log of
+    FINISH on the target, stick heap log): two series of the 0.7.4 build, 22 uploads (16 OK, then run 17 failed "Timeout while restarting
+    the board" and runs 18 to 22 "Timeout while greeting the board") and 25 uploads (run 1 failed, runs 2 to 25 failed the same way). In
+    both, the program was complete on the board and the target had executed FINISH (log: one entry); only its reply was lost, and the
+    board resets 300 ms after answering, so it cannot answer the repeats. The failed upload left its dead session as the page's active
+    connection, so every later upload failed at HELLO. The stick's heap is not involved (2 MB free before and after garbage collection).
+    0.7.5: 25 of 25 uploads in a row in the same roles (6.7 to 13.8 s); usual roles 12 of 12 (iot:bit stick, Web-bit V2 target). The
+    new confirmation of a lost FINISH reply was forced on the real boards (the target does not answer the first FINISH of an upload,
+    debug copy of `_bleproto.py`): 4 of 4 uploads OK, 18 to 25 s each; an earlier try with a debug bug that never answered any FINISH:
+    4 of 4 failed with "The board did not confirm the restart", the link dropped each time.
+66i. Stick lost in the middle of the DATA phase (45 KB program so the transfer takes about 10 s; USB device disabled for 3 s, 4 s after the
+    upload began; usual roles): three tries (4.9 to 7.8 s: "The connection to the board was lost" / "The radio stick did not answer"),
+    each time the old program was intact and the next upload in a new page worked; no `program.py.part` 40 s after the cut (the board
+    deletes it when the 30 s idle timeout closes the session). A first try, where the board was reset by a bench tool before that
+    timeout, left a stale `program.py.part` on the flash (it is overwritten by the next transfer of the same file and ignored otherwise).
+    Cuts that came later (three tries at 3 to 5 s with a 9 KB program) landed after the file was complete: the new program was whole.
+66j. USB through the editor's own Download path (Chromium, no radio set up in that profile): Web-bit V2 1 of 1 (file replaced, read back), iot:bit
+    2 of 2 (second program read back); a second USB upload in the same page to the Web-bit V2 failed with "The device has been lost"
+    (the native USB port re-enumerates after the board's restart; a new page works).
 66c. Wrong access code (browser profile with another code): "No board answered. Is it powered, in range and enabled for radio upload with
     this browser's access code?" after 2.1 s, `program.py` on the board unchanged (2 of 2 attempts; an earlier attempt showed "not a radio
     stick" because the stick was left at its REPL by a bench tool).

@@ -60,11 +60,13 @@
 
 ## Task 204 part A (ESP-NOW upload, Radio blocks, transport framework)
 * Nothing ran on real hardware: items 54-66 of `docs/hardware-test.md`; RAM numbers are a gate (D6).
-* ESP-NOW service thread and soft reboot (measured 2026-12-28 on the iot:bit, fixed in 0.7.2 by stopping the thread on Ctrl-C, docs/espnow-upload.md): not yet
-  verified on the Web-bit V2. That board froze twice after steps that end in a soft reboot (USB lost at the kernel level; later console deaf, radio answered a few
-  messages, uploads timed out at "checking a file" / "storing data"); a hardware watchdog (`machine.WDT` 20 s, fed from a `Timer`) reset it once from a
-  deliberate deadlock, but the board was not usable afterwards. Suspected: the file system after an interrupted write, not proven. Needs a hardware reset and a
-  retest; the 10-upload proof, the USB-download-while-enabled check and the role swap are still open.
+* ESP-NOW service thread and soft reboot (measured 2026-12-28 on the iot:bit, fixed in 0.7.2 by stopping the thread on Ctrl-C, docs/espnow-upload.md): the Web-bit V2
+  (flash erased and reflashed) did 20 of 20 USB sessions with restart without a hang. The two hangs of the old board were not reproduced; cause unknown.
+* ESP-NOW upload reliability (docs/espnow-upload.md, "Radio measurements"): fixed on the way (S2 receive padding, repeats counted as bad, BUSY after a lost BYE, stick start time),
+  but editor driven series still ranged from 0 of 10 to 10 of 10 on the bench. Failures are single lost control messages that the editor does not repeat (8 s timeout), in
+  clusters of several uploads. Not found: why the board's replies are unacknowledged in editor driven sessions (CPython host: all acknowledged) and why `JITTER_MS` 20 / a scan dwell of
+  80 ms break the Web-bit V2 direction. Next step: let the editor repeat unanswered requests (same sequence number is dropped by the board, a repeated request would need an answer cache).
+* After a lost USB connection of the stick the editor keeps the dead port: the next upload in the same page fails at once with "Could not connect to the board" (misleading); reload fixes it.
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
 * The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.
 * Pure Python AES is slow; pre-compiled `.mpy` or `cryptolib` would help (measure first, item 62).

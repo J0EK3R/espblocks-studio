@@ -193,24 +193,54 @@ def test_garbage_replay_and_wrong_key_get_no_reaction():
     assert _rx(r) == []
 
 
+def _second_stick(r):
+    """A second radio stick (another editor) on the same channel: returns its core."""
+    from espbits import _enowcore
+    core = _enowcore.Core(r["air"].add(bytes.fromhex("0102030405fe"), channel=6))
+    core.ensure(6)
+    return core
+
+
 def test_second_editor_gets_busy_and_a_stale_session_is_taken_over():
     r = _rig()
     h = _connect(r)
     from espbits import _bleproto as bp
     _send(r, h, bp.frame(bp.PING))
     _replies(r, h)
+    stick2 = _second_stick(r)
     h2 = host_sim.HostChannel(MASTER, BID, cn=b"\x0a" * 16)
-    _tx(r, TARGET_MAC, 3, h2.hs1())
+    stick2.send(TARGET_MAC, bytes((0xE5, 3)) + h2.hs1())
     _step(r)
-    (m, k, body), = _rx(r)
-    assert h2.on_reply(body) == "busy"
+    stick2.poll()
+    (m, p, _), = stick2.take(0xE5)
+    assert h2.on_reply(p[2:]) == "busy"                       # another stick: the running session is protected
     # the first editor went away: after the idle time the second one is accepted and replaces it
     from espbits import _seccha
     r["t"].channel._clock = lambda: _seccha.ticks_ms() + _seccha.SESSION_IDLE_MS + 5
+    stick2.send(TARGET_MAC, bytes((0xE5, 3)) + h2.hs1())
+    _step(r)
+    stick2.poll()
+    (m, p, _), = stick2.take(0xE5)
+    assert h2.on_reply(p[2:]) == "hs2"
+    stick2.send(TARGET_MAC, bytes((0xE5, 3)) + h2.seal(bp.frame(bp.PING)))
+    _step(r)
+    stick2.poll()
+    (m, p, _), = stick2.take(0xE5)
+    assert host_sim.frames(h2.open(p[2:])) == [(0xB0, b"")]
+
+
+def test_same_stick_starts_a_new_session_at_once_after_a_lost_bye():
+    r = _rig()
+    h = _connect(r)
+    from espbits import _bleproto as bp
+    _send(r, h, bp.frame(bp.PING))
+    _replies(r, h)
+    # the editor's BYE never arrived; its next upload starts a new handshake from the same stick within the 30 s
+    h2 = host_sim.HostChannel(MASTER, BID, cn=b"\x0b" * 16)
     _tx(r, TARGET_MAC, 3, h2.hs1())
     _step(r)
     (m, k, body), = _rx(r)
-    assert h2.on_reply(body) == "hs2"
+    assert h2.on_reply(body) == "hs2"                         # no BUSY
     _send(r, h2, bp.frame(bp.PING))
     assert _replies(r, h2) == [(0xB0, b"")]
 
@@ -253,3 +283,37 @@ def test_not_started_without_a_key_or_without_memory():
 def test_webbit_board_may_run_espnow():
     r = _rig(board="webbitv2")
     assert r["t"] is not None
+
+
+def test_a_packet_the_firmware_pads_to_1468_bytes_is_cut_back_and_still_verifies():
+    r = _rig()
+    h = _connect(r)
+    from espbits import _bleproto as bp
+    envelope = h.seal(bp.frame(bp.PING))
+    # what the ESP32-S2 returned for about 7 % of the packets: the real one followed by zeros up to 1468 bytes
+    padded = bytes((0xE5, 3)) + envelope + b"\x00" * (1468 - 2 - len(envelope))
+    r["target"].esp._deliver(STICK_MAC, padded, -40)
+    _step(r)
+    assert _replies(r, h) == [(0xB0, b"")]
+
+
+def test_the_first_radio_read_of_a_service_round_waits_a_few_milliseconds():
+    r = _rig()
+    waits = []
+    real = r["target"].esp.recv
+    r["target"].esp.recv = lambda t=0: (waits.append(t), real(t))[1]
+    _step(r)
+    assert waits == [r["enow"].RX_WAIT_MS]                    # one read, nothing queued: no second call
+
+
+def test_the_beacon_tag_is_computed_once_per_body():
+    r = _rig()
+    calls = []
+    real = r["enow"]._seccha.beacon_tag
+    r["enow"]._seccha.beacon_tag = lambda *a: calls.append(1) or real(*a)
+    try:
+        first = r["t"]._beacon_packet()
+        assert r["t"]._beacon_packet() == first
+        assert calls == []                                   # start() already computed it
+    finally:
+        r["enow"]._seccha.beacon_tag = real

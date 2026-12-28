@@ -160,7 +160,25 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
 64. Radio blocks: two boards in one group exchange number / string / value; a third board in another group receives nothing; signal strength is plausible.
 65. Radio blocks and the radio upload at the same time on one board work (shared core).
 66a. Soft reboot loop: with radio upload enabled, 10 times Ctrl-C, Ctrl-D, wait 8 s: the REPL must come back every time (iot:bit: 12 of 12 with
-    the 0.7.2 runtime; before the fix it froze at the 2nd to 5th reboot). Still open on the Web-bit V2.
+    the 0.7.2 runtime; before the fix it froze at the 2nd to 5th reboot). Web-bit V2 (2026-12-28, flash erased and MicroPython 1.29.0 written
+    again): 20 of 20 USB sessions (Ctrl-C, raw REPL write of `program.py`, Ctrl-D) each followed by a radio check (19 or 20 of 20 PINGs
+    answered), no hang.
+66b. Editor driven uploads, stick iot:bit, target Web-bit V2 (10 per series, duration 6.3 to 14.9 s per successful upload):
+    0.7.2 runtime: 4, 4, 7 of 10 (also 6, 3, 0, 0 of 10 in later A/B runs); with the receive fixes: 9, 9, 10 of 10;
+    after repeated messages stopped counting as bad: 10 and 10 of 10. The final build: 2, 8, 8 of 10, then (after the role swap below) 2 of 10; swapped roles 8 and 9 of 10. The failures are lost control messages (list in
+    `docs/espnow-upload.md`).
+66c. Wrong access code (browser profile with another code): "No board answered. Is it powered, in range and enabled for radio upload with
+    this browser's access code?" after 2.1 s, `program.py` on the board unchanged (2 of 2 attempts; an earlier attempt showed "not a radio
+    stick" because the stick was left at its REPL by a bench tool).
+66d. Stick lost during an upload (the stick's USB device was disabled for 3 s with `authorized` in sysfs, 4 s after the upload began), three tries:
+    twice the upload finished anyway (17.8 s, "uploaded ... but the console could not reconnect"), once it failed ("Timeout while checking a
+    file", 9 s). The next upload in the same page failed at once with "Could not connect to the board" (stale port, message not
+    specific); a new page worked again, sometimes only after one failed run. Resetting the stick with RTS while Chrome holds the port does
+    nothing, so that is no test.
+66e. Role swap (Web-bit V2 = stick, iot:bit = target): 10 of 10 with a 80 ms scan dwell; with the final build (40 ms, repeated with 100 ms
+    when nothing is heard) 8 of 10 and 9 of 10. Swapped back afterwards: Web-bit V2 target, iot:bit stick.
+66f. CPython host through the real stick (`PING` x 300): 5, 5, 6 lost (receive fixes) against 14 to 34 before; sessions (scan, open, handshake, 5 PINGs, BYE) in a
+    loop: 25 of 25 opened.
 66. Stick serial: Chrome on Windows and Linux find the stick again after replugging; with two USB serial devices the port chooser appears.
 
 ## Phase 6: Fox:bit (docs/pins-foxbit.md) - nothing has run on real hardware

@@ -121,6 +121,27 @@ def test_second_host_gets_busy_until_the_session_is_idle():
     assert events == ["open", "close", "open"] and got[-1] == b"y"
 
 
+def test_the_same_sender_replaces_its_own_session_at_once_others_get_busy():
+    _seccha, ch, clock, sent, got, events = _rig()
+    k = _host_keys(_seccha)
+    replies = []
+    ch.receive(_seccha.build_hs1(MASTER, BID, CN), replies.append, b"stick-1")
+    ch.receive(_seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 1, b"x"), lambda m: None, b"stick-1")
+    cn2 = b"\x33" * 16
+    other = []
+    ch.receive(_seccha.build_hs1(MASTER, BID, cn2), other.append, b"stick-2")       # another sender: BUSY
+    assert other[0][1] == _seccha.BUSY
+    anon = []
+    ch.receive(_seccha.build_hs1(MASTER, BID, cn2), anon.append)                    # sender unknown: BUSY as before
+    assert anon[0][1] == _seccha.BUSY
+    same = []
+    ch.receive(_seccha.build_hs1(MASTER, BID, cn2), same.append, b"stick-1")        # same sender, no BYE before
+    assert same[0][1] == _seccha.HS2
+    k2 = _seccha.derive(MASTER, BID, cn2, same[0][22:38])
+    ch.receive(_seccha.seal(k2["enc_h2b"], k2["mac_h2b"], _seccha.DATA, 1, b"y"), lambda m: None, b"stick-1")
+    assert events == ["open", "close", "open"] and got[-1] == b"y"
+
+
 def test_repeated_hs1_repeats_the_same_hs2():
     _seccha, ch, clock, sent, got, events = _rig()
     a = _hello(_seccha, ch)
@@ -150,3 +171,31 @@ def test_flood_of_bad_messages_is_dropped_before_mac_work():
     clock[0] += _seccha.BAD_WINDOW_MS + 1
     ch.receive(_seccha.build_hs1(MASTER, BID, CN), replies.append)
     assert len(replies) == 1
+
+
+def test_repeated_authentic_messages_do_not_trip_the_bad_message_guard():
+    # the radio stick sends a message again when the ACK got lost: repeats are normal and must not silence the board
+    _seccha, ch, clock, sent, got, events = _rig()
+    k = _host_keys(_seccha)
+    _hello(_seccha, ch)
+    e1 = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 1, b"one")
+    for _ in range(_seccha.BAD_LIMIT * 3):
+        ch.receive(e1, lambda m: None)
+    e2 = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 2, b"two")
+    ch.receive(e2, lambda m: None)
+    assert got == [b"one", b"two"]                      # delivered once each, and the board still listens
+
+
+def test_a_flood_of_repeats_is_still_dropped():
+    _seccha, ch, clock, sent, got, events = _rig()
+    k = _host_keys(_seccha)
+    _hello(_seccha, ch)
+    e1 = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 1, b"one")
+    for _ in range(_seccha.DUP_LIMIT + 5):
+        ch.receive(e1, lambda m: None)
+    e2 = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 2, b"two")
+    ch.receive(e2, lambda m: None)
+    assert got == [b"one"]                              # silent until the minute is over
+    clock[0] += _seccha.BAD_WINDOW_MS + 1
+    ch.receive(e2, lambda m: None)
+    assert got == [b"one", b"two"]

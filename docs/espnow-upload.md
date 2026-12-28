@@ -33,7 +33,8 @@ host can talk to a board at a time (*BUSY*); a stuck session ends after 30 s.
 |---|---|
 | "No radio stick found" | stick not plugged in / `/bridge.json` missing / browser has no Web Serial / WebUSB |
 | board not listed | wrong access code (shown as foreign), out of range, radio upload not enabled, safe mode does not stop it but a crashed program may |
-| "busy" | another editor talks to it; wait 30 s |
+| "busy" | another radio stick talks to it; wait 30 s (the same stick takes its own session over at once) |
+| "not a radio stick" right after plugging in | the stick restarts when the port is opened and needs 3.0 to 3.7 s; the editor asks three times (0, 2, 4 s) before it gives up |
 | USB session (Download over cable, install, enable) freezes the board after the restart | fixed in 0.7.2, see below |
 
 ## USB sessions and the radio service thread
@@ -55,3 +56,33 @@ radio upload, stick setup), so the board now makes sure the thread is gone befor
 * Ctrl-C (the first byte of every USB session) ends the wait; the service thread is stopped (`Runner.stop` waits up to
   1 s for it to leave its loop) and then the REPL appears. The radio is off at the REPL until the next restart.
 * `machine.reset()` after an upload (FINISH) is unchanged.
+
+## Radio measurements (2026-12-28, iot:bit stick + Web-bit V2 target, both MicroPython v1.29.0, 2.4 GHz at the bench)
+
+What was measured and what the code does about it:
+
+* **ESP32-S2 receive padding.** `esp.recv(0)` on the Web-bit V2 returned about 5 to 8 % of the packets as a 1468 byte buffer (the packet
+  followed by zeros); the message tag did not verify and the request was dropped (CPython host driving the real stick, 300 PING
+  requests per run: 14 to 34 lost). `Core.poll` cuts the zero padding off packets longer than 250 bytes and the service round waits 5 ms
+  for its first packet (`RX_WAIT_MS`); the same runs then lost 5 to 9 of 300. A longer wait on the stick side (2 ms in `Bridge.pump`)
+  made it much worse (up to 285 of 300 lost) and was removed.
+* **Repeated messages are not "bad".** The stick sends a message again when the board's radio ACK is lost, so a healthy session produces
+  repeats. They were counted as bad messages; 20 of them within one minute (`BAD_LIMIT`) made the board ignore everything until the
+  minute was over (editor: several uploads in a row failed with "Timeout while greeting the board"). Authentic repeats now only count
+  against a separate, much higher limit (`DUP_LIMIT`, 600 per minute).
+* **BUSY after a lost BYE.** A BYE that did not arrive locked the same stick out for 30 s (in a loop of 25 sessions, sessions 14 to 22 got
+  BUSY). A new handshake from the sender of the established session now replaces that session at once (25 of 25 sessions open
+  afterwards); another stick still gets BUSY.
+* **Stick start time.** The stick answers HELLO 3.0 to 3.7 s after the port was opened (the USB serial chip resets it); the editor gave up
+  after one try of 3 s ("not a radio stick"). HELLO is now tried three times, 2 s each.
+* **Slow beacon answers.** A scan listens 40 ms per channel; the iot:bit computed the beacon tag (a pure Python HMAC) for every probe and
+  answered late, so a Web-bit V2 stick found it in 0 of 10 scans. The beacon is now computed once per body; still only 2 of 12 scans
+  heard it with a 40 ms dwell (12 of 12 with 80 ms), so a scan that heard nothing is repeated once with a 100 ms dwell.
+* **`JITTER_MS` must stay 100.** With 20 or 30 ms the Web-bit V2 target failed almost every editor-driven upload (1 of 20 and 0 of 36 OK, its
+  replies unacknowledged in the one trace taken, mostly "Timeout while greeting"); with 100 ms and otherwise identical code 9 of 10. Cause not found.
+  A scan dwell of 80 ms (instead of 40) did the same to that direction (9 of 20 OK instead of about 90 %).
+
+Editor driven uploads (`program.py` of one letter, about 10 s each), stick = iot:bit, target = Web-bit V2: see `docs/hardware-test.md`
+items 66b to 66f for the run lists. They are not reliable yet: series ranged from 0 of 10 to 10 of 10. The failures are single
+control messages that are lost on the air (the editor waits 8 s and does not repeat them): "Timeout while checking / reading / starting /
+finishing a file", "stopping the program", "greeting".

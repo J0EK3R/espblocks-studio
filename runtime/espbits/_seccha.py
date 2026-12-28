@@ -20,6 +20,7 @@ HEAD = 6                       # ver, type, seq u32
 OVERHEAD = HEAD + TAG          # bytes an envelope adds to the plain stream bytes
 SESSION_IDLE_MS = 30000        # an established session without valid DATA for this long may be taken over
 BAD_LIMIT = 20                 # more bad messages per minute are dropped before any MAC work
+DUP_LIMIT = 600                # more repeated (authentic) messages per minute are dropped too; see _data
 BAD_WINDOW_MS = 60000
 
 try:
@@ -90,7 +91,8 @@ def build_hs1(master, bid, cn):
 class _Slot:
     """Keys and counters of one handshake (pending) or one running session (established)."""
 
-    def __init__(self, cn, bn, keys, now):
+    def __init__(self, cn, bn, keys, now, src=None):
+        self.src = src             # transport address of the host that opened it (ESP-NOW: its MAC), None when unknown
         self.cn = cn
         self.bn = bn
         self.keys = keys
@@ -120,6 +122,7 @@ class BoardChannel:
         self._pending = None
         self._est = None
         self._bad = 0
+        self._dups = 0
         self._bad_start = clock()
 
     # ---- state ----
@@ -143,32 +146,38 @@ class BoardChannel:
             self.on_close()
 
     # ---- receiving ----
-    def receive(self, msg, reply):
-        """Handles one message from the medium."""
+    def receive(self, msg, reply, src=None):
+        """Handles one message from the medium. `src` identifies the sender on the medium (ESP-NOW: the MAC) when the
+        transport knows it: the same sender may take over its own half dead session at once (see _handshake)."""
         if not self._allowed() or len(msg) < HEAD or msg[0] != VER:
             return
         ftype = msg[1]
         ok = False
         if ftype == HS1:
-            ok = self._handshake(msg, reply)
+            ok = self._handshake(msg, reply, src)
         elif ftype in (DATA, BYE):
             ok = self._data(msg)
         if not ok:
             self._count_bad()
 
     def _allowed(self):
-        """Flood guard: false while more than BAD_LIMIT bad messages arrived in the last minute."""
+        """Flood guard: false while more than BAD_LIMIT bad or DUP_LIMIT repeated messages arrived in the last minute."""
         now = self._clock()
         if ticks_diff(now, self._bad_start) > BAD_WINDOW_MS:
             self._bad = 0
+            self._dups = 0
             self._bad_start = now
-        return self._bad <= BAD_LIMIT
+        return self._bad <= BAD_LIMIT and self._dups <= DUP_LIMIT
 
     def _count_bad(self):
         self._bad += 1
 
-    def _handshake(self, msg, reply):
-        """HS1: verify, refuse (BUSY) while another session is alive, else answer with HS2 and wait for DATA."""
+    def _handshake(self, msg, reply, src=None):
+        """HS1: verify, refuse (BUSY) while another session is alive, else answer with HS2 and wait for DATA.
+
+        A session is "alive" for SESSION_IDLE_MS after its last DATA. A host whose BYE was lost (a message on the air is
+        not guaranteed to arrive) would then lock itself out for 30 s, so a new HS1 from the same sender as the
+        established session replaces it at once. The HS1 tag still proves that the sender knows the access code."""
         if len(msg) != HEAD + 16 + TAG:
             return False
         cn = bytes(msg[HEAD:HEAD + 16])
@@ -178,11 +187,12 @@ class BoardChannel:
         if self._pending is not None and self._pending.cn == cn:
             reply(self._pending.hs2)               # the host repeated its HS1: our HS2 was lost
             return True
-        if self._est is not None and ticks_diff(now, self._est.touched) <= SESSION_IDLE_MS:
+        same_host = src is not None and self._est is not None and self._est.src == src
+        if self._est is not None and not same_host and ticks_diff(now, self._est.touched) <= SESSION_IDLE_MS:
             reply(bytes((VER, BUSY)) + _u32(0) + cn + tag16(self._k_hs, b"busy", self.bid.encode(), cn))
             return True
         bn = self._rand(16)
-        slot = _Slot(cn, bn, derive(self.master, self.bid, cn, bn), now)
+        slot = _Slot(cn, bn, derive(self.master, self.bid, cn, bn), now, src)
         slot.hs2 = bytes((VER, HS2)) + _u32(0) + cn + bn + tag16(self._k_hs, b"hs2", self.bid.encode(), cn, bn)
         self._pending = slot                       # an unused pending slot is harmless: it is replaced by the next HS1
         reply(slot.hs2)
@@ -199,7 +209,11 @@ class BoardChannel:
                 continue
             ftype, seq, plain = r
             if seq <= slot.last_in:
-                return False                       # replayed or reordered
+                # Replayed or reordered, but authentic. Not "bad": the radio stick sends a message again when the board's
+                # ACK got lost, so a healthy session produces repeats (measured: 20 bad messages per minute, the flood
+                # guard's limit, within one upload, after which the board ignored everything for the rest of the minute).
+                self._dups += 1
+                return True
             slot.last_in = seq
             slot.touched = self._clock()
             if name == "_pending":

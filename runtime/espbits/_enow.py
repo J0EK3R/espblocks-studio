@@ -13,6 +13,7 @@ from espbits import _enowcore, _seccha, _xport
 KIND_PROBE, KIND_BEACON, KIND_MSG = 1, 2, 3
 MAX_FRAME = 200                          # whole protocol frame per message: 2 (magic, kind) + 22 (envelope) + 200 < 250
 JITTER_MS = 100
+RX_WAIT_MS = 5                           # the service round waits this long for a packet (see _enowcore.Core.poll)
 # indirection the tests replace
 _urandom = __import__("os").urandom
 
@@ -38,6 +39,7 @@ class EspNowTransport(_xport.Transport):
         self._peer = None                # MAC of the host of the established session
         self._cur = None                 # MAC of the message being handled
         self._beacons = []               # (due ms, mac) answers waiting for their jitter
+        self._beacon_cache = (None, None)  # (body, packet): the tag is an HMAC, computed once per body
 
     def start(self, host):
         """Starts the radio interface and the secure channel."""
@@ -50,6 +52,7 @@ class EspNowTransport(_xport.Transport):
         ch.on_open = self._opened
         ch.on_close = self._closed
         ch.on_stream = host.session.feed
+        self._beacon_packet()            # warm the cache: the first probe is answered as fast as the later ones
 
     def _opened(self):
         self._peer = self._cur
@@ -76,17 +79,28 @@ class EspNowTransport(_xport.Transport):
 
     def step(self, now):
         """Service round: packets, delayed beacons, timeouts, console."""
-        self.core.poll()
+        self.core.poll(RX_WAIT_MS)
         for mac, pkt, _rssi in self.core.take(_enowcore.MAGIC_UPLOAD):
             if len(pkt) >= 6 and pkt[1] == KIND_PROBE:
                 self._beacons.append((now + _urandom(1)[0] * JITTER_MS // 255, mac))
             elif len(pkt) > 2 and pkt[1] == KIND_MSG:
                 self._cur = mac
-                self.channel.receive(pkt[2:], lambda m, to=mac: self.core.send(to, bytes((_enowcore.MAGIC_UPLOAD, KIND_MSG)) + m))
+                self.channel.receive(pkt[2:], lambda m, to=mac: self.core.send(to, bytes((_enowcore.MAGIC_UPLOAD, KIND_MSG)) + m), mac)
         self._answer_probes(now)
         self.channel.poll()
         self.host.session.poll()
         _xport.drain_console(self, self.host)
+
+    def _beacon_packet(self):
+        """The beacon packet; the tag (a pure Python HMAC, tens of ms on an ESP32) is only recomputed when the body changed.
+
+        A scan listens 40 ms per channel after its probe, so a board that is slow to answer is not found (iot:bit as
+        target, Web:Bit V2 as stick: 0 of 10 scans found it before this cache)."""
+        body = beacon_body(self.board, self.cfg_name, self.host.hooks.runtime_version(), self.core.channel())
+        if self._beacon_cache[0] != body:
+            tag = _seccha.beacon_tag(self.master, self.channel.bid, body)
+            self._beacon_cache = (body, bytes((_enowcore.MAGIC_UPLOAD, KIND_BEACON)) + body + tag)
+        return self._beacon_cache[1]
 
     def _answer_probes(self, now):
         """Sends the beacons whose jitter has passed."""
@@ -94,9 +108,7 @@ class EspNowTransport(_xport.Transport):
         if not due:
             return
         self._beacons = [b for b in self._beacons if b not in due]
-        body = beacon_body(self.board, self.cfg_name, self.host.hooks.runtime_version(), self.core.channel())
-        tag = _seccha.beacon_tag(self.master, self.channel.bid, body)
-        packet = bytes((_enowcore.MAGIC_UPLOAD, KIND_BEACON)) + body + tag
+        packet = self._beacon_packet()
         for _due, mac in due:
             self.core.send(mac, packet)
 

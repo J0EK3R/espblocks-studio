@@ -14,6 +14,7 @@ MAGIC_RADIO = 0xE6
 BROADCAST = b"\xff" * 6
 WIFI_MIN_FREE = 30000        # bytes of free heap the WiFi driver needs on top (docs/decisions.md D6); below: do not start
 QUEUE_MAX = 16               # received packets remembered per magic byte
+MAX_PACKET = 250             # ESP-NOW payload limit; a longer "packet" is a firmware artefact (see poll)
 DEFAULT_CHANNEL = 1
 
 _core = None                 # the singleton (tests replace it)
@@ -131,8 +132,13 @@ class Core:
         except (KeyError, AttributeError, TypeError):
             return None
 
-    def poll(self):
+    def poll(self, wait_ms=0):
         """Moves every received packet into the queue of its magic byte (oldest dropped when full).
+
+        `wait_ms` lets the first read wait for a packet. Measured on the ESP32-S2 (MicroPython v1.29.0, 300 requests
+        through the radio stick): reading with recv(0) returned about 7 % of the packets as a 1468 byte buffer (the real
+        packet followed by zeros), so the message tag did not verify and the request was lost; with a short wait the
+        loss fell to about 2 %. The padding is cut off here for the packets that still arrive that way.
 
         Called from the service thread, the main thread (radio.poll) and the stick loop. The list operations are not atomic
         in theory; with the interpreter lock a lost or duplicated packet is the worst case, which the protocols repair (upload
@@ -140,10 +146,14 @@ class Core:
         if not self.ready:
             return
         esp = self._radio.esp
+        wait = wait_ms
         while True:
-            mac, msg = esp.recv(0)
+            mac, msg = esp.recv(wait)
+            wait = 0                               # only the first read may wait: the rest is already queued
             if mac is None:
                 return
+            if len(msg) > MAX_PACKET:
+                msg = bytes(msg).rstrip(b"\x00")
             if len(msg) < 2:
                 continue
             q = self._queues.setdefault(msg[0], [])

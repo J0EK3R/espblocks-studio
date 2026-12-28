@@ -8,6 +8,12 @@ import { BleError } from "../upload/protocol-link";
 
 export const MAGIC = [0xE5, 0xB1];
 const MAX_PAYLOAD = 300;
+/** Listening time per channel of a normal scan (ms). */
+export const SCAN_DWELL_MS = 40;
+/** Listening time of the second scan that runs when the first one heard nothing: it also finds a board that answers slowly (ms). */
+export const SLOW_SCAN_DWELL_MS = 100;
+const HELLO_TRIES = 3;                    // HELLO writes before the port is declared "not a radio stick"
+const HELLO_TRY_MS = 2000;                // wait for the answer to one HELLO
 
 /** Request types; replies are the request + 0x80. */
 export const B = { HELLO: 1, SCAN: 2, OPEN: 3, TX: 4, CLOSE: 5, SETCHAN: 6, EXIT: 7, RX: 0xA0, BEACON: 0xA1, ERROR: 0xFF } as const;
@@ -124,14 +130,28 @@ export class SerialBridge {
         return next;
     }
 
-    /** HELLO: proves the port is a radio stick and reports its MAC and channel. */
+    /**
+     * HELLO: proves the port is a radio stick and reports its MAC and channel.
+     *
+     * Opening the port can reset the stick (the USB serial chip pulses EN), and a stick needs 3.0 to 3.7 s after a reset
+     * before it reads requests (measured on the iot:bit, MicroPython v1.29.0). A request written during that time is lost,
+     * so an unanswered HELLO is repeated: the writes happen at 0, 2 and 4 s, i.e. one of them arrives after the boot.
+     */
     async hello(): Promise<StickInfo> {
-        const p = await this.request(B.HELLO, new Uint8Array(0));
+        let p: Uint8Array | null = null;
+        for (let i = 0; !p; i++) {
+            try {
+                p = await this.request(B.HELLO, new Uint8Array(0), HELLO_TRY_MS);
+            } catch (e) {
+                // only an unanswered request is repeated; a refusal of the stick is final
+                if (i + 1 >= HELLO_TRIES || !/did not answer/.test(String((e as Error).message))) throw e;
+            }
+        }
         return { role: p[0], proto: p[1], channel: p[2], mac: macHex(p.slice(3, 9)), version: new TextDecoder().decode(p.slice(9)) };
     }
 
     /** Sweeps all channels `sweeps` times and returns every beacon heard (duplicates included). */
-    async scan(sweeps = 3, dwellMs = 40): Promise<BeaconHit[]> {
+    async scan(sweeps = 3, dwellMs = SCAN_DWELL_MS): Promise<BeaconHit[]> {
         this.beacons = [];
         await this.request(B.SCAN, new Uint8Array([sweeps, dwellMs]), sweeps * 13 * (dwellMs + 10) + 3000);
         const hits = this.beacons;

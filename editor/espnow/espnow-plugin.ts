@@ -15,7 +15,7 @@ import { LinkConnection } from "../transport/link-connection";
 import { Availability, Connection, Env, TargetEntry, TransportPlugin, TransportUi } from "../transport/registry";
 import { boardSupports } from "../transport/board-transports";
 import { StickPipe } from "./espnow-pipe";
-import { BeaconHit, SerialBridge } from "./serial-bridge";
+import { BeaconHit, SerialBridge, SLOW_SCAN_DWELL_MS } from "./serial-bridge";
 import { StickManager } from "./stick";
 
 /** Largest protocol frame per ESP-NOW message (runtime/espbits/_enow.py MAX_FRAME). */
@@ -53,7 +53,10 @@ export interface ScanResult {
 
 /** Scans through the stick and keeps the beacons that verify with `master`. */
 export async function scanBoards(bridge: SerialBridge, master: Uint8Array, sweeps = 3): Promise<ScanResult> {
-    const hits = await bridge.scan(sweeps);
+    let hits = await bridge.scan(sweeps);
+    // A board that is slow to answer a probe (measured: the iot:bit with a Web:Bit V2 as stick, 2 of 12 scans) is missed by a
+    // 40 ms dwell; a long dwell finds it but costs time and disturbed the other direction in the bench, so it is only the second try.
+    if (!hits.length) hits = await bridge.scan(sweeps, SLOW_SCAN_DWELL_MS);
     const best = new Map<string, BeaconHit>();
     for (const h of hits) { const old = best.get(h.mac); if (!old || h.rssi > old.rssi) best.set(h.mac, h); }
     const entries: TargetEntry[] = [];

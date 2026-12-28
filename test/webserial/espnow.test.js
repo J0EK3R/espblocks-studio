@@ -80,6 +80,18 @@ test("scan: lists only boards with the same access code, finds them on any chann
     assert.equal(res.foreign, 1);
 });
 
+test("a scan that heard nothing is repeated once with a longer listening time", async () => {
+    const calls = [];
+    const bridge = { scan: async (sweeps, dwell) => { calls.push([sweeps, dwell]); return []; } };
+    const res = await scanBoards(bridge, await master(), 3);
+    assert.deepEqual(calls, [[3, undefined], [3, 100]]);
+    assert.deepEqual(res.entries, []);
+    calls.length = 0;
+    bridge.scan = async (sweeps, dwell) => { calls.push(dwell); return dwell === 100 ? [] : [{ mac: "aabbccddeeff", rssi: -50, channel: 1, body: new Uint8Array(3), tag: new Uint8Array(16) }]; };
+    await scanBoards(bridge, await master(), 3);
+    assert.deepEqual(calls, [undefined]);                    // something was heard: no second scan
+});
+
 test("a port that is not a radio stick is refused with a clear message", async () => {
     const { SilentTransport } = require("./helpers");
     const port = { readable: new ReadableStream({ start() { } }), writable: new WritableStream({ write() { } }), open: async () => { }, close: async () => { }, getInfo: () => ({}) };
@@ -90,6 +102,30 @@ test("a port that is not a radio stick is refused with a clear message", async (
         await assert.rejects(stick.ensure(), /not a radio stick/);
     } finally { SerialBridge.prototype.hello = orig; }
     assert.ok(SilentTransport);
+});
+
+test("a stick that is still booting after the port was opened is found by the repeated HELLO", async () => {
+    // fake serial transport: the first two HELLO frames are lost (the stick boots), the third one is answered
+    let hellos = 0, handler = null;
+    const transport = {
+        setDataHandler: h => { handler = h; },
+        write: async data => {
+            if (data[4] !== 1) return;                                   // frame type byte of a HELLO request
+            if (++hellos === 3) handler(encodeBridgeFrame(0x81, new Uint8Array([1, 1, 6, 1, 2, 3, 4, 5, 6, ...Buffer.from("v1")])));
+        },
+        close: async () => { }
+    };
+    const info = await new SerialBridge(transport).hello();
+    assert.equal(hellos, 3);
+    assert.equal(info.role, 1);
+    assert.equal(info.mac, "010203040506");
+});
+
+test("a port that never answers HELLO is given up after three tries", async () => {
+    let hellos = 0;
+    const transport = { setDataHandler: () => { }, write: async () => { hellos++; }, close: async () => { } };
+    await assert.rejects(new SerialBridge(transport).hello(), /did not answer/);
+    assert.equal(hellos, 3);
 });
 
 test("full upload through the stick: runtime + program arrive intact, the board restarts and answers again", { timeout: 120000 }, async () => {
@@ -147,12 +183,14 @@ test("a different access code gets no answer and a clear message", async () => {
     await assert.rejects(wrong.connect(), /did not answer.*different access code/);
 });
 
-test("a second editor gets BUSY while the first session is alive", async () => {
+test("the same stick starts a new session at once while its old one is alive (a lost BYE must not lock it out)", async () => {
+    // another radio gets BUSY instead: test_enow.py (test_second_editor_gets_busy_and_a_stale_session_is_taken_over)
     const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
     const first = await connectTo(r, MAC_A, 6);
     await first.sayHello();                                  // the first DATA establishes the session on the board
-    await assert.rejects(connectTo(r, MAC_A, 6), /in use by another editor/);
-    first.disconnect();
+    const second = await connectTo(r, MAC_A, 6);             // same stick = same sender address: replaces the first session
+    await second.sayHello();
+    second.disconnect();
 });
 
 test("plugin: discover + open, picks the board, uploads; a moved board is searched again", { timeout: 120000 }, async () => {

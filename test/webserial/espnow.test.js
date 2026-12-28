@@ -219,6 +219,80 @@ test("the same stick starts a new session at once while its old one is alive (a 
     second.disconnect();
 });
 
+test("a lost request is sent again by the editor and answered once", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: [2] });     // message 1 = HS1, 2 = the HELLO request
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 5000 });
+    const t0 = Date.now();
+    await link.sayHello();
+    assert.ok(Date.now() - t0 >= 250 && Date.now() - t0 < 2500, "answered after one repeat");
+    link.disconnect();
+});
+
+test("a lost reply is answered from the board's cache when the editor repeats the request", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { loseReply: [2] });   // reply 1 = HS2, 2 = the HELLO reply
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 5000 });
+    await link.sayHello();
+    link.disconnect();
+});
+
+test("without repeats the same lost reply is a timeout (the behaviour of the old editor)", async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { loseReply: [2] });
+    const link = await connectTo(r, MAC_A, 6, { timeoutMs: 1500 });
+    await assert.rejects(link.sayHello(), /Timeout while greeting/);
+    link.disconnect();
+});
+
+test("a new editor with a board of release 0.7.3: a lost request is repaired, a lost reply still ends in the old timeout", async () => {
+    let r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { oldBoard: true, lose: [2] });
+    let link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 3000 });
+    await link.sayHello();
+    link.disconnect();
+    r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { oldBoard: true, loseReply: [2] });
+    link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 2000 });
+    await assert.rejects(link.sayHello(), /Timeout while greeting/);
+    link.disconnect();
+});
+
+test("a whole upload survives lost requests and lost replies with repeats; every file arrives once and intact", { timeout: 180000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { lose: [5, 9, 14, 22], loseReply: [4, 8, 13, 21, 30] });
+    const flash = r.targets[0].flash;
+    const bundle = buildBundle();
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 400, timeoutMs: 8000 });
+    await new Uploader(new LinkFileStore(link), "", () => { }).upload("basic.show_string('hi')\n", "iotbit", bundle);
+    for (const rel of Object.keys(bundle.files)) assert.equal(fs.readFileSync(path.join(flash, "lib/espbits", rel), "utf8"), bundle.files[rel], rel);
+    assert.equal(fs.readFileSync(path.join(flash, "program.py"), "utf8"), programHeader("iotbit") + "basic.show_string('hi')\n");
+});
+
+test("the replay window accepts a recorded answer that arrives after a newer message, once, and nothing old or seen", async () => {
+    const { SecureChannelLink: Link } = require("../../built/editor/secure/channel");
+    const link = new Link({ onMessage: null, onClose: null, open: async () => { }, send: async () => { }, close() { } }, await master(), MAC_A, "x", { maxFrame: 200 });
+    assert.equal(link.acceptSeq(1), true);
+    assert.equal(link.acceptSeq(3), true);          // 2 was lost ...
+    assert.equal(link.acceptSeq(2), true);          // ... and arrives late (the board's cached answer)
+    assert.equal(link.acceptSeq(2), false);         // once only
+    assert.equal(link.acceptSeq(3), false);
+    for (let i = 4; i <= 40; i++) link.acceptSeq(i);
+    assert.equal(link.acceptSeq(10), false);        // older than the window
+    assert.equal(link.acceptSeq(41), true);
+});
+
+test("a request that is slower than the repeat time still gets the whole timeout", async () => {
+    const { SecureChannelLink: Link } = require("../../built/editor/secure/channel");
+    // no board ever answers: the request ends after timeoutMs (not earlier), and the message was repeated 3 times
+    const sent = [];
+    const pipe = { onMessage: null, onClose: null, open: async () => { }, send: async m => { sent.push(m); }, close() { } };
+    const link = new Link(pipe, await master(), MAC_A, "x", { maxFrame: 200, timeoutMs: 1500, repeatMs: 100, handshakeMs: 10, handshakeTries: 1 });
+    link.keys = null;
+    // a link with an established session is needed: reuse the real handshake against a stub is overkill, so drive the repeat logic directly
+    link.connected = true;
+    link.repeatLast = async () => { sent.push("repeat"); return true; };
+    link.send = async () => { };
+    const t0 = Date.now();
+    await assert.rejects(link.request(0x01, new Uint8Array(0), "greeting the board"), /Timeout while greeting/);
+    assert.ok(Date.now() - t0 >= 1400, "waited the whole timeout");
+    assert.equal(sent.filter(x => x === "repeat").length, 3);
+});
+
 test("plugin: discover + open, picks the board, uploads; a moved board is searched again", { timeout: 120000 }, async () => {
     const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }]);
     const plugin = espnowPlugin({ profile: r.profile, stick: r.stick, linkOptions: { handshakeMs: 500, handshakeTries: 2, timeoutMs: 5000 } });

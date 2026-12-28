@@ -42,6 +42,13 @@ export abstract class ProtocolLink {
      * never lose a frame, so they wait the full request timeout; lossy ones (radio) lower it.
      */
     ackWaitMs: number;
+    /**
+     * Lossy transports (radio): after this many ms without a reply the request is sent again, unchanged (0 = never; byte
+     * stream transports such as USB and Bluetooth do not lose frames and keep 0).
+     */
+    repeatMs = 0;
+    /** Repeats of one request before the plain timeout takes over. */
+    maxRepeats = 3;
 
     constructor(protected timeoutMs = 20000) {
         this.ackWaitMs = timeoutMs;
@@ -51,6 +58,14 @@ export abstract class ProtocolLink {
     abstract get name(): string;
     /** Largest wire frame the editor may write in one piece. */
     abstract get maxWrite(): number;
+    /**
+     * Sends the most recent request again, byte for byte. Returns false when the transport cannot (the default).
+     * The repeat must be the identical message (the board recognises it by its sequence number and answers from a cache),
+     * never a newly sealed one.
+     */
+    protected async repeatLast(): Promise<boolean> {
+        return false;
+    }
     /** Opens the transport (connect, handshake). Must call `markOpen()` through connect(). */
     protected abstract openTransport(): Promise<void>;
     /** Closes the transport on purpose. */
@@ -149,9 +164,27 @@ export abstract class ProtocolLink {
     async request(type: number, payload: Uint8Array = new Uint8Array(0), what = "waiting for the board"): Promise<Uint8Array> {
         this.drop(f => f.type === T.ERROR);                       // stale errors of an earlier resynchronisation
         await this.send(type, payload);
-        const f = await this.take(x => x.type === replyOf(type) || x.type === T.ERROR, what);
+        const f = await this.takeReply(x => x.type === replyOf(type) || x.type === T.ERROR, what);
         if (f.type === T.ERROR) throw errorFromFrame(f);
         return f.payload;
+    }
+
+    /**
+     * Waits for the reply of the request that was just sent. On a lossy transport (`repeatMs` > 0) the identical message is
+     * sent again every `repeatMs` while nothing came back, at most `maxRepeats` times; the total wait stays `timeoutMs`
+     * (a slow request such as FILE_END on a big file must not fail earlier than without repeats).
+     */
+    private async takeReply(pred: (f: Frame) => boolean, what: string): Promise<Frame> {
+        const deadline = Date.now() + this.timeoutMs;
+        for (let sent = 0; ; sent++) {
+            const left = deadline - Date.now();
+            const last = sent >= this.maxRepeats || this.repeatMs <= 0;
+            try {
+                return await this.take(pred, what, last ? left : Math.min(left, this.repeatMs));
+            } catch (e) {
+                if (last || !(e instanceof BleError) || e.code !== TIMEOUT_CODE || !(await this.repeatLast())) throw e;
+            }
+        }
     }
 
     /** HELLO: learns frame size, nonce, salt and whether a PIN is needed. */

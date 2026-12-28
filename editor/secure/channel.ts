@@ -32,22 +32,30 @@ export interface SecureLinkOptions {
     handshakeTries?: number;
     /** Request timeout (a lost control message is not retransmitted: the caller sees a timeout and retries). */
     timeoutMs?: number;
+    /** Lossy transport: send a request again, unchanged, after this many ms without a reply (0 = never, the default). */
+    repeatMs?: number;
     /** Wait for a DATA window acknowledge before a sync frame asks for it again (a lost last frame of a window). */
     ackWaitMs?: number;
 }
+
+/** How many sequence numbers behind the newest one the board's messages are still accepted once. */
+const REPLAY_WINDOW = 16;
 
 /** A link over a MessagePipe, end to end secured. */
 export class SecureChannelLink extends ProtocolLink {
     private keys: SessionKeys | null = null;
     private out = 0;
     private lastIn = 0;
+    private seenIn = new Set<number>();                // recent board sequence numbers (replay window, see onMessage)
+    private lastSealed: Uint8Array | null = null;      // the newest request as sent, for repeatLast()
     private reply: ((m: Uint8Array) => void) | null = null;
     private opts: Required<SecureLinkOptions>;
 
     constructor(private pipe: MessagePipe, private master: Uint8Array, private bid: string, private label: string, opts: SecureLinkOptions) {
         super(opts.timeoutMs ?? 8000);
-        this.opts = { handshakeMs: 1500, handshakeTries: 4, timeoutMs: 8000, ackWaitMs: 1500, ...opts };
+        this.opts = { handshakeMs: 1500, handshakeTries: 4, timeoutMs: 8000, ackWaitMs: 1500, repeatMs: 0, ...opts };
         this.ackWaitMs = this.opts.ackWaitMs;
+        this.repeatMs = this.opts.repeatMs ?? 0;
     }
 
     get name(): string {
@@ -61,6 +69,8 @@ export class SecureChannelLink extends ProtocolLink {
     protected async openTransport(): Promise<void> {
         this.keys = null;
         this.out = this.lastIn = 0;
+        this.seenIn.clear();
+        this.lastSealed = null;
         this.pipe.onMessage = m => void this.onMessage(m);
         this.pipe.onClose = () => this.lost();
         await this.pipe.open();
@@ -100,14 +110,37 @@ export class SecureChannelLink extends ProtocolLink {
         if (this.reply) this.reply(msg);
         if (!this.keys) return;
         const r = await this.keys.open(msg);
-        if (!r || r.type !== DATA || r.seq <= this.lastIn) return;      // forged, replayed or reordered: dropped
-        this.lastIn = r.seq;
+        if (!r || r.type !== DATA || !this.acceptSeq(r.seq)) return;    // forged or replayed: dropped
         this.pushMessage(r.plain);
+    }
+
+    /**
+     * Replay window for the board's messages. The board sends a recorded answer again when we repeat a request, so an
+     * answer can arrive after a newer message (a console frame): a number is accepted once while it is within REPLAY_WINDOW
+     * of the newest one, anything older or seen before is dropped (as before, a strictly increasing counter would drop it).
+     */
+    private acceptSeq(seq: number): boolean {
+        if (seq <= this.lastIn - REPLAY_WINDOW || this.seenIn.has(seq)) return false;
+        this.seenIn.add(seq);
+        if (seq > this.lastIn) {
+            this.lastIn = seq;
+            for (const s of this.seenIn) if (s <= this.lastIn - REPLAY_WINDOW) this.seenIn.delete(s);
+        }
+        return true;
     }
 
     protected async writeBytes(bytes: Uint8Array): Promise<void> {
         if (!this.keys) throw new BleError("The secure channel is not open.");
-        await this.pipe.send(await this.keys.seal(DATA, ++this.out, bytes));
+        const sealed = await this.keys.seal(DATA, ++this.out, bytes);
+        this.lastSealed = sealed;
+        await this.pipe.send(sealed);
+    }
+
+    /** Sends the newest request once more: the same sealed bytes, so the same sequence number (never a new seal of old data). */
+    protected async repeatLast(): Promise<boolean> {
+        if (!this.keys || !this.lastSealed || !this.connected) return false;
+        try { await this.pipe.send(this.lastSealed); } catch (e) { return false; }
+        return true;
     }
 
     protected closeTransport(): void {

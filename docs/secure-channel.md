@@ -33,6 +33,27 @@ silently; 20 bad messages per minute make the board stop answering for the rest 
 One session at a time. While one is alive other hosts get `BUSY`; a session that was silent for 30 s can be taken over.
 The board beacon carries `HMAC(k_hs, "beacon" | bid | body)[:16]`, so the editor can tell boards of its own code from foreign ones.
 
+## Repeated requests (0.7.4)
+
+A radio loses messages (about 2 to 3 % of the requests of an upload on the bench), and the editor used to answer a lost request or a
+lost reply with an 8 s timeout. On a lossy transport (`repeatMs`, ESP-NOW: 1200 ms) the editor now sends a request that got no reply
+again, up to 3 times, within the same total timeout as before.
+
+* The repeat is the **identical sealed message** (same sequence number, same bytes). Nothing is sealed twice under a used sequence
+  number, so no nonce is ever reused.
+* The board keeps the sealed answers of its last 4 requests (at most 1200 bytes; per session, gone with it). A message that
+  passed the tag check but has an old sequence number is a repeat: the board sends the recorded answers again, byte for byte, at most
+  4 times per request, and runs nothing. A repeat that arrives while its request is still being processed (or any message that
+  arrives meanwhile) is ignored. A request the board never saw has no sequence number older than the newest, so the repeat is
+  simply run. A request that dropped out of the cache is not answered again (the editor's total timeout ends it as before).
+* Replay protection is unchanged: a frame from an old session does not verify under the new keys; a replayed frame of this session can
+  only make the board send an answer it already sent.
+* The editor accepts each sequence number of the board once within a window of 16 (an answer that was resent can arrive after a newer
+  console frame); older or seen numbers are dropped.
+* FINISH keeps its behaviour: the board resets, no answer is needed, a successful reconnect means success.
+* Compatibility: an old editor never repeats (the board still resends a cached answer when the radio stick repeats a message, the old
+  editor drops it as seen); a new editor with a 0.7.3 board repairs lost requests, a lost reply ends in the old timeout. USB and Bluetooth links use `repeatMs` 0.
+
 ## What it protects, and what it does not
 
 * Confidentiality, integrity and authenticity of every upload frame and of the console, replay protection inside a session.

@@ -95,3 +95,8 @@ of 25 requests (CPython host through the real stick, 29 sessions: 25 with at lea
 board's own channel was opened). It now opens the channel from the authenticated beacon body (the most frequent valid value of all
 beacons of that board); the stick's hop channel is only the fallback. Excluded as causes: `set_channel` failures (every call
 returned True and read back right), a wrong `config("channel")` on the target, heap, channels 12 / 13, a pause after the scan.
+
+## Repeated requests (0.7.4)
+
+The editor sends an unanswered request again (identical message, 1.2 s, 3 times); the board answers a repeat from a small cache
+without running the request twice. Details and the compatibility rules: `docs/secure-channel.md`.

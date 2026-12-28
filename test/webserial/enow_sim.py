@@ -36,10 +36,15 @@ from espbits import _bridge, _enow, _enowcore, _xport  # noqa: E402
 
 air = fake_espnow.Air()
 sent = [0]
+replied = [0]
+if config.get("oldBoard"):
+    # a board of release 0.7.3: it drops a repeated request without sending the answer again
+    from espbits import _seccha
+    _seccha.BoardChannel._resend = lambda self, slot, seq: None
 
 
 def air_filter(src, dst, data):
-    """Applies the configured faults to secure messages that go to a target (kind MSG, after the handshake counted too)."""
+    """Applies the configured faults (`lose` / `duplicate` / `corrupt` towards a target, `loseReply` from a target) to secure messages that go to a target (kind MSG, after the handshake counted too)."""
     if len(data) > 2 and data[0] == 0xE5 and data[1] == 3 and dst != fake_espnow.BROADCAST and src == stick_radio.mac:
         n = sent[0] = sent[0] + 1
         if n in config.get("lose", []):
@@ -50,6 +55,10 @@ def air_filter(src, dst, data):
             bad = bytearray(data)
             bad[-1] ^= 0x55
             return [bytes(bad)]
+    if len(data) > 2 and data[0] == 0xE5 and data[1] == 3 and src != stick_radio.mac:
+        n = replied[0] = replied[0] + 1                  # secure messages from a board to the stick (HS2 is number 1)
+        if n in config.get("loseReply", []):
+            return []
     return [data]
 
 

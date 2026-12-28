@@ -21,6 +21,9 @@ OVERHEAD = HEAD + TAG          # bytes an envelope adds to the plain stream byte
 SESSION_IDLE_MS = 30000        # an established session without valid DATA for this long may be taken over
 BAD_LIMIT = 20                 # more bad messages per minute are dropped before any MAC work
 DUP_LIMIT = 600                # more repeated (authentic) messages per minute are dropped too; see _data
+CACHE_ENTRIES = 4              # requests whose sealed answers are kept to be sent again (see _Slot.remember)
+CACHE_BYTES = 1200             # ... and at most this many bytes of sealed answers (RAM of an ESP32-S2)
+RESEND_MAX = 4                 # an answer is sent again at most this often per cached request
 BAD_WINDOW_MS = 60000
 
 try:
@@ -100,6 +103,28 @@ class _Slot:
         self.out = 0               # last sequence number sent to the host
         self.touched = now         # last valid DATA (or creation)
         self.hs2 = None            # the HS2 sent, repeated when the host repeats its HS1
+        self.cache = []            # [seq, [sealed answers], resends] of the last requests, oldest first
+        self.cache_bytes = 0
+
+    def remember(self, seq, answers):
+        """Keeps the sealed answers given to request `seq`, bounded by CACHE_ENTRIES and CACHE_BYTES (oldest dropped first).
+
+        The answers are stored exactly as they were sent (same sequence numbers and nonces): sending them again is not a
+        new message, it is the same message once more."""
+        size = sum(len(a) for a in answers)
+        if not answers or size > CACHE_BYTES:
+            return
+        self.cache.append([seq, answers, 0])
+        self.cache_bytes += size
+        while len(self.cache) > CACHE_ENTRIES or self.cache_bytes > CACHE_BYTES:
+            self.cache_bytes -= sum(len(a) for a in self.cache.pop(0)[1])
+
+    def lookup(self, seq):
+        """The cache entry of request `seq`, or None."""
+        for e in self.cache:
+            if e[0] == seq:
+                return e
+        return None
 
 
 class BoardChannel:
@@ -124,6 +149,8 @@ class BoardChannel:
         self._bad = 0
         self._dups = 0
         self._bad_start = clock()
+        self._busy = False         # a request is being processed right now (see _data)
+        self._rec = None           # while a request runs: the sealed answers it produces
 
     # ---- state ----
     @property
@@ -206,6 +233,10 @@ class BoardChannel:
                 continue
             r = open_envelope(slot.keys["enc_h2b"], slot.keys["mac_h2b"], msg)
             if r is None:
+                # An ESP32-S2 hands some packets over zero padded and the radio layer cuts the zeros off again; that also cuts
+                # a real zero byte at the end of the tag (1 in 256). Put one back before the message is called bad.
+                r = open_envelope(slot.keys["enc_h2b"], slot.keys["mac_h2b"], bytes(msg) + b"\x00")
+            if r is None:
                 continue
             ftype, seq, plain = r
             if seq <= slot.last_in:
@@ -213,6 +244,10 @@ class BoardChannel:
                 # ACK got lost, so a healthy session produces repeats (measured: 20 bad messages per minute, the flood
                 # guard's limit, within one upload, after which the board ignored everything for the rest of the minute).
                 self._dups += 1
+                self._resend(slot, seq)
+                return True
+            if self._busy:
+                self._dups += 1                    # a message that arrives while another is processed: never run two at once
                 return True
             slot.last_in = seq
             slot.touched = self._clock()
@@ -221,9 +256,33 @@ class BoardChannel:
             if ftype == BYE:
                 self.close()
             elif self.on_stream and plain:
-                self.on_stream(plain)
+                self._run(slot, seq, plain)
             return True
         return False
+
+    def _run(self, slot, seq, plain):
+        """Hands one request to the protocol and remembers the sealed answers it produced, so that a repeat of the request
+        (the host sends the identical message again when it heard nothing) gets the same answers without running it twice."""
+        self._busy = True
+        self._rec = []
+        try:
+            self.on_stream(plain)
+        finally:
+            rec, self._rec, self._busy = self._rec, None, False
+        if slot is self._est:
+            slot.remember(seq, rec)
+
+    def _resend(self, slot, seq):
+        """An authentic repeat of a request that was already processed: send its recorded answers once more (nothing runs again).
+
+        Only frames that passed the tag check and are older than the newest request get here, and only the recorded sealed
+        bytes go out, so a replayed frame can cause nothing but the same answer again; the number is bounded per request."""
+        entry = slot.lookup(seq) if slot is self._est else None
+        if entry is None or entry[2] >= RESEND_MAX:
+            return
+        entry[2] += 1
+        for answer in entry[1]:
+            self.send(answer)
 
     def _promote(self):
         """The first valid DATA of a fresh handshake: it becomes the session (the old one ends)."""
@@ -241,7 +300,10 @@ class BoardChannel:
         if slot is None:
             return False
         slot.out += 1
-        self.send(seal(slot.keys["enc_b2h"], slot.keys["mac_b2h"], DATA, slot.out, plain))
+        sealed = seal(slot.keys["enc_b2h"], slot.keys["mac_b2h"], DATA, slot.out, plain)
+        if self._rec is not None:
+            self._rec.append(sealed)               # an answer to the request that is running (see _run)
+        self.send(sealed)
         return True
 
 

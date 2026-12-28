@@ -199,3 +199,127 @@ def test_a_flood_of_repeats_is_still_dropped():
     clock[0] += _seccha.BAD_WINDOW_MS + 1
     ch.receive(e2, lambda m: None)
     assert got == [b"one", b"two"]
+
+
+# ---- repeated requests: the board sends the recorded answers again, it never runs a request twice ----
+
+def _echo_rig():
+    """A session whose protocol answers every request with 'ans:<request>' (and counts how often requests ran)."""
+    _seccha, ch, clock, sent, got, events = _rig()
+    k = _host_keys(_seccha)
+    ran = []
+    def on_stream(plain):
+        ran.append(plain)
+        ch.send_stream(b"ans:" + plain)
+    ch.on_stream = on_stream
+    _hello(_seccha, ch)
+    def request(seq, plain):
+        env = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, seq, plain)
+        ch.receive(env, lambda m: None)
+        return env
+    return _seccha, ch, clock, sent, ran, request, k
+
+
+def _answers(_seccha, k, sent):
+    return [_seccha.open_envelope(k["enc_b2h"], k["mac_b2h"], m) for m in sent]
+
+
+def test_a_repeated_request_gets_the_identical_answer_and_runs_once():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    env = request(1, b"one")
+    assert len(sent) == 1
+    first = sent[0]
+    ch.receive(env, lambda m: None)                     # the host heard nothing and sends the identical message again
+    assert ran == [b"one"]                              # not run again
+    assert sent == [first, first]                       # the very same sealed bytes (same sequence number, no new nonce)
+
+
+def test_a_lost_request_is_simply_run_when_the_repeat_arrives():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    request(1, b"one")
+    env2 = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 2, b"two")      # request 2 never arrived ...
+    ch.receive(env2, lambda m: None)                                                # ... the repeat is the first the board sees
+    assert ran == [b"one", b"two"] and len(sent) == 2
+
+
+def test_the_answer_cache_is_bounded_by_entries_and_evicted_requests_are_not_answered_again():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    envs = [request(i, b"r%d" % i) for i in range(1, 8)]
+    assert len(ran) == 7
+    sent.clear()
+    ch.receive(envs[0], lambda m: None)                 # request 1 was evicted (only the last CACHE_ENTRIES are kept)
+    assert sent == [] and len(ran) == 7
+    ch.receive(envs[-1], lambda m: None)                # the newest is still there
+    assert len(sent) == 1
+
+
+def test_the_answer_cache_is_bounded_by_bytes():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    big = b"x" * 200
+    for i in range(1, 12):
+        request(i, big)
+    slot = ch._est
+    assert slot.cache_bytes <= _seccha.CACHE_BYTES and len(slot.cache) <= _seccha.CACHE_ENTRIES
+    assert slot.cache_bytes == sum(len(a) for e in slot.cache for a in e[1])
+
+
+def test_a_repeat_while_the_request_is_still_running_does_not_run_it_twice():
+    _seccha, ch, clock, sent, got, events = _rig()
+    k = _host_keys(_seccha)
+    ran = []
+    holder = {}
+    def on_stream(plain):
+        ran.append(plain)
+        ch.receive(holder["env"], lambda m: None)       # the identical message arrives (another thread) while it is processed
+        ch.receive(holder["next"], lambda m: None)      # and so does the next request
+        ch.send_stream(b"ans")
+    ch.on_stream = on_stream
+    _hello(_seccha, ch)
+    holder["env"] = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 1, b"one")
+    holder["next"] = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, 2, b"two")
+    ch.receive(holder["env"], lambda m: None)
+    assert ran == [b"one"] and len(sent) == 1           # neither the repeat nor the next one ran inside the running request
+    assert not ch._busy
+
+
+def test_a_frame_replayed_from_an_old_session_gets_no_answer():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    old = request(1, b"one")
+    ch.close()
+    # a new session (other nonces) on the same board: the old session's frame does not verify, so nothing is sent
+    cn2 = bytes(range(16, 32))
+    replies = []
+    ch.receive(_seccha.build_hs1(MASTER, BID, cn2), replies.append)
+    k2 = _seccha.derive(MASTER, BID, cn2, BN)
+    ch.on_stream = lambda plain: ch.send_stream(b"ans2")
+    ch.receive(_seccha.seal(k2["enc_h2b"], k2["mac_h2b"], _seccha.DATA, 1, b"hi"), lambda m: None)
+    sent.clear()
+    ch.receive(old, lambda m: None)
+    assert sent == [] and ran == [b"one"]
+
+
+def test_a_repeat_is_answered_only_a_few_times():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    env = request(1, b"one")
+    for _ in range(20):
+        ch.receive(env, lambda m: None)
+    assert len(sent) == 1 + _seccha.RESEND_MAX
+
+
+def test_tampered_repeats_get_no_answer_and_count_as_bad():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    env = bytearray(request(1, b"one"))
+    env[7] ^= 1
+    ch.receive(bytes(env), lambda m: None)
+    assert len(sent) == 1 and ch._bad == 1
+
+
+def test_an_envelope_whose_tag_lost_a_trailing_zero_to_the_padding_cut_still_verifies():
+    _seccha, ch, clock, sent, ran, request, k = _echo_rig()
+    # find a request whose tag ends in a zero byte, then deliver it without that byte
+    for seq in range(1, 2000):
+        env = _seccha.seal(k["enc_h2b"], k["mac_h2b"], _seccha.DATA, seq, b"p")
+        if env[-1] == 0:
+            break
+    ch.receive(env[:-1], lambda m: None)
+    assert ran == [b"p"]

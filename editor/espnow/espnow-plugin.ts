@@ -20,6 +20,8 @@ import { StickManager } from "./stick";
 
 /** Largest protocol frame per ESP-NOW message (runtime/espbits/_enow.py MAX_FRAME). */
 export const ESPNOW_MAX_FRAME = 200;
+/** A request without a reply is sent again after this long (the radio loses messages; 3 repeats at most). */
+export const ESPNOW_REPEAT_MS = 1200;
 export const BOARD_NAMES = ["?", "iot:bit", "Matrix-bit", "Web-bit V2", "Fox:bit"];
 
 /** What the plugin needs. */
@@ -126,7 +128,7 @@ export function espnowPlugin(host: EspNowHost): TransportPlugin {
             const bridge = await host.stick.ensure();
             let channel = (target.data as { channel: number }).channel;
             const make = () => new SecureChannelLink(new StickPipe(bridge, target.id, channel), master, target.id, `Radio: ${target.label}`,
-                { maxFrame: ESPNOW_MAX_FRAME, ...host.linkOptions });
+                { maxFrame: ESPNOW_MAX_FRAME, repeatMs: ESPNOW_REPEAT_MS, ...host.linkOptions });
             let link = make();
             try {
                 await link.connect();

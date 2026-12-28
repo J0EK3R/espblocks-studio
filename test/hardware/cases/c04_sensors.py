@@ -27,4 +27,4 @@ def leds(board):
     board.run_file("leds_corners.py")
     p = hwlib.Camera.snap("leds_corners")
     R.add("sensors.leds", "INFO", "corners red top left, green top right, yellow below red, blue bottom right: see the picture", shot=p)
-    board.run("from espbits.api import *\nuse_board('foxbit')\nled.show_color(0)\n")
+    board.run(hwlib.BOARD_SELECT + "from espbits.api import *\nled.show_color(0)\n")

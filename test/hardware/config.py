@@ -15,6 +15,11 @@ USB_PID = int(os.environ.get("ESPB_HW_USB_PID", "0x7523"), 16)
 BOARD_ID = os.environ.get("ESPB_HW_BOARD", "foxbit")
 # JPEG snapshot URL of a camera that looks at the front of the board (optional; cases that need it are skipped).
 CAMERA_URL = os.environ.get("ESPB_HW_CAMERA_URL", "")
+# Motor case (c05) is destructive for nothing but moves hardware: it only runs when BOTH are set (e.g. M1 and S1).
+HW_MOTOR = os.environ.get("ESPB_HW_MOTOR", "")
+HW_SERVO = os.environ.get("ESPB_HW_SERVO", "")
+# JPEG snapshot URL of the camera that watches the motor and the servo (optional; the motor case then saves no frames).
+MOTOR_CAMERA_URL = os.environ.get("ESPB_HW_MOTOR_CAMERA_URL", "")
 # Output directory of one run (results.jsonl, logs, shots).
 OUT_DIR = os.environ.get("ESPB_HW_OUT", os.path.join(BENCH_DIR, "out"))
 # Directory with the built editor (built/packaged of this repository), served on localhost.

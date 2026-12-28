@@ -53,6 +53,9 @@ BUZZER_PIN = 16
 
 # Analog sensors (ESP32 ADC1, input only pins); LIGHT_ADC may be a tuple (the readings are averaged)
 LIGHT_ADC = 39
+# Light sensor ADC set-up: 11 dB attenuation, the whole u16 range maps to 0..255 (see boards/foxbit.py for the exception)
+LIGHT_ATTEN = "11DB"
+LIGHT_FULL_U16 = 65535
 SOUND_ADC = 36
 
 # Touch pads in the order of the TouchPad enum: P, Y, T, H, O, N

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -66,6 +67,10 @@ class Results:
 
 RESULTS = Results()
 
+# Board-side code that selects the board under test; MUST come first in every script that touches board pins
+# (the runtime default is the iot:bit, which gave wrong IMU / light readings on the Fox:bit).
+BOARD_SELECT = "from espbits import _board\n_board.use(%r)\n" % config.BOARD_ID
+
 
 class Camera:
     """Camera snapshots of the board front (optional)."""
@@ -84,6 +89,47 @@ class Camera:
         with urllib.request.urlopen(config.CAMERA_URL, timeout=25) as r, open(path, "wb") as f:
             f.write(r.read())
         return path
+
+
+class FrameGrabber:
+    """Background thread that saves one camera frame about every `interval` seconds while a long board script runs.
+
+    Every frame is stored as shots/<prefix>_<nnn>.jpg; `frames` lists (file, wall clock seconds at the request start,
+    seconds at the end of the download) so that a person can match them to the step markers (the camera itself lags
+    2-3 s behind reality). Failures of single downloads are recorded, not raised.
+    """
+
+    def __init__(self, url, prefix, interval=1.0):
+        self.url, self.prefix, self.interval = url, prefix, interval
+        self.frames, self.errors = [], []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self):
+        """Starts grabbing (no-op without a URL)."""
+        if self.url:
+            self._thread.start()
+
+    def stop(self):
+        """Stops the thread after the current download and returns the frame list."""
+        self._stop.set()
+        if self.url:
+            self._thread.join(timeout=40)
+        return self.frames
+
+    def _loop(self):
+        n = 0
+        while not self._stop.is_set():
+            began = time.time()
+            path = os.path.join(config.OUT_DIR, "shots", "%s_%03d.jpg" % (self.prefix, n))
+            try:
+                with urllib.request.urlopen(self.url, timeout=10) as r, open(path, "wb") as f:
+                    f.write(r.read())
+                self.frames.append((os.path.basename(path), round(began, 2), round(time.time(), 2)))
+                n += 1
+            except Exception as e:                      # a missed frame must not end the motor test
+                self.errors.append("%.1f %s" % (began, e))
+            self._stop.wait(max(0.0, self.interval - (time.time() - began)))
 
 
 class BoardError(Exception):
@@ -112,10 +158,37 @@ class Board:
             raise BoardError("script failed:\n" + out[-1500:])
         return out
 
+    def run_stream(self, code, on_line, timeout=120):
+        """Like run(), but calls on_line(text, wall_clock_seconds) for every output line while the script is running.
+
+        Used when the host must know WHEN a step of a board script happened (camera frames are matched to it).
+        Returns the whole output; raises BoardError on a traceback or timeout (the process is killed then).
+        """
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+            f.write(code)
+        env = dict(os.environ, PYTHONUNBUFFERED="1")    # mpremote must not hold lines back in a pipe buffer
+        p = subprocess.Popen([venv_bin("mpremote"), "connect", self.port, "resume", "run", f.name],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        timer = threading.Timer(timeout, p.kill)
+        timer.start()
+        lines = []
+        try:
+            for line in p.stdout:
+                lines.append(line)
+                on_line(line.rstrip("\n"), time.time())
+            p.wait()
+        finally:
+            timer.cancel()
+            os.unlink(f.name)
+        out = scrub("".join(lines))
+        if p.returncode != 0 or "Traceback" in out:
+            raise BoardError("script failed or timed out:\n" + out[-1500:])
+        return out
+
     def run_file(self, name, timeout=60, check=True):
         """Runs a script of test/hardware/board/."""
         with open(os.path.join(os.path.dirname(__file__), "board", name)) as f:
-            return self.run(f.read(), timeout, check)
+            return self.run(f.read().replace("__BOARD_ID__", config.BOARD_ID), timeout, check)
 
     def values(self, text):
         """Parses lines of the form `KEY {json}` printed by board scripts into a dict."""

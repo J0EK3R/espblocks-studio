@@ -23,4 +23,11 @@ Browser policy (needs root, remove it afterwards): `/etc/opt/chrome_for_testing/
 `{"SerialAllowUsbDevicesForUrls":[{"devices":[{"vendor_id":6790,"product_id":29987}],"urls":["http://localhost:8123"]}]}`
 
 ## Run
-`SHIP_SITE=1 test/hardware/run.sh <group or case prefix>...` (groups: basics, usb, flash, sensors; `list` prints all). Build first (`npm run build`).
+`SHIP_SITE=1 test/hardware/run.sh <group or case prefix>...` (groups: basics, usb, flash, sensors, motors; `list` prints all). Build first (`npm run build`).
+
+## Motor case (group `motors`, moves hardware)
+Only runs when both `ESPB_HW_MOTOR` (M1..M4) and `ESPB_HW_SERVO` (S1..S8) are set, so a plain run never moves anything. Optional
+`ESPB_HW_MOTOR_CAMERA_URL` (JPEG snapshot of the motor and servo): frames about once a second are saved to `shots/motors_nnn.jpg` and listed with
+timestamps next to the step markers in `results.jsonl` (INFO, judged by a person; the camera lags 2-3 s). The sequence ends with all 16 PCA9685
+channels written to (0, 0) over raw I2C, also after an error. Example:
+`ESPB_HW_MOTOR=M1 ESPB_HW_SERVO=S1 ESPB_HW_MOTOR_CAMERA_URL=http://<camera>/snapshot.jpg test/hardware/run.sh motors`

@@ -6,7 +6,8 @@
 #            M3/M4 their first one (original rule "channel > 10")
 #   servo:   pulse = 600 us + 10 us per degree, counts = int(pulse * 4096 / 20000)
 #   stepper: four phase waves shifted by a quarter period, 10.24 s per turn, B2 mirrored
-# Hardware is created on first use. Nothing here has been run on a real board yet.
+# Hardware is created on first use. Servo S1 and motor M1 were verified on a real board (2026-12-28); that board's
+# PCA9685 is a clone, so off = (0, 0) and bit 12 (full on / off) is never written (see pca9685.py).
 
 import machine
 import time
@@ -80,7 +81,7 @@ def _drive(motor, counts):
     first = MOTOR_FIRST_CHANNEL + 2 * (motor - 1)
     first_is_forward = first > 10
     drive_first = (counts >= 0) == first_is_forward
-    pair = [pca9685.FULL_OFF, pca9685.FULL_OFF]
+    pair = [pca9685.OFF, pca9685.OFF]
     pair[0 if drive_first else 1] = pca9685.duty(abs(counts))
     _write(first, pair)
 
@@ -108,7 +109,7 @@ def motor_stop_all():
     """Stops all DC motors (channels 8..15) and ends stepper moves."""
     _trace.rec("sb.motor_stop_all")
     _busy_steppers.clear()
-    _ensure().write_channels(MOTOR_FIRST_CHANNEL, [pca9685.FULL_OFF] * 8)
+    _ensure().write_channels(MOTOR_FIRST_CHANNEL, [pca9685.OFF] * 8)
 
 
 def _servo_pulse(servo, pulse_us):
@@ -157,7 +158,7 @@ def servo_off(servo):
     servo = int(servo)
     if servo < 1 or servo > 8:
         raise ValueError("servo must be S1..S8")
-    _write(servo - 1, [pca9685.FULL_OFF])
+    _write(servo - 1, [pca9685.OFF])
 
 
 def _stepper_ms(degrees):
@@ -183,7 +184,7 @@ def _stepper_start(stepper, degrees):
 def _stepper_stop(stepper):
     """De-energises the coils of a stepper."""
     _busy_steppers.discard(stepper)
-    _ensure().write_channels(MOTOR_FIRST_CHANNEL + 4 * (stepper - 1), [pca9685.FULL_OFF] * 4)
+    _ensure().write_channels(MOTOR_FIRST_CHANNEL + 4 * (stepper - 1), [pca9685.OFF] * 4)
 
 
 def stepper_degree(stepper, degrees):

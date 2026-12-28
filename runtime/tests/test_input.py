@@ -97,3 +97,23 @@ def test_shake_gesture_fires():
     input.poll()
     assert support.wait_for(lambda: seen == ["shake"])
     _sched.stop()
+
+
+def test_light_sensor_attenuation_is_per_board():
+    # regression 2026-12-28: the Fox:bit light sensor stays below 0.1 V where the ESP32 ADC is dead at 11 dB, so it is
+    # read at 0 dB with a smaller full scale; the other boards keep 11 dB and the whole u16 range.
+    machine, api, input, _sched = _setup()
+    from espbits import _board
+    _board.use("foxbit")
+    cfg = _board.cfg()
+    assert cfg.LIGHT_ATTEN == "0DB" and cfg.LIGHT_FULL_U16 == 3600
+    machine.ADC.values[39] = 5                      # measured dark
+    assert input.light_level() == 0
+    assert input._adc[39].atten_value == machine.ADC.ATTN_0DB
+    machine.ADC.values[39] = 3460                   # measured white
+    assert 240 <= input.light_level() <= 255
+    machine.ADC.values[39] = 60000                  # beyond full scale is clamped
+    assert input.light_level() == 255
+    for board in ("iotbit", "matrixbit", "webbitv2"):
+        other = __import__("espbits.boards." + board, None, None, ("x",))
+        assert other.LIGHT_ATTEN == "11DB" and other.LIGHT_FULL_U16 == 65535

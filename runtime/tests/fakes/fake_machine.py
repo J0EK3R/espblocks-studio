@@ -79,14 +79,16 @@ class PWM:
 
 
 class ADC:
+    ATTN_0DB = 0
     ATTN_11DB = 3
     values = {}
 
     def __init__(self, pin):
         self.pin = pin
+        self.atten_value = None
 
     def atten(self, a):
-        pass
+        self.atten_value = a     # remembered so that tests can check the per-board attenuation
 
     def read_u16(self):
         return ADC.values.get(self.pin.num, 0)

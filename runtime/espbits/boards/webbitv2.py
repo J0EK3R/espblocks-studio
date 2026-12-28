@@ -50,6 +50,9 @@ BUZZER_PIN = 17
 # Light sensors left (GPIO12) and right (GPIO13), both ADC2: the level is their average and
 # does not work while WiFi is on. Thermistor on GPIO14 (no block yet).
 LIGHT_ADC = (12, 13)
+# Light sensor ADC set-up: 11 dB attenuation, the whole u16 range maps to 0..255 (see boards/foxbit.py for the exception)
+LIGHT_ATTEN = "11DB"
+LIGHT_FULL_U16 = 65535
 SOUND_ADC = None
 
 # The ESP32-S2 has no P/Y/T/H/O/N pads: the six touch blocks use the touch capable edge pins

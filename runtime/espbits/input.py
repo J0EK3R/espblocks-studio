@@ -94,24 +94,30 @@ def on_gesture(gesture, handler):
     _sched.on(("gesture", gesture), handler)
 
 
-def _adc_level(pin):
-    """Reads an ADC pin scaled to 0..255."""
+def _adc_level(pin, atten="11DB", full=65535):
+    """Reads an ADC pin scaled to 0..255: u16 reading * 255 / `full`, clamped (full 65535 = //257 like before)."""
     if pin not in _adc:
         a = machine.ADC(machine.Pin(pin))
         try:
-            a.atten(machine.ADC.ATTN_11DB)
+            a.atten(getattr(machine.ADC, "ATTN_" + atten))
         except AttributeError:
             pass
         _adc[pin] = a
-    return _adc[pin].read_u16() // 257
+    v = _adc[pin].read_u16() * 255 // full
+    return 255 if v > 255 else v
 
 
 def light_level():
-    """Ambient light 0..255 (the average when the board has several light sensors)."""
-    pins = _board.cfg().LIGHT_ADC
+    """Ambient light 0..255 (the average when the board has several light sensors).
+
+    Attenuation and the full-scale reading come from the board table (LIGHT_ATTEN / LIGHT_FULL_U16): the Fox:bit
+    sensor needs 0 dB to be readable at all (hardware finding 2026-12-28).
+    """
+    cfg = _board.cfg()
+    pins = cfg.LIGHT_ADC
     if isinstance(pins, int):
-        return _adc_level(pins)
-    return sum(_adc_level(p) for p in pins) // len(pins)
+        pins = (pins,)
+    return sum(_adc_level(p, cfg.LIGHT_ATTEN, cfg.LIGHT_FULL_U16) for p in pins) // len(pins)
 
 
 def sound_level():

@@ -53,6 +53,9 @@ BUZZER_PIN = 16
 
 # Light (P4) and sound (P10) sensors
 LIGHT_ADC = 39
+# Light sensor ADC set-up: 11 dB attenuation, the whole u16 range maps to 0..255 (see boards/foxbit.py for the exception)
+LIGHT_ATTEN = "11DB"
+LIGHT_FULL_U16 = 65535
 SOUND_ADC = 36
 
 # Touch pads P, Y, T, H, O, N = P23 .. P28

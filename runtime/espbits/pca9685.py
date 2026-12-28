@@ -9,16 +9,18 @@ from espbits import _sched
 MODE1 = 0x00
 PRESCALE = 0xFE
 LED0_ON_L = 0x06        # channel n: ON_L ON_H OFF_L OFF_H
-ALL_LED_ON_L = 0xFA     # all 16 channels at once
 MODE1_SLEEP = 0x10
 MODE1_RUN = 0x00
 MODE1_RESTART_AI_ALLCALL = 0xA1     # restart | auto increment | all call
 OSC_HZ = 25000000
 CHANNELS = 16
 
-# (on, off) register pairs of a channel
-FULL_OFF = (0, 0x1000)  # full-OFF bit wins over everything
-FULL_ON = (0x1000, 0)
+# (on, off) register pair of a channel that is switched off.
+# HARDWARE FINDING 2026-12-28: the chip at 0x40 of the user's Super:bit accepts PCA9685 writes but is a clone (every
+# register reads back 0x81 / 0). On it the datasheet "full OFF" bit (bit 12 of OFF) DRIVES THE OUTPUT FULLY ON: a motor
+# kept running at full speed after motor_stop(). Writing (0, 0) stops it reliably (the original Yahboom driver does the
+# same). So the full-on / full-off flags (bit 12 of ON / OFF) are NEVER written; "off" = (0, 0), "max" = (0, 4095).
+OFF = (0, 0)
 
 
 def prescale_for(freq_hz):
@@ -32,9 +34,9 @@ def prescale_for(freq_hz):
 
 
 def duty(counts):
-    """(on, off) pair for a duty of 0..4095 of 4096 counts (0 = full off)."""
+    """(on, off) pair for a duty of 0..4095 of 4096 counts (0 = off, 4095 = the maximum; no bit 12 flags)."""
     if counts <= 0:
-        return FULL_OFF
+        return OFF
     return (0, 4095 if counts > 4095 else int(counts))
 
 
@@ -70,14 +72,16 @@ class PCA9685:
         self.all_off()
 
     def write_channels(self, first, values):
-        """Writes (on, off) pairs to consecutive channels starting at `first`."""
+        """Writes (on, off) pairs to consecutive channels starting at `first`.
+
+        One 5 byte transaction (register, ON_L, ON_H, OFF_L, OFF_H) per channel like the original driver: multi
+        channel auto increment writes are not used because the clone chip (see OFF above) is only proven with these.
+        """
         if not values or first < 0 or first + len(values) > CHANNELS:
             raise ValueError("invalid PCA9685 channel range")
-        data = [LED0_ON_L + 4 * first]
-        for on, off in values:
-            data += (on & 0xFF, on >> 8, off & 0xFF, off >> 8)
-        self._write(self.address, data)
+        for i, (on, off) in enumerate(values):
+            self._write(self.address, (LED0_ON_L + 4 * (first + i), on & 0xFF, on >> 8, off & 0xFF, off >> 8))
 
     def all_off(self):
-        """Switches all 16 channels off with one write."""
-        self._write(self.address, (ALL_LED_ON_L, 0, 0, 0, 0x10))
+        """Switches all 16 channels off by writing (0, 0) to each; the ALL_LED registers and bit 12 are not used."""
+        self.write_channels(0, [OFF] * CHANNELS)

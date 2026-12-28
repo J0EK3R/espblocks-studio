@@ -68,6 +68,11 @@ BUZZER_PIN = 33
 
 # Analog sensors on ADC1 (input only, not on the edge connector). UNVERIFIED: light polarity (F7), microphone bias (F7).
 LIGHT_ADC = 39
+# Light sensor ADC set-up. Measured on a real Fox:bit (2026-12-28): the sensor stays below 0.1 V, where the ESP32 ADC is
+# dead at 11 dB (dark ~0, white ~0), but at 0 dB it reads dark ~5 / white ~3460 (raw u16 mean). So the Fox:bit reads at
+# 0 dB and LIGHT_FULL_U16 is the raw reading that counts as 255 (readings above it are clamped).
+LIGHT_ATTEN = "0DB"
+LIGHT_FULL_U16 = 3600
 SOUND_ADC = 35
 
 # Touch pads in the order of the TouchPad enum: P, Y, T, H, O, N.

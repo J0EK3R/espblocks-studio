@@ -10,6 +10,7 @@
 // when no Web Serial is available. It also adds the header buttons "Flash firmware", "Board" (hardware chooser),
 // "Bluetooth" and "Radio".
 
+import { waitForPort } from "./usbserial/port-return";
 import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
 import { RawRepl } from "./webserial/rawrepl";
 import { Uploader } from "./webserial/uploader";
@@ -174,6 +175,7 @@ async function choosePort(): Promise<SerialPortLike> {
 
 /** Opens (or reuses) the connection and shows the console. */
 async function connect(): Promise<SerialTransport> {
+    if (restoring) await restoring;                 // the board is just coming back after its restart (see restoreUsb)
     if (transport) return transport;
     try {
         usbPort = await choosePortWithGesture();
@@ -204,13 +206,56 @@ async function choosePortWithGesture(): Promise<SerialPortLike> {
 /** Second half of connect(): remembers the open transport and shows the console. */
 function finishConnect(t: SerialTransport): SerialTransport {
     transport = t;
+    t.onLost = () => void onUsbLost(t);
+    consolePanel?.dispose();                        // a panel left over from a board that did not come back
+    // the panel acts on the CURRENT transport: a board that restarted gets a new one (restoreUsb)
     consolePanel = new ConsolePanel({
-        stop: () => void t.write(new Uint8Array([0x03, 0x03])),
-        reset: () => void (t.hardReset ? t.hardReset() : Promise.resolve()),
+        stop: () => void transport?.write(new Uint8Array([0x03, 0x03])),
+        reset: () => void (transport?.hardReset ? transport.hardReset() : Promise.resolve()),
         disconnect: () => void disconnectUsb()
     });
     consolePanel.setStatus("Board console (connected)");
     return t;
+}
+
+/** How long the editor waits for a board to show up on USB again after its restart. */
+const USB_RETURN_MS = 12000;
+/** The running attempt to get the USB connection back (connect() waits for it), or null. */
+let restoring: Promise<void> | null = null;
+
+/** The USB port died on its own (the ESP32-S2 re-enumerates when it restarts): get the same board back without a dialog. */
+function onUsbLost(t: SerialTransport): void {
+    if (transport !== t) return;                    // closed on purpose or already replaced
+    transport = null;
+    restoring = restoreUsb().finally(() => { restoring = null; });
+}
+
+/** Waits for the board's port to return (same port object, or the only one with the same USB ids) and reopens it. */
+async function restoreUsb(): Promise<void> {
+    const api = serialApi();
+    const old = usbPort;
+    if (!api || !old) { consolePanel?.setStatus("Board console (USB device lost)"); return; }
+    consolePanel?.setStatus("USB device restarting ...");
+    let reopened: SerialTransport | null = null;
+    const r = await waitForPort(api, old, async p => {
+        const t = new SerialTransport(p);
+        try { await t.open(); } catch (e) { try { await p.close(); } catch (e2) { /* ignore */ } throw e; }
+        reopened = t;
+    }, USB_RETURN_MS);
+    if (r.kind === "port" && reopened) {
+        const t: SerialTransport = reopened;
+        usbPort = r.port;
+        transport = t;
+        t.onLost = () => void onUsbLost(t);
+        t.setDataHandler(d => consolePanel?.appendBytes(d));
+        consolePanel?.setStatus("Board console (running)");
+        return;
+    }
+    usbPort = null;                                 // the next Download asks which port to use
+    consolePanel?.appendText(r.kind === "ambiguous"
+        ? "Several boards with the same USB id are plugged in and the restarted one cannot be told apart: click Download and choose the port.\n"
+        : "The board did not show up on USB again. Check the cable, then click Download.\n");
+    consolePanel?.setStatus("Board console (USB device not found)");
 }
 
 /** Closes the USB connection and removes the console. */

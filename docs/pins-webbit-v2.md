@@ -66,7 +66,15 @@ MicroPython USB serial port; the DTR/RTS auto-reset of the CH9102 boards does no
 ## USB and the restart (0.7.6)
 
 The Web-bit V2's USB port is part of the ESP32-S2, so it disappears while the board restarts after an upload. The editor notices
-that the port died, waits up to 12 s for the same board to show up in the list of ports the browser already allowed (no new
-permission dialog), reopens it and attaches the console again; the next upload in the same page works. If several boards with the
-same USB id are plugged in and the old port object is not among them, the editor does not guess: it says so and the next Download
-asks which port to use. If the board does not come back, the console says so. Boards with a USB-serial chip behave as before.
+that the port died, waits up to 12 s for the same board in the list of ports the browser already allowed (no new permission
+dialog), reopens it and attaches the console again; the next upload in the same page works.
+
+The browser only reports the USB vendor / product id of a port, not which physical board it is, so the editor is careful:
+the old port object is always accepted; a different object with the same ids is accepted only if no second board with these ids
+was ever seen since the port was chosen (counted when it was chosen, on every browser connect event and on every poll) and it
+stays the only one for 0.8 s. In every other case, and when the board does not come back, the console says so and the next
+Download asks which port to use. A second board with the same ids that is plugged in only while the first one is away cannot be
+told from the first one coming back; that case is not detectable from the browser's information. Disconnect, setting up a radio
+stick and choosing another port cancel the wait; a port opened in the meantime is closed again. Boards with a USB-serial chip
+behave as before. The two-boards-with-the-same-id cases are unit tests (`test/webserial/portreturn.test.js`) only: just one
+Web-bit V2 was available on the bench.

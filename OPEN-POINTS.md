@@ -67,7 +67,7 @@
   (one lost FINISH reply, then the stale session: fixed in 0.7.5, docs/espnow-upload.md). Not measured: distance, other WiFi load, the origin of one channel reading of 142 seen once in an unverified beacon (the board now ignores
   values outside 1..14).
 * A cut during the DATA phase can leave a stale `program.py.part` when the board is reset before its 30 s idle timeout; nothing reads it, the next transfer of that file overwrites it (hardware-test 66i).
-* Web-bit V2 over USB: the editor takes the port back after the board's restart without a dialog (0.7.6, hardware-test 66k); not tried with two Web-bit V2 boards plugged in at once (unit-tested: it asks, never switches silently), nor over WebUSB on Android.
+* Web-bit V2 over USB: the editor takes the port back after the board's restart without a dialog (0.7.6, hardware-test 66k). With two boards of the same USB id it only accepts the old port object, otherwise it asks; a second such board that appears only while the first is away looks like the first one coming back (not detectable with the browser's information; a board-unique id over the REPL would need to stop the running program, not built). Two equal boards and WebUSB on Android are unit-tested only.
 * A lost USB connection of the stick ends a running link with a clear message and the next upload in the same page opens the stick again (5 of 5 on the bench, hardware-test 66g).
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.
 * The access code lives in localStorage (as the BLE PIN); a pairing string is the only way to move it between browsers.

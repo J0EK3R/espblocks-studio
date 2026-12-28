@@ -200,6 +200,10 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
     disconnect / connect pair about 12 ms apart after the restarts and the editor reopened the port each time, one `requestPort` call
     per page. iot:bit (USB serial chip, no re-enumeration): 5 of 5, last program read back. Radio uploads in the usual roles afterwards:
     5 of 5 (8.8 to 10.7 s). With 0.7.5 the second upload in a page failed with "The device has been lost".
+66l. 0.7.6 round 5 build (same-id safety, cancellable wait): Web-bit V2 10 of 10 USB uploads in one page (one `requestPort` call); the radio
+    stick setup started 2 s after a USB upload and its restart worked (the radio-stick message appeared, the port was not held
+    afterwards; the Web-bit V2 was set up as target again and 3 of 3 radio uploads followed); iot:bit 3 of 3 USB uploads; radio uploads in the
+    usual roles 3 of 3. Only one Web-bit V2 was available, so the two-boards cases are unit tests.
 66c. Wrong access code (browser profile with another code): "No board answered. Is it powered, in range and enabled for radio upload with
     this browser's access code?" after 2.1 s, `program.py` on the board unchanged (2 of 2 attempts; an earlier attempt showed "not a radio
     stick" because the stick was left at its REPL by a bench tool).

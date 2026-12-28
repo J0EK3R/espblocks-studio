@@ -141,7 +141,9 @@ export function addHeaderButton(button: HTMLButtonElement, visible: () => boolea
 
 /** Returns the rectangles of the PXT header elements that really take space (width and height above zero). */
 function headerObstacles(): DOMRect[] {
-    const selector = "#mainmenu .left.menu .logo-button, #mainmenu #editortoggle, #mainmenu .right.menu > *, " +
+    // the editor has `.logo-button`; the home page has `.ui.item.logo` items (an empty organization item and the brand with the image);
+    // in the editor the brand item wraps `.logo-button`, so it is left out there to keep the editor layout as it was
+    const selector = "#mainmenu .left.menu .logo-button, #mainmenu .left.menu > .ui.item.logo:not(:has(.logo-button)), #mainmenu #editortoggle, #mainmenu .right.menu > *, " +
         "#mainmenu .center.menu > *:not(.editor-menuitem)";
     return Array.from(document.querySelectorAll<HTMLElement>(selector))
         .map(e => e.getBoundingClientRect())
@@ -299,6 +301,8 @@ function installEvents(): void {
     window.addEventListener("orientationchange", scheduleLayout);
     window.visualViewport?.addEventListener("resize", scheduleLayout);
     document.fonts?.ready.then(scheduleLayout);
+    // the home page logo gets its width from its image: lay out again when the image arrives (load does not bubble, so capture)
+    document.addEventListener("load", ev => { if ((ev.target as Element).closest?.("#mainmenu")) scheduleLayout(); }, true);
     // project open / close, tab switches and label changes all touch the header's DOM
     const header = document.querySelector("#mainmenu");
     const watch = new MutationObserver(scheduleLayout);

@@ -68,6 +68,8 @@ async function controls(page) {
         for (const id of ["esp-header-menu-button", "esp-version"]) add(id, document.getElementById(id));
         const logo = document.querySelector("#mainmenu .logo-button");
         if (logo) add("logo", logo);
+        // the home page has no .logo-button: its brand item (with the ESPBlocks Studio image) must not be covered either
+        document.querySelectorAll("#mainmenu .left.menu > .ui.item.logo").forEach((e, i) => { if (!e.querySelector(".logo-button")) add("homelogo-" + i, e); });
         document.querySelectorAll("#editortoggle .blocks-menuitem, #editortoggle .javascript-menuitem, #editortoggle #editordropdown").forEach((e, i) => add("toggle-" + i, e));
         document.querySelectorAll("#mainmenu .right.menu > *").forEach((e, i) => add("right-" + i, e));
         return { list: out, width: document.documentElement.clientWidth, height: window.innerHeight };
@@ -114,6 +116,12 @@ for (const [w, h] of SIZES) {
                     assert.ok(version, `${where}: version label is not visible`);
                     assert.equal(await page.locator("#esp-version").textContent(), "v" + VERSION);
                     assert.ok(version.bottom - version.top >= 28, `${where}: version label is too small to tap`);
+                    if (!editor && w >= 800) {
+                        // from 800 px on (PXT hides the brand below ~768 px), the logo image must be among the checked controls
+                        const brand = await page.evaluate(() => { const e = document.querySelector("#mainmenu .left.menu > .ui.item.logo.brand img.ui.logo"); const r = e && e.getBoundingClientRect(); return !!r && r.width > 0; });
+                        assert.ok(brand, `${where}: the home logo image is not visible`);
+                        assert.ok(names.some(n => n.startsWith("homelogo-")), `${where}: home logo not collected: ${names}`);
+                    }
                     if (editor) {
                         assert.ok(names.includes("toggle-0") && names.includes("toggle-1"), `${where}: Blocks / JavaScript toggle missing: ${names}`);
                         assert.ok(names.some(n => n.startsWith("right-")), `${where}: right header icons missing`);

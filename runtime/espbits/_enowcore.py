@@ -39,6 +39,7 @@ class Core:
         self.ready = False
         self._peers = set()
         self._queues = {}
+        self._ch = 0                 # last valid channel read back (see channel())
 
     # ---- lifecycle ----
     def ensure(self, channel=None):
@@ -76,8 +77,15 @@ class Core:
 
     # ---- channel ----
     def channel(self):
-        """The channel the interface is on (the access point's channel while connected to WiFi)."""
-        return self._radio.sta.config("channel")
+        """The channel the interface is on (the access point's channel while connected to WiFi).
+
+        A beacon body in a bench replay once showed channel 142 (the tag was not checked there; the editor verifies it now
+        before it uses the value). Whether the board read a bad value is not proven; a value outside 1..14 is replaced by the
+        last sane one anyway."""
+        ch = self._radio.sta.config("channel")
+        if 1 <= ch <= 14:
+            self._ch = ch                          # remember the last sane reading
+        return self._ch if self._ch else ch
 
     def set_channel(self, ch):
         """Moves to channel `ch`; ignored while the station is connected to an access point (the channel follows it)."""

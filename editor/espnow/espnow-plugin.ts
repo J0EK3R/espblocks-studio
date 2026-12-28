@@ -45,6 +45,18 @@ export function bars(rssi: number): string {
     return rssi >= -55 ? "||||" : rssi >= -67 ? "|||." : rssi >= -75 ? "||.." : rssi >= -85 ? "|..." : "....";
 }
 
+/**
+ * The channel to open for a board: the most frequent valid (1..13) channel among the authenticated beacon bodies; a board
+ * that reported nothing usable falls back to the channel the stick was on when it heard the board (`hop`, may be off by a few).
+ */
+export function boardChannel(reported: number[], hop: number): number {
+    const count = new Map<number, number>();
+    for (const c of reported) if (Number.isInteger(c) && c >= 1 && c <= 13) count.set(c, (count.get(c) || 0) + 1);
+    let best = hop, n = 0;
+    for (const [c, k] of count) if (k > n) { best = c; n = k; }
+    return best;
+}
+
 /** Result of one scan: verified boards and the number of boards that belong to another access code. */
 export interface ScanResult {
     entries: TargetEntry[];
@@ -57,14 +69,28 @@ export async function scanBoards(bridge: SerialBridge, master: Uint8Array, sweep
     // A board that is slow to answer a probe (measured: the iot:bit with a Web:Bit V2 as stick, 2 of 12 scans) is missed by a
     // 40 ms dwell; a long dwell finds it but costs time and disturbed the other direction in the bench, so it is only the second try.
     if (!hits.length) hits = await bridge.scan(sweeps, SLOW_SCAN_DWELL_MS);
-    const best = new Map<string, BeaconHit>();
-    for (const h of hits) { const old = best.get(h.mac); if (!old || h.rssi > old.rssi) best.set(h.mac, h); }
-    const entries: TargetEntry[] = [];
+    // Only beacons whose tag verifies are used. A board answers a probe after a random delay, so the stick has often hopped
+    // to the next channel when the beacon arrives: the channel the stick reports (`hop`) is NOT the board's channel (measured:
+    // the board on channel 1 was reported on 2 to 5, and opening that channel lost about 17 of 25 requests). The board's real
+    // channel is inside the authenticated beacon body.
+    const found = new Map<string, { hit: BeaconHit; info: NonNullable<ReturnType<typeof parseBeacon>>; channels: number[] }>();
     let foreign = 0;
-    for (const h of best.values()) {
+    const foreignMacs = new Set<string>();
+    for (const h of hits) {
         const info = parseBeacon(h.body);
-        if (!info || !(await beaconValid(master, h.mac, h.body, h.tag))) { foreign++; continue; }
-        entries.push({ id: h.mac, label: info.name, detail: `${BOARD_NAMES[info.board] || "?"}, channel ${h.channel}, signal ${bars(h.rssi)}`, data: { channel: h.channel, board: info.board } });
+        if (!info || !(await beaconValid(master, h.mac, h.body, h.tag))) { foreignMacs.add(h.mac); continue; }
+        const old = found.get(h.mac);
+        if (!old) found.set(h.mac, { hit: h, info, channels: [info.channel] });
+        else {
+            old.channels.push(info.channel);
+            if (h.rssi > old.hit.rssi) { old.hit = h; old.info = info; }       // the loudest beacon names the board and its signal
+        }
+    }
+    for (const mac of foreignMacs) if (!found.has(mac)) foreign++;
+    const entries: TargetEntry[] = [];
+    for (const [mac, f] of found) {
+        const channel = boardChannel(f.channels, f.hit.channel);
+        entries.push({ id: mac, label: f.info.name, detail: `${BOARD_NAMES[f.info.board] || "?"}, channel ${channel}, signal ${bars(f.hit.rssi)}`, data: { channel, board: f.info.board } });
     }
     entries.sort((a, b) => a.label.localeCompare(b.label));
     return { entries, foreign };

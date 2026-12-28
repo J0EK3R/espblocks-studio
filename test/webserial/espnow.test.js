@@ -10,7 +10,7 @@ const { EnowSim, PROFILE, master, tmpFlash } = require("./enow_sim");
 const { SerialBridge, BridgeParser, encodeBridgeFrame } = require("../../built/editor/espnow/serial-bridge");
 const { StickManager } = require("../../built/editor/espnow/stick");
 const { StickPipe } = require("../../built/editor/espnow/espnow-pipe");
-const { espnowPlugin, scanBoards, parseBeacon, bars } = require("../../built/editor/espnow/espnow-plugin");
+const { espnowPlugin, scanBoards, parseBeacon, bars, boardChannel } = require("../../built/editor/espnow/espnow-plugin");
 const { SecureChannelLink } = require("../../built/editor/secure/channel");
 const { ProfileStore } = require("../../built/editor/secure/profile");
 const { LinkFileStore } = require("../../built/editor/upload/linkstore");
@@ -78,6 +78,32 @@ test("scan: lists only boards with the same access code, finds them on any chann
     assert.deepEqual(res.entries.map(e => [e.id, e.label, e.data.channel]), [[MAC_A, "Desk 3", 6], [MAC_B, "Shelf", 11]]);
     assert.match(res.entries[1].detail, /Web-bit V2, channel 11/);
     assert.equal(res.foreign, 1);
+});
+
+test("the channel to open comes from the authenticated beacon body, not from the channel the stick was on", async () => {
+    const { beaconTag } = require("../../built/editor/secure/crypto");
+    const m = await master();
+    const body = ch => new Uint8Array([1, 3, ...Buffer.from("abc"), 2, ...Buffer.from("fw"), ch]);
+    const hit = async (mac, b, hop, rssi) => ({ mac, rssi, channel: hop, body: b, tag: await beaconTag(m, mac, b) });
+    // the board is on channel 1; the stick heard it while hopping on 3 (loudest), 2 and 4
+    const bridge = { scan: async () => [await hit("a1b2c3d4e5f6", body(1), 2, -60), await hit("a1b2c3d4e5f6", body(1), 3, -40), await hit("a1b2c3d4e5f6", body(1), 4, -70)] };
+    let res = await scanBoards(bridge, m, 1);
+    assert.equal(res.entries[0].data.channel, 1);
+    assert.match(res.entries[0].detail, /channel 1,/);
+    // an authentic beacon with an impossible channel (142 was seen once on the bench) loses against a valid one ...
+    bridge.scan = async () => [await hit("a1b2c3d4e5f6", body(142), 3, -30), await hit("a1b2c3d4e5f6", body(1), 3, -50)];
+    res = await scanBoards(bridge, m, 1);
+    assert.equal(res.entries[0].data.channel, 1);
+    // ... and when no beacon of the board is usable the hop channel is the fallback
+    bridge.scan = async () => [await hit("a1b2c3d4e5f6", body(142), 5, -30)];
+    res = await scanBoards(bridge, m, 1);
+    assert.equal(res.entries[0].data.channel, 5);
+    // a forged beacon (tag of another access code) is not listed
+    bridge.scan = async () => [{ ...(await hit("a1b2c3d4e5f6", body(6), 6, -30)), tag: new Uint8Array(16) }];
+    res = await scanBoards(bridge, m, 1);
+    assert.equal(res.entries.length, 0);
+    assert.equal(res.foreign, 1);
+    assert.equal(boardChannel([7, 7, 3, 0, 99], 9), 7);
 });
 
 test("a scan that heard nothing is repeated once with a longer listening time", async () => {

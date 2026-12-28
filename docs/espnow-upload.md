@@ -86,3 +86,12 @@ Editor driven uploads (`program.py` of one letter, about 10 s each), stick = iot
 items 66b to 66f for the run lists. They are not reliable yet: series ranged from 0 of 10 to 10 of 10. The failures are single
 control messages that are lost on the air (the editor waits 8 s and does not repeat them): "Timeout while checking / reading / starting /
 finishing a file", "stopping the program", "greeting".
+
+## Which channel the editor opens (0.7.4)
+
+A board answers a probe after a random delay, so the stick has usually hopped on when the beacon arrives; the channel the stick
+reports is not the board's channel. The editor took it anyway (a board on channel 1 was opened on 2 to 5) and then lost about 17
+of 25 requests (CPython host through the real stick, 29 sessions: 25 with at least one lost request against 13 of 30 when the
+board's own channel was opened). It now opens the channel from the authenticated beacon body (the most frequent valid value of all
+beacons of that board); the stick's hop channel is only the fallback. Excluded as causes: `set_channel` failures (every call
+returned True and read back right), a wrong `config("channel")` on the target, heap, channels 12 / 13, a pause after the scan.

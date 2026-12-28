@@ -317,3 +317,13 @@ def test_the_beacon_tag_is_computed_once_per_body():
         assert calls == []                                   # start() already computed it
     finally:
         r["enow"]._seccha.beacon_tag = real
+
+
+def test_a_bad_channel_reading_is_replaced_by_the_last_sane_one():
+    r = _rig()
+    core = r["stick"] and r["core"]
+    assert core.channel() == 6
+    r["stick"].sta.channel = 142                    # a reading outside 1..14 (seen once in a beacon on the bench)
+    assert core.channel() == 6
+    r["stick"].sta.channel = 11                     # a real change is followed
+    assert core.channel() == 11

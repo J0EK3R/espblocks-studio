@@ -140,15 +140,20 @@ export class Uploader {
         try {
             await work();
         } catch (e) {
-            await this.store.abort();
+            await this.abortQuietly();
             throw e;
         }
         try {
             await this.store.finish();
         } catch (e) {
-            await this.store.abort();                  // a dead link must not stay "alive": the next upload opens a new one
+            await this.abortQuietly();                 // a dead link must not stay "alive": the next upload opens a new one
             throw e;
         }
+    }
+
+    /** abort() for the error path: a failing abort must never replace the error that led here. */
+    private async abortQuietly(): Promise<void> {
+        try { await this.store.abort(); } catch (e) { /* the original error is the one to report */ }
     }
 
     /** Full upload: begin, runtime, program, optional Bluetooth switch file, finish. The caller restarts the board afterwards (USB). */

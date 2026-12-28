@@ -36,9 +36,9 @@ const isTransferError = (f: Frame) => f.type === T.ERROR && (f.payload[0] === E.
 export class LinkFileStore implements FileStore {
     /** Called with "retrying ..." style progress texts (optional). */
     onProgress: ((text: string) => void) | null = null;
-    /** Size and SHA-256 of every file this upload put on (or found on) the board, for confirmRestart(). */
     /** How long confirmRestart() keeps trying to reach the board again (tests lower it). */
     restartConfirmMs = RECONNECT_MS;
+    /** Size and SHA-256 of every file this upload put on (or found on) the board, for confirmRestart(). */
     private wanted = new Map<string, { size: number; sha: string }>();
 
     constructor(protected link: ProtocolLink) { }

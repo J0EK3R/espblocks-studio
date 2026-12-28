@@ -109,3 +109,10 @@ test("zip: archive is valid and contains the files", () => {
     assert.match(out, /print\(1\)/);
     assert.equal(crc32(new TextEncoder().encode("123456789")), 0xCBF43926);   // standard CRC-32 check value
 });
+
+test("a failing abort() does not replace the error of the failed upload", async () => {
+    const { Uploader: Up } = require("../../built/editor/webserial/uploader");
+    const store = { begin: async () => { }, abort: async () => { throw new Error("abort failed"); }, finish: async () => { throw new Error("finish failed"); } };
+    await assert.rejects(new Up(store, "", () => { }).session(async () => { throw new Error("work failed"); }), /work failed/);
+    await assert.rejects(new Up(store, "", () => { }).session(async () => { }), /finish failed/);
+});

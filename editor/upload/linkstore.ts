@@ -15,8 +15,15 @@ import { FileStore } from "./filestore";
 const MAX_RETRIES = 3;
 /** Times a silent window acknowledge is asked for again (lossy transports) before the upload fails. */
 const MAX_ACK_ASKS = 4;
+/** How long confirmRestart() keeps trying to reach the board again (it boots in about 5 s). */
+const RECONNECT_MS = 20000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+
+/** True when a STAT reply says the file exists with this size and SHA-256. */
+function statMatches(st: Uint8Array, size: number, sha: string): boolean {
+    return st[0] === 1 && readU32(st, 1) === size && Array.from(st.slice(5)).map(b => b.toString(16).padStart(2, "0")).join("") === sha;
+}
 
 /** Raised internally when the board wants the transfer to continue at another offset. */
 class Resync extends Error {
@@ -29,6 +36,10 @@ const isTransferError = (f: Frame) => f.type === T.ERROR && (f.payload[0] === E.
 export class LinkFileStore implements FileStore {
     /** Called with "retrying ..." style progress texts (optional). */
     onProgress: ((text: string) => void) | null = null;
+    /** Size and SHA-256 of every file this upload put on (or found on) the board, for confirmRestart(). */
+    /** How long confirmRestart() keeps trying to reach the board again (tests lower it). */
+    restartConfirmMs = RECONNECT_MS;
+    private wanted = new Map<string, { size: number; sha: string }>();
 
     constructor(protected link: ProtocolLink) { }
 
@@ -39,6 +50,7 @@ export class LinkFileStore implements FileStore {
     }
 
     async begin(): Promise<void> {
+        this.wanted.clear();
         await this.authenticateLink();
         await this.link.request(T.BEGIN, new Uint8Array(0), "stopping the program");
     }
@@ -59,8 +71,9 @@ export class LinkFileStore implements FileStore {
     async putText(path: string, text: string): Promise<boolean> {
         const bytes = enc.encode(text);
         const sha = await sha256Hex(bytes);
+        this.wanted.set(path, { size: bytes.length, sha });
         const st = await this.link.request(T.STAT, enc.encode(path), "checking a file");
-        if (st[0] === 1 && readU32(st, 1) === bytes.length && Array.from(st.slice(5)).map(b => b.toString(16).padStart(2, "0")).join("") === sha) return false;
+        if (statMatches(st, bytes.length, sha)) return false;
         await this.writeFile(path, bytes, sha);
         return true;
     }
@@ -128,8 +141,40 @@ export class LinkFileStore implements FileStore {
     }
 
     async finish(): Promise<void> {
-        await this.link.request(T.FINISH, new Uint8Array(0), "restarting the board");
+        try {
+            await this.link.request(T.FINISH, new Uint8Array(0), "restarting the board");
+        } catch (e) {
+            // On a lossy transport the reply may be lost while the board did restart (it resets 300 ms after answering, so it
+            // cannot answer our repeats): that is not yet a failure, find out.
+            if (!(e instanceof BleError) || e.code !== TIMEOUT_CODE || !this.link.lossy) throw e;
+            await this.confirmRestart();
+            return;
+        }
         await this.link.finishRestart();                        // the board resets about 300 ms later
+    }
+
+    /**
+     * No reply to FINISH: open a new session, check that every file of this upload is on the board (size and SHA-256 from
+     * STAT) and send FINISH again, so that the board certainly runs the new program. A board that already restarted
+     * restarts once more (about 5 s); one that never heard FINISH restarts now. Without that proof the upload fails with
+     * the reason; success is never reported on a guess.
+     */
+    private async confirmRestart(): Promise<void> {
+        this.onProgress?.("no answer to the restart request, checking the board ...");
+        this.link.disconnect();
+        try {
+            await this.link.reconnect(this.restartConfirmMs);
+            await this.authenticateLink();
+            for (const [path, w] of this.wanted) {
+                const st = await this.link.request(T.STAT, enc.encode(path), "checking a file");
+                if (!statMatches(st, w.size, w.sha)) throw new BleError(`${path} on the board is not the uploaded file.`);
+            }
+            await this.link.request(T.FINISH, new Uint8Array(0), "restarting the board");
+            await this.link.finishRestart();
+        } catch (e) {
+            this.link.disconnect();
+            throw new BleError(`The board did not confirm the restart (${e instanceof Error ? e.message : String(e)})`);
+        }
     }
 
     async abort(): Promise<void> {

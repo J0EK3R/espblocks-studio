@@ -143,7 +143,12 @@ export class Uploader {
             await this.store.abort();
             throw e;
         }
-        await this.store.finish();
+        try {
+            await this.store.finish();
+        } catch (e) {
+            await this.store.abort();                  // a dead link must not stay "alive": the next upload opens a new one
+            throw e;
+        }
     }
 
     /** Full upload: begin, runtime, program, optional Bluetooth switch file, finish. The caller restarts the board afterwards (USB). */

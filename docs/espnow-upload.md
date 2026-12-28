@@ -107,3 +107,17 @@ When the radio stick disappears (unplugged, port taken by another program) a run
 unplugged or stopped answering"; the next upload in the same page opens the stick again, or says "The radio stick is not connected
 or is used by another program" instead of a misleading "Could not connect to the board". On the board the runner thread now clears
 `running` whenever its loop ends, and a Ctrl-C while `stop_runner()` waits for the thread no longer leaves a half-stopped runner.
+
+## A lost reply to FINISH (0.7.5)
+
+Measured with the roles swapped (Web-bit V2 stick, iot:bit target; three failures in three series, taps of the stick's USB frames
+and a log on the target): the program was complete on the board, the target did receive FINISH and reset, but its reply was lost.
+The board resets 300 ms after answering, so it cannot answer the repeats (the first comes after 1.2 s); the editor reported "Timeout
+while restarting the board" and kept the dead session as the active connection, so every later upload in the same page failed with
+"Timeout while greeting the board" until the page was reloaded (series of 25 and 22 uploads: one failure, then all the rest).
+
+Now: a failed `finish()` drops the connection (the next upload opens a new one), and on a radio link a timeout of FINISH is
+confirmed instead of reported: the editor opens a new session, compares size and SHA-256 of every file of the upload with STAT and
+sends FINISH again. Success is only reported when the files are proven to be on the board and the second FINISH was answered; a
+board that already restarted restarts once more (about 5 s, only in this rare case). Otherwise the upload fails with "The board did
+not confirm the restart (...)". The board side is unchanged: no protocol change, an old board works the same.

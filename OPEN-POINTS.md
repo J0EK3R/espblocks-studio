@@ -64,7 +64,7 @@
   (flash erased and reflashed) did 20 of 20 USB sessions with restart without a hang. The two hangs of the old board were not reproduced; cause unknown.
 * ESP-NOW upload reliability (docs/espnow-upload.md, "Radio measurements"): causes found and fixed in 0.7.4 (the editor opened the stick's hop channel instead of the
   beacon's channel; unanswered requests are repeated and answered from a board cache). Bench, real editor: 20 of 20 in a row (iot:bit stick, Web-bit V2 target), roles swapped 8 of 10
-  (two timeouts at the end of the series). Not measured: distance, other WiFi load, the origin of one channel reading of 142 seen once in an unverified beacon (the board now ignores
+  (one lost FINISH reply, then the stale session: fixed in 0.7.5, docs/espnow-upload.md). Not measured: distance, other WiFi load, the origin of one channel reading of 142 seen once in an unverified beacon (the board now ignores
   values outside 1..14).
 * A lost USB connection of the stick ends a running link with a clear message and the next upload in the same page opens the stick again (5 of 5 on the bench, hardware-test 66g).
 * Unverified API behaviour: `sta.config(channel=)` with WiFi active, ESP-NOW from the service thread, stick stdin/stdout in binary mode.

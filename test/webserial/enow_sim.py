@@ -41,6 +41,19 @@ if config.get("oldBoard"):
     # a board of release 0.7.3: it drops a repeated request without sending the answer again
     from espbits import _seccha
     _seccha.BoardChannel._resend = lambda self, slot, seq: None
+drop_next_reply = [False]
+if config.get("loseFinishReply") or config.get("deadAfterFinish"):
+    # the reply to FINISH never reaches the stick (the board restarts 300 ms later and cannot answer repeats);
+    # `deadAfterFinish`: and the board does not come back at all
+    from espbits import _bleproto
+    _finish_orig = _bleproto.Session._finish
+    finish_seen = []
+
+    def _finish_lossy(self, p):
+        drop_next_reply[0] = not finish_seen          # only the first FINISH loses its reply
+        finish_seen.append(1)
+        _finish_orig(self, p)
+    _bleproto.Session._finish = _finish_lossy
 
 
 def air_filter(src, dst, data):
@@ -56,6 +69,9 @@ def air_filter(src, dst, data):
             bad[-1] ^= 0x55
             return [bytes(bad)]
     if len(data) > 2 and data[0] == 0xE5 and data[1] == 3 and src != stick_radio.mac:
+        if drop_next_reply[0]:
+            drop_next_reply[0] = False
+            return []
         n = replied[0] = replied[0] + 1                  # secure messages from a board to the stick (HS2 is number 1)
         if n in config.get("loseReply", []):
             return []
@@ -114,6 +130,10 @@ def step_targets():
     current[0] = None
     for t in targets:
         if t.restart:
+            if config.get("deadAfterFinish"):
+                air.radios.remove(t.radio)                # the board never comes back
+                targets.remove(t)
+                break
             t.boot()
 
 

@@ -69,6 +69,10 @@ export abstract class ProtocolLink {
     /** True only while request() hands its frame to writeBytes(): transports that repeat remember exactly that message
      *  (writeBytes reads and clears it before its first await, so no other frame can be mistaken for the request). */
     protected sendingRequest = false;
+    /** True when this link repeats unanswered requests, i.e. the transport loses frames. */
+    get lossy(): boolean {
+        return this.repeatMs > 0;
+    }
     /** Opens the transport (connect, handshake). Must call `markOpen()` through connect(). */
     protected abstract openTransport(): Promise<void>;
     /** Closes the transport on purpose. */

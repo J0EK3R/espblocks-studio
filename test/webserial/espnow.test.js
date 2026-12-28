@@ -275,6 +275,36 @@ test("a whole upload survives lost requests and lost replies with repeats; every
     assert.equal(fs.readFileSync(path.join(flash, "program.py"), "utf8"), programHeader("iotbit") + "basic.show_string('hi')\n");
 });
 
+test("a lost reply to FINISH is not a failure: the editor reconnects, checks the files and restarts the board again", { timeout: 120000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { loseFinishReply: true });
+    const flash = r.targets[0].flash;
+    const bundle = buildBundle();
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 400, timeoutMs: 3000 });
+    const notes = [];
+    const store = new LinkFileStore(link);
+    store.onProgress = m => notes.push(m);
+    await new Uploader(store, "", () => { }).upload("basic.show_string('hi')\n", "iotbit", bundle);
+    assert.ok(notes.some(m => /no answer to the restart request/.test(m)), "the confirmation path ran");
+    assert.equal(fs.readFileSync(path.join(flash, "program.py"), "utf8"), programHeader("iotbit") + "basic.show_string('hi')\n");
+    assert.equal(link.connected, false, "the link is closed after the restart, the next upload opens a new one");
+});
+
+test("a board that does not come back after a lost FINISH reply is reported as a failure and the link is dropped", { timeout: 120000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { deadAfterFinish: true });
+    const link = await connectTo(r, MAC_A, 6, { repeatMs: 300, timeoutMs: 1500, handshakeMs: 300, handshakeTries: 2 });
+    const store = new LinkFileStore(link);
+    store.restartConfirmMs = 3000;
+    await assert.rejects(new Uploader(store, "", () => { }).upload("basic.show_string('hi')\n", "iotbit", buildBundle()), /did not confirm the restart/);
+    assert.equal(link.connected, false);
+});
+
+test("without repeats (a transport that does not lose frames) a FINISH timeout stays a failure and drops the link", { timeout: 120000 }, async () => {
+    const r = await rig([{ mac: MAC_A, name: "Desk 3", channel: 6 }], { loseFinishReply: true });
+    const link = await connectTo(r, MAC_A, 6, { timeoutMs: 1500 });
+    await assert.rejects(new Uploader(new LinkFileStore(link), "", () => { }).upload("basic.show_string('hi')\n", "iotbit", buildBundle()), /Timeout while restarting the board/);
+    assert.equal(link.connected, false);
+});
+
 test("the replay window accepts a recorded answer that arrives after a newer message, once, and nothing old or seen", async () => {
     const { SecureChannelLink: Link } = require("../../built/editor/secure/channel");
     const link = new Link({ onMessage: null, onClose: null, open: async () => { }, send: async () => { }, close() { } }, await master(), MAC_A, "x", { maxFrame: 200 });

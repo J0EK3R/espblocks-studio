@@ -164,3 +164,68 @@ def test_a_second_register_of_the_same_name_replaces_the_first():
     _xport.register("x", lambda c, r: 1)
     _xport.register("x", lambda c, r: 2)
     assert [n for n, _f in _xport._registry] == ["x"] and _xport._registry[0][1](None, None) == 2
+
+
+def _tee_calls(_console, refuse=(), occupied=None):
+    """Replaces os.dupterm of the console tee: records (stream, slot), refuses the slots in `refuse` with the
+    ESP32-S2 ValueError and returns `occupied` as the previous stream of slot 0."""
+    calls = []
+
+    def fake(stream, slot=0):
+        calls.append((stream, slot))
+        if slot in refuse:
+            raise ValueError("invalid dupterm index")
+        return occupied if slot == 0 else None
+
+    _console._dupterm = fake
+    return calls
+
+
+def test_console_tee_uses_slot_1_when_accepted():
+    _, _console = _fresh()
+    calls = _tee_calls(_console)
+    _console.add_sink(_console.Sink())
+    _console.add_sink(_console.Sink())                    # installed only once
+    assert [slot for _, slot in calls] == [1]
+
+
+def test_console_tee_falls_back_to_a_free_slot_0_on_the_esp32_s2():
+    _, _console = _fresh()
+    calls = _tee_calls(_console, refuse=(1, 2))
+    sink = _console.Sink()
+    _console.add_sink(sink)
+    assert [slot for _, slot in calls] == [1, 0]
+    calls[1][0].write(b"hi")                              # the tee on slot 0 feeds the sink
+    assert sink.peek(10) == b"hi"
+
+
+def test_console_tee_leaves_an_occupied_slot_0_alone():
+    _, _console = _fresh()
+    old = object()
+    calls = _tee_calls(_console, refuse=(1,), occupied=old)
+    _console.add_sink(_console.Sink())
+    assert [slot for _, slot in calls] == [1, 0, 0]
+    assert calls[2] == (old, 0)                           # the previous stream was put back
+    _console.add_sink(_console.Sink())                    # not retried
+    assert len(calls) == 3
+
+
+def test_transport_starts_even_when_the_console_tee_cannot_be_installed():
+    _xport, _console = _fresh()
+    _tee_calls(_console, refuse=(0, 1))                   # no slot at all (a TypeError would behave the same)
+    root = tmp_root()
+    t = Fake("ble")
+    _xport.register("ble", lambda cfg, r: t)
+    _config(root, "ble")
+    started = _xport.start_all(root, threaded=False)
+    assert started == [t] and t.started is not None
+
+
+def test_transport_starts_when_the_dupterm_call_fails_unexpectedly():
+    _xport, _console = _fresh()
+    _console._dupterm = lambda stream, slot=0: (_ for _ in ()).throw(OSError("boom"))
+    root = tmp_root()
+    t = Fake("ble")
+    _xport.register("ble", lambda cfg, r: t)
+    _config(root, "ble")
+    assert _xport.start_all(root, threaded=False) == [t]

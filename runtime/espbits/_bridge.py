@@ -223,7 +223,7 @@ class SerialIO:
             pass
         try:
             self._saved = os.dupterm(None)       # no REPL on the port: our binary frames must not be interpreted
-        except (AttributeError, OSError):
+        except (AttributeError, OSError, ValueError):
             pass
 
     def read(self):
@@ -251,7 +251,7 @@ class SerialIO:
             self._kbd = None
         try:
             self._os.dupterm(self._saved)
-        except (AttributeError, OSError):
+        except (AttributeError, OSError, ValueError):
             pass
 
 

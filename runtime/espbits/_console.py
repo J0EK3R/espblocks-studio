@@ -15,6 +15,7 @@ _dupterm = getattr(os, "dupterm", None)
 
 _sinks = []
 _installed = False
+_failed = False                 # the tee could not be installed (reported once, never retried)
 
 
 class Sink:
@@ -66,17 +67,46 @@ class _Tee(io.IOBase):
         return None
 
 
+def _install():
+    """Installs the tee on the first free os.dupterm slot; returns True when it is in place.
+
+    Slot 1 is preferred (slot 0 is the USB / UART REPL on most ports). The ESP32-S2 build only has slot 0, which is
+    empty there (its native USB console is separate): slot 0 is used then, but only when it is free. A slot that was
+    occupied is given back unchanged.
+    """
+    tee = _Tee()
+    try:
+        _dupterm(tee, 1)
+        return True
+    except ValueError:                                    # "invalid dupterm index": this port has no slot 1
+        pass
+    previous = _dupterm(tee, 0)
+    if previous is not None:
+        _dupterm(previous, 0)                             # slot 0 belongs to something else: put it back, no tee
+        return False
+    return True
+
+
 def add_sink(sink):
-    """Registers a sink and installs the tee on slot 1 once (slot 0, the USB REPL, keeps working)."""
-    global _installed
+    """Registers a sink and installs the tee once. A tee that cannot be installed never raises: the transport keeps
+    working without console forwarding and one short message is printed."""
+    global _installed, _failed
     _sinks.append(sink)
-    if not _installed and _dupterm:
-        _dupterm(_Tee(), 1)
-        _installed = True
+    if _installed or _failed or not _dupterm:
+        return
+    try:
+        _installed = _install()
+        why = "no free dupterm slot"
+    except Exception as e:                                # e.g. OSError / TypeError of an unusual port
+        why = str(e)
+    if not _installed:
+        _failed = True
+        print("espbits: console output is not forwarded to the upload transport (%s)" % why)
 
 
 def reset():
     """Forgets the sinks and the installed state (tests)."""
-    global _installed
+    global _installed, _failed
     del _sinks[:]
     _installed = False
+    _failed = False

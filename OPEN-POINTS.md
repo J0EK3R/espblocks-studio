@@ -7,7 +7,7 @@
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.
 * Phase 2 (Super:bit, external NeoPixel, WiFi / MQTT, edge pins) is implemented but nothing ran on real hardware: `docs/hardware-test.md` items 13-21.
 * Phase 3 boards: Matrix-bit (GPIO numbers assumed from the iot:bit / mPython design; photo of the V2.00 shows QMI8658 and MMC5983MA, OLED
-  controller still unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order is the vendor's column order from the top right (confirmed by a raw neopixel write 2026-12-28, studio runtime not run yet); ADC2 light
+  controller still unknown, probed at run time) and Web-bit V2 (vendor GPIO table; LED matrix pixel order is the vendor's column order from the top right (confirmed by a raw neopixel write 2026-12-28, studio runtime ran: corners, F and HELLO upright); ADC2 light
   sensors, touch threshold, native-USB flashing are unverified): `docs/pins-matrixbit.md`, `docs/pins-webbit-v2.md`,
   `docs/hardware-test.md` 28-40.
 * Fox:bit (Keyestudio FB0001): supported but unverified (`docs/pins-foxbit.md`, `docs/hardware-test.md` F1..F20). Open on hardware: IMU
@@ -54,7 +54,7 @@
 ## Review findings task 203 BLE upload (non-blocking)
 * Console frames from program threads may interleave with multi-piece replies - add a `_thread` lock around `_notify`.
 * The 30 s transfer timeout is only checked on the next frame; adjust the TIMEOUT_MS comment or add a timer.
-* `os.dupterm` tee unverified on hardware - hardware test: "USB REPL still works with BLE on" + MAX_WORKERS gate.
+* `os.dupterm` tee: slot 1, or an empty slot 0 where slot 1 is refused (ESP32-S2, seen on the Web-bit V2: slot 0 stream captures `print`, USB console unaffected); never blocks a transport. Still unverified on other boards - hardware test: "USB REPL still works with BLE on" + MAX_WORKERS gate.
 * Eavesdroppers can brute-force a short PIN offline (salt + HMAC visible) - document, recommend longer PINs.
 * `_notify_piece` can block up to 200 ms per piece and stall a fast-printing program on a bad link.
 

@@ -41,7 +41,7 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   out-of-order stretch (always for a damaged frame at the expected offset), the sender resumes there (max. 3 retries per file).
 * **STAT command** (size + SHA-256) instead of reading whole files: the diff-by-content step needs hashes over a 20-byte MTU.
 * **Upload ends with `machine.reset()`** after FINISH (300 ms later); the editor reconnects (up to 15 s) and signs in again so the
-  console works. Console = `os.dupterm` slot 1, only forwarded to an authenticated client.
+  console works. Console = `os.dupterm` slot 1 (the ESP32-S2 build has no slot 1: slot 0 is used there when it is empty, otherwise the console is not forwarded and the transport still starts), only forwarded to an authenticated client.
 * **Connection choice:** Download keeps using USB until Bluetooth was set up in this browser (a saved or pending PIN or an explicit
   choice); only then the USB / Bluetooth chooser appears (remembered on request). This keeps the USB flow exactly as it was.
 * **Timeout** of a silent transfer (30 s) is checked when the next frame arrives and on disconnect (no timer): a stalled

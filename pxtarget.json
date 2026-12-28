@@ -52,6 +52,8 @@
         "boardNickname": "board",
         "homeUrl": "./",
         "accentColor": "#0b7a75",
+        "defaultColorTheme": "espblocks-default",
+        "highContrastColorTheme": "pxt-high-contrast",
         "python": true,
         "monacoToolbox": true,
         "coloredToolbox": true,

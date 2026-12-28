@@ -87,7 +87,11 @@ function injectStyle(): void {
 /* PXT header fixes: the settings icon is white on our white header, and a stray "0" text node sits next to the home icon */
 #mainmenu .right.menu{font-size:0}
 #mainmenu .right.menu>*{font-size:16px}
-#mainmenu #settings-menuitem{color:#3b3b3b}`;
+#mainmenu #settings-menuitem{color:#3b3b3b}
+/* High contrast theme: PXT keeps the header white there but paints the logo button black, which hides our dark logo */
+body.high-contrast #mainmenu .common-button.logo-button{background:#fff!important}
+/* The theme picker previews show a vendor logo image that PXT expects at /static/logo/ and that is not shipped */
+[role=dialog] img[src*="Microsoft_logo"]{display:none}`;
     const style = make("style", "esp-header-style", "", css);
     document.head.appendChild(style);
 }

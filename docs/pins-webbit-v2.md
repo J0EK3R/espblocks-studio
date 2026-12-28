@@ -62,3 +62,11 @@ PSRAM), and the single mono LED is on GPIO0 (BOOT strapping pin; not used by the
 The S2 appears as an Espressif USB device (vendor id 0x303A). To flash: hold BOOT, tap RST, release BOOT (ROM bootloader),
 press **Flash firmware**; afterwards tap RST (the port may re-enumerate, choose it again). The upload and console use the
 MicroPython USB serial port; the DTR/RTS auto-reset of the CH9102 boards does not exist here, press RST if a hard reset is needed.
+
+## USB and the restart (0.7.6)
+
+The Web-bit V2's USB port is part of the ESP32-S2, so it disappears while the board restarts after an upload. The editor notices
+that the port died, waits up to 12 s for the same board to show up in the list of ports the browser already allowed (no new
+permission dialog), reopens it and attaches the console again; the next upload in the same page works. If several boards with the
+same USB id are plugged in and the old port object is not among them, the editor does not guess: it says so and the next Download
+asks which port to use. If the board does not come back, the console says so. Boards with a USB-serial chip behave as before.

@@ -3,7 +3,8 @@
     "description": "Board for Matrix-bit",
     "card": {
         "name": "Board for Matrix-bit",
-        "description": "Matrix-bit, ESP32, OLED and three RGB LEDs (pin map not verified)"
+        "description": "Matrix-bit, ESP32, OLED and three RGB LEDs (pin map not verified)",
+        "imageUrl": "./docs/static/boards/matrixbit.jpg"
     },
     "experimentalHw": false,
     "files": [

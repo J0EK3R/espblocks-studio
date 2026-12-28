@@ -91,7 +91,10 @@ function injectStyle(): void {
 /* High contrast theme: PXT keeps the header white there but paints the logo button black, which hides our dark logo */
 body.high-contrast #mainmenu .common-button.logo-button{background:#fff!important}
 /* The theme picker previews show a vendor logo image that PXT expects at /static/logo/ and that is not shipped */
-[role=dialog] img[src*="Microsoft_logo"]{display:none}`;
+[role=dialog] img[src*="Microsoft_logo"]{display:none}
+/* "Choose your hardware": PXT crops the card picture to a 2:1 strip (cover); the board photos are 4:3 and must show completely */
+.hardwaredialog .ui.card .imagewrapper,.hardwaredialog .ui.card .ui.cardimage{height:auto!important;aspect-ratio:4/3}
+.hardwaredialog .ui.card .ui.cardimage{background-size:contain!important;background-position:center!important}`;
     const style = make("style", "esp-header-style", "", css);
     document.head.appendChild(style);
 }

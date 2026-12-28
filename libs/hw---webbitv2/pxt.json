@@ -3,7 +3,8 @@
     "description": "Board for Web-bit V2",
     "card": {
         "name": "Board for Web-bit V2",
-        "description": "Web-bit V2, ESP32-S2, 5x5 LED matrix, no OLED (pin map not verified)"
+        "description": "Web-bit V2, ESP32-S2, 5x5 LED matrix, no OLED (pin map not verified)",
+        "imageUrl": "./docs/static/boards/webbitv2.jpg"
     },
     "experimentalHw": false,
     "files": [

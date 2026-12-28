@@ -3,7 +3,8 @@
     "description": "Board for iot:bit",
     "card": {
         "name": "Board for iot:bit",
-        "description": "Emakefun iot:bit, ESP32, OLED and three RGB LEDs"
+        "description": "Emakefun iot:bit, ESP32, OLED and three RGB LEDs",
+        "imageUrl": "./docs/static/boards/iotbit.jpg"
     },
     "experimentalHw": false,
     "files": [

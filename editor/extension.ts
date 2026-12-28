@@ -10,7 +10,7 @@
 // when no Web Serial is available. It also adds the header buttons "Flash firmware", "Board" (hardware chooser),
 // "Bluetooth" and "Radio".
 
-import { waitForPort } from "./usbserial/port-return";
+import { PortReturn, PortWatch, countSameId, waitForPort } from "./usbserial/port-return";
 import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
 import { RawRepl } from "./webserial/rawrepl";
 import { Uploader } from "./webserial/uploader";
@@ -178,7 +178,10 @@ async function connect(): Promise<SerialTransport> {
     if (restoring) await restoring;                 // the board is just coming back after its restart (see restoreUsb)
     if (transport) return transport;
     try {
+        cancelRestore();                            // the user is choosing a port: a late restored one must not win
         usbPort = await choosePortWithGesture();
+        usbIdCount = 1;
+        await noteUsbPorts();                       // how many boards with these USB ids are plugged in now
         const t0 = new SerialTransport(usbPort);
         await t0.open();
         return finishConnect(t0);
@@ -222,26 +225,67 @@ function finishConnect(t: SerialTransport): SerialTransport {
 const USB_RETURN_MS = 12000;
 /** The running attempt to get the USB connection back (connect() waits for it), or null. */
 let restoring: Promise<void> | null = null;
+/** The wait of the running restoreUsb (cancel flag and highest same-id port count), or null. */
+let restoreWatch: PortWatch | null = null;
+/** Highest number of ports with the current USB port's ids seen since it was chosen (1 = the only such board). */
+let usbIdCount = 1;
+let watchingConnects = false;
+
+/** Recounts the ports with the ids of the current USB port and remembers the highest number (also on browser connect events). */
+async function noteUsbPorts(): Promise<void> {
+    const api = serialApi();
+    if (!api || !usbPort) return;
+    const n = await countSameId(api, usbPort);
+    usbIdCount = Math.max(usbIdCount, n);
+    if (restoreWatch) restoreWatch.idCount = Math.max(restoreWatch.idCount, n);
+    if (!watchingConnects && typeof (api as any).addEventListener === "function") {
+        watchingConnects = true;
+        (api as any).addEventListener("connect", (): void => { void noteUsbPorts(); });
+    }
+}
+
+/** Stops a running wait for a restarted board; a port it opened meanwhile is closed by waitForPort. */
+function cancelRestore(): void {
+    if (restoreWatch) restoreWatch.cancelled = true;
+}
 
 /** The USB port died on its own (the ESP32-S2 re-enumerates when it restarts): get the same board back without a dialog. */
 function onUsbLost(t: SerialTransport): void {
     if (transport !== t) return;                    // closed on purpose or already replaced
     transport = null;
-    restoring = restoreUsb().finally(() => { restoring = null; });
+    const mine = restoreUsb();
+    restoring = mine.finally(() => { if (restoring === mine) restoring = null; });
 }
 
-/** Waits for the board's port to return (same port object, or the only one with the same USB ids) and reopens it. */
+/** Waits for the board's port to return (the old port object, or the only board with these USB ids) and reopens it. */
 async function restoreUsb(): Promise<void> {
     const api = serialApi();
     const old = usbPort;
     if (!api || !old) { consolePanel?.setStatus("Board console (USB device lost)"); return; }
+    const watch: PortWatch = { idCount: usbIdCount, cancelled: false };
+    restoreWatch = watch;
     consolePanel?.setStatus("USB device restarting ...");
     let reopened: SerialTransport | null = null;
-    const r = await waitForPort(api, old, async p => {
-        const t = new SerialTransport(p);
-        try { await t.open(); } catch (e) { try { await p.close(); } catch (e2) { /* ignore */ } throw e; }
-        reopened = t;
-    }, USB_RETURN_MS);
+    try {
+        watch.idCount = Math.max(watch.idCount, await countSameId(api, old));
+        const r = await waitForPort(api, old, {
+            watch, waitMs: USB_RETURN_MS, settleMs: 800,
+            open: async p => {
+                const t = new SerialTransport(p);
+                try { await t.open(); } catch (e) { try { await p.close(); } catch (e2) { /* ignore */ } throw e; }
+                reopened = t;
+            },
+            release: async (): Promise<void> => { const t = reopened as SerialTransport | null; reopened = null; if (t) await t.close(); }
+        });
+        finishRestore(r, reopened);
+    } finally {
+        if (restoreWatch === watch) restoreWatch = null;
+    }
+}
+
+/** Applies the result of the wait: reattaches the console, or tells the user what to do. */
+function finishRestore(r: PortReturn, reopened: SerialTransport | null): void {
+    if (r.kind === "cancelled") return;             // Disconnect or another port was chosen: nothing to restore
     if (r.kind === "port" && reopened) {
         const t: SerialTransport = reopened;
         usbPort = r.port;
@@ -253,13 +297,15 @@ async function restoreUsb(): Promise<void> {
     }
     usbPort = null;                                 // the next Download asks which port to use
     consolePanel?.appendText(r.kind === "ambiguous"
-        ? "Several boards with the same USB id are plugged in and the restarted one cannot be told apart: click Download and choose the port.\n"
+        ? "The restarted board cannot be told apart from another board with the same USB id: click Download and choose the port.\n"
         : "The board did not show up on USB again. Check the cable, then click Download.\n");
     consolePanel?.setStatus("Board console (USB device not found)");
 }
 
 /** Closes the USB connection and removes the console. */
 async function disconnectUsb(): Promise<void> {
+    cancelRestore();                                // a board that is still coming back must not be reopened behind our back
+    if (restoring) await restoring;
     const t = transport;
     transport = null;
     consolePanel?.dispose();
@@ -269,6 +315,7 @@ async function disconnectUsb(): Promise<void> {
 
 /** Closes whatever connection is open (USB console or wireless link). */
 async function disconnectAll(): Promise<void> {
+    cancelRestore();
     if (activeConn) {
         const c = activeConn;
         activeConn = null;

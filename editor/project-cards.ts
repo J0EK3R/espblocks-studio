@@ -15,6 +15,10 @@
 // the opened project selects is put back afterwards, so New Project keeps using the board chosen before.
 
 import { DialogButton, el, openDialog, showBusy } from "./card-dialog";
+import { toast } from "./gitstore/ui-common";
+
+/** The short answer to a click while another card action runs. */
+const BUSY_TEXT = "Another action is still running. Try again in a moment.";
 
 /** The part of the PXT project view this module uses (state.header is the project open in the editor). */
 interface ProjectViewLike {
@@ -260,7 +264,7 @@ async function showError(title: string, e: unknown, lead = ""): Promise<void> {
 
 /** Runs `action` once at a time, behind the busy layer; failures become an error box. Resolves true when the action worked. */
 async function guarded(busyText: string, errorTitle: string, action: () => Promise<void>, lead = ""): Promise<boolean> {
-    if (working) return false;
+    if (working) { toast(BUSY_TEXT); return false; }
     working = true;
     const hideBusy = showBusy(busyText);
     try {
@@ -279,7 +283,7 @@ async function guarded(busyText: string, errorTitle: string, action: () => Promi
 
 /** The delete question and, after "Delete", the deletion. A project stored in the repository goes through the delete flow first. */
 async function onDelete(info: CardInfo): Promise<void> {
-    if (working || asking) return;
+    if (working || asking) { toast(BUSY_TEXT); return; }
     asking = true;
     try {
         const deleteLocal = (errorTitle: string, lead?: string) => guarded("Deleting the project\u2026", errorTitle, () => deleteProject(info.id), lead);
@@ -308,7 +312,7 @@ async function askAndDelete(info: CardInfo, note: string | null, deleteLocal: (e
 
 /** The rename dialog and, after "Save", the rename. */
 async function onRename(info: CardInfo): Promise<void> {
-    if (working) return;
+    if (working) { toast(BUSY_TEXT); return; }
     const input = el("input");
     input.type = "text";
     input.value = info.name;

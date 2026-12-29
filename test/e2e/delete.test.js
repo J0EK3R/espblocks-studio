@@ -224,7 +224,7 @@ test("warnings: changed in the repository since the last sync, changes never upl
     await dialog(page).waitFor();
     text = await dialog(page).innerText();
     assert.match(text, /changed since this device last synced it/);
-    assert.match(text, /changes that were never uploaded\. They are lost too/);
+    assert.match(text, /never uploaded are lost too/);
     await page.keyboard.press("Escape");
     await page.waitForSelector(".esp-dlg-backdrop", { state: "detached" });
     // not stored: the old question, no radio
@@ -294,12 +294,49 @@ test("failures while deleting keep the local copy and say so: refused write, los
     fake.failOnce((m, p) => m === "PATCH", 500, { message: "boom" });
     text = await attempt();
     assert.match(text, /Unclear result in the repository/);
-    assert.match(text, /not certain what the repository holds now/);
+    assert.match(text, /It is not known whether the repository was changed/);
     assert.match(text, /still on this device/);
+    assert.match(text, /Trying again is safe/);
+    assert.doesNotMatch(text, /Nothing was changed/);
     assert.equal(fake.head, head);
     // a read failure while checking the state is no failure of the delete: the question simply has no choice (tested above)
     assert.equal(await trash(page, id).count(), 1);
     await H.waitState(page, id, "uptodate");
+    H.noErrors(page);
+}));
+
+test("lost response: the ref update worked but the answer is lost -> unclear text, local copy stays, the second attempt says gone (no second commit) and deletes locally", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    const { page, id, folder } = await connectedWithProject(open, fake, "Lost answer");
+    let dropped = false;
+    await page.route(`${fake.url}/**`, async route => {
+        const r = route.request();
+        if (!dropped && r.method() === "PATCH" && /\/git\/refs\//.test(r.url())) { dropped = true; await route.fetch(); await route.abort("connectionreset"); }   // the server did it, the client never hears
+        else await route.continue();
+    });
+    await trash(page, id).click();
+    await radio(page, "both").check();
+    await red(page).click();
+    const box = page.locator("#esp-gs-error");
+    await box.waitFor({ timeout: 20000 });
+    const text = await box.innerText();
+    assert.match(text, /It is not known whether the repository was changed/);
+    assert.match(text, /still on this device/);
+    assert.match(text, /Trying again is safe/);
+    assert.doesNotMatch(text, /Nothing was changed|Nothing was deleted/);
+    await box.locator("button.esp-dlg-btn").click();
+    await H.settle(page);
+    assert.ok(dropped);
+    assert.ok(!Object.keys(fake.files()).some(p => p.startsWith(`espblocks/${folder}/`)), "the repository did change");
+    assert.equal((await locals(page)).length, 1, "the local copy stays");
+    const head = fake.head;
+    await H.waitState(page, id, "removed");
+    await trash(page, id).click();
+    await dialog(page).waitFor();
+    assert.equal(await radio(page, "both").count(), 0, "the folder is gone, so there is no choice any more");
+    await red(page).click();
+    await H.settle(page);
+    assert.equal(fake.head, head, "no second commit");
+    assert.deepEqual(await locals(page), []);
     H.noErrors(page);
 }));
 

@@ -80,8 +80,8 @@ async function lookAtLinked(s: GitService, info: CardInfo): Promise<Look> {
 /** The sentences that go with the second choice (what is lost in addition). */
 function warningsFor(state: SyncState): string[] {
     const out: string[] = [];
-    if (state === "remote" || state === "conflict") out.push("The repository version changed since this device last synced it (for example on another device). That newer version is deleted as it is now.");
-    if (state === "local" || state === "conflict") out.push("This device has changes that were never uploaded. They are lost too.");
+    if (state === "remote" || state === "conflict") out.push("The repository version changed since this device last synced it (for example on another device). It is deleted as it is now.");
+    if (state === "local" || state === "conflict") out.push("Changes of this device that were never uploaded are lost too.");
     return out;
 }
 
@@ -109,7 +109,7 @@ function choiceNode(value: string, title: string, text: string, checked: boolean
 async function askWhere(info: CardInfo, look: Look): Promise<"cancel" | "device" | "both"> {
     addGitStyle();
     const intro = el("p");
-    intro.append("Project ", el("strong", "", `\u201c${info.name || "Untitled"}\u201d`), `, last changed ${when(info.time)}.`);
+    intro.append("Project ", el("strong", "", `\u201c${info.name || "Untitled"}\u201d`), `, last changed ${when(info.time)}. This cannot be undone.`);   // at the top: always in view, also in a short window
     const group = el("fieldset", "esp-dlg-choices");
     group.setAttribute("role", "radiogroup");
     group.setAttribute("aria-label", "Where to delete the project");
@@ -122,7 +122,7 @@ async function askWhere(info: CardInfo, look: Look): Promise<"cancel" | "device"
         { label: "Delete on this device", kind: "danger", result: "delete", text: () => chosen() === "both" ? "Delete here and in the repository" : "Delete on this device" }
     ];
     // a wide box: the long red label and the warnings need the room, a short window then scrolls less
-    const handle = openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body: [intro, group, para("This cannot be undone.")], buttons, wide: true });
+    const handle = openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body: [intro, group], buttons, wide: true });
     group.addEventListener("change", () => {
         handle.refresh();
         if (chosen() === "both") both.scrollIntoView({ block: "nearest" });                // the warnings of the choice must be in view
@@ -160,11 +160,11 @@ async function deleteFolder(host: DeleteHost, s: GitService, target: DeleteTarge
     } catch (e) {
         // a lost connection or a server error can happen after GitHub already accepted the change: say that the result is unclear
         const unclear = e instanceof GitStoreError && (e.kind === "network" || e.kind === "server");
-        await say(unclear ? "Unclear result in the repository" : "Nothing was deleted", [
-            errorText(e),
-            unclear ? `The connection failed while deleting, so it is not certain what the repository holds now. ${kept} Use Refresh in the Repository dialog to see.`
-                : kept
-        ]);
+        // an unclear result must not repeat "Nothing was changed" (the provider's text for a lost connection says so)
+        await say(unclear ? "Unclear result in the repository" : "Nothing was deleted", unclear ? [
+            "It is not known whether the repository was changed: the connection or GitHub failed while deleting.",
+            `${kept} Trying again is safe: if the folder is already gone it counts as done. Use Refresh in the Repository dialog to look.`
+        ] : [errorText(e), kept]);
         host.reread();
         return null;
     }

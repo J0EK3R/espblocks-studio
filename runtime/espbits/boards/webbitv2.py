@@ -1,6 +1,7 @@
 # webbitv2.py - pin map and device table of the Web-bit V2 board (ESP32-S2, native USB).
 #
-# Source: the vendor GPIO table (docs/pins-webbit-v2.md). Nothing is verified on real hardware.
+# Source: the vendor GPIO table (docs/pins-webbit-v2.md). Verified on a board (PCB V2.0.1, 2026-12-28 / 2026-12-29): LED matrix,
+# buttons, touch, buzzer, light sensors; the thermistor is not used yet.
 # Differences to the iot:bit: a 5x5 WS2812 matrix replaces the OLED and the three RGB LEDs, two
 # light sensors and a thermistor replace the microphone, there is no accelerometer, and the touch
 # reading of the ESP32-S2 RISES when a pad is touched.
@@ -47,8 +48,9 @@ BUTTON_B = 33
 # Buzzer on P0 = GPIO17
 BUZZER_PIN = 17
 
-# Light sensors left (GPIO12) and right (GPIO13), both ADC2: the level is their average and
-# does not work while WiFi is on. Thermistor on GPIO14 (no block yet).
+# Light sensors left (GPIO12) and right (GPIO13), both ADC2: the level is their average (brighter = higher, verified).
+# On this S2 the readings also work with the WiFi station active and ESP-NOW running (measured 2026-12-29, noisier while
+# sending). Thermistor on GPIO14 (no block yet).
 LIGHT_ADC = (12, 13)
 # Light sensor ADC set-up: 11 dB attenuation, the whole u16 range maps to 0..255 (see boards/foxbit.py for the exception)
 LIGHT_ATTEN = "11DB"

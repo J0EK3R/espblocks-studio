@@ -1,7 +1,7 @@
 # Open points
 
 * Hardware: nothing verified on a real board, see `docs/hardware-test.md` and `docs/pins-iotbit.md`.
-* OLED controller (SSD1306 vs SH1106), IMU register init, touch thresholds are unverified. IMU axis mapping of the iot:bit V1.6 and the
+* OLED controller: the iot:bit of the test board is an SH1106 (confirmed by the board, not by the schematic, 2026-12-29); the Matrix-bit uses read-back detection (unverified on a Matrix-bit, the SSD1306 fallback is unverified because no board with that chip was at hand). IMU register init, touch thresholds are unverified. IMU axis mapping of the iot:bit V1.6 and the
   Matrix-bit V2.00 (`IMU_AXES` / `IMU_SIGN`, QMI8658 on both) is derived from the board photos (pin 1 dot, datasheet frame) and
   consistent with the Fox:bit silkscreen, but untested on running boards (`docs/hardware-test.md` 9 and 37).
 * P12 is not routed on the iot:bit: Super:bit RGB needs another pin.

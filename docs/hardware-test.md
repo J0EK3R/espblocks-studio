@@ -7,7 +7,7 @@ failures (with the serial console output). Use Chrome or Edge (Web Serial); the 
    esptool (`write_flash 0x1000 ESP32_GENERIC-...bin`, v1.24 or newer).
 2. Open the editor, create a project, click Download, pick the port (CH9102, vendor 0x1A86). The console panel
    must show `Program uploaded.`; a second download must skip the runtime upload (hash unchanged).
-3. OLED: text appears. If the picture is shifted by two columns or garbled the chip is an SH1106: report it.
+3. OLED: text appears. Verified 2026-12-29 on the test board: the chip is an SH1106 (RAM read back over I2C; with SSD1306 addressing a column at the right edge stayed lit and the picture sat 2 pixels left; test frame with corner marks seen on camera). With `sh1106` the whole 132 column RAM is cleared at init, no stray pixels. A board whose picture is shifted by two columns or garbled has the other chip: set `OLED_CONTROLLER`.
 4. Buttons: A, B and A+B events; hold B while resetting: safe mode (no program started).
 5. RGB LEDs: `show color`, brightness, rainbow, clear.
 6. Buzzer: `play tone`, melodies, `rest`; check the pitch and that it stops with `stop all sounds`.
@@ -89,7 +89,7 @@ Web-bit V2 (ESP32-S2), pick *Web-bit V2* first:
     run row by row. The runtime uses the vendor order (column by column from the top right, `MATRIX_ORDER = "cols"`, flipped X,
     `docs/pins-webbit-v2.md`); that order was confirmed with a raw `neopixel` write on 2026-12-28, but the studio runtime has not
     shown it yet: if the corners or the text are turned or mirrored, correct `boards/webbitv2.py`.
-30. Buttons A (GPIO38) and B (GPIO33): `on button A pressed` / `B` / `A+B`; hold B while resetting: safe mode text in the console.
+30. (verified 2026-12-29 with a person: A, B, A+B, touch P1..P6, buzzer sweep 500 to 4000 Hz, light level; touch baseline finding below) Buttons A (GPIO38) and B (GPIO33): `on button A pressed` / `B` / `A+B`; hold B while resetting: safe mode text in the console.
 31. `play tone`, melody: buzzer on GPIO17 (volume of the PWM drive).
 32. `light level`: covering the left / right sensor changes the value in the expected direction (dark = 0?); thermistor not used yet.
 33. Touch: `on pad P touched` ... touch the edge fingers P1 .. P6 (P = P1, Y = P2, ...): does it trigger once, without
@@ -102,7 +102,7 @@ Matrix-bit (ESP32, mPython compatible), pick *Matrix-bit*:
 35. First run an I2C scan on the board (REPL: `import machine; print([hex(a) for a in machine.I2C(0, sda=machine.Pin(23), scl=machine.Pin(22)).scan()])`)
     and report the addresses (OLED, accelerometer, magnetometer).
 36. `show string`: does the OLED show text (SSD1306 assumed)? If the picture is shifted by two pixels or garbled it is an
-    SH1106 (`OLED_CONTROLLER = "sh1106"` in `matrixbit.py`).
+    SH1106 (the Matrix-bit table says `OLED_CONTROLLER = "auto"`: it reads the RAM back, SH1106 yes, SSD1306 no, and falls back to SSD1306; unverified on a Matrix-bit).
 37. Accelerometer: the photo shows a QMI8658 (marking 8658), probed at 0x6B / 0x6A before the MSA300. Same checks as item 9 (flat front up
     z = +1000, logo up y = +1000, tilt right x = +1000; mapping `IMU_AXES` / `IMU_SIGN` of the QMI8658 in `matrixbit.py` is derived from
     the photo, untested); `on shake` fires; with a missing / unknown chip the value stays 0 / 0 / 1000 (no error). Report which
@@ -283,3 +283,13 @@ simulator); a result that differs changes the constant, not the logic. Items are
 84. Tablet in portrait (800 px wide): header buttons do not cover the Blocks / JavaScript toggle, dialogs reachable with touch.
 85. Tablet with Chrome in "Desktop site" mode (default on large tablets): the flasher dialog says "USB method: WebUSB". If it says Web Serial
     and the list is empty, use "Try the other USB method" and report the user agent (`navigator.userAgent`) and the screenshot.
+
+## Round 0.8.1 findings (2026-12-29)
+
+* Touch baseline on the Web-bit V2: after a deep sleep (power-up like start) the first touch reading was [21191, 19146, 11401,
+  19819, 19160, 18834] instead of about 11000, 30 ms later normal (reproduced 3 of 3 after `machine.deepsleep`, never after
+  `machine.reset()`). The runtime now takes the idle level from readings that agree within 10 % (at most 12 rounds of 25 ms) and
+  lets it follow readings back towards "idle" (a finger resting at start).
+* ADC2 with the radio: `ADC(12/13).read_u16()` on the Web-bit V2 returned plausible values with the station interface off, with
+  it active, and with ESP-NOW active and sending broadcasts; no error, noisier while sending (8 readings of GPIO12 during
+  sending ranged 904 to 2720).

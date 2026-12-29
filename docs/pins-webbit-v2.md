@@ -1,7 +1,6 @@
 # Web-bit V2 pin map and verification
 
-Source: the vendor GPIO table and the feature picture (task reference material, `ref/webbit_v2_pin.png`). **Nothing here is
-verified on real hardware** (see `docs/hardware-test.md`, items 28-34). The chip is an **ESP32-S2** (not an ESP32): MicroPython
+Source: the vendor GPIO table and the feature picture (task reference material, `ref/webbit_v2_pin.png`). **Verified on a board** (PCB V2.0.1): LED matrix, buttons, touch, buzzer, light sensors (2026-12-28 / 2026-12-29, see below and `docs/hardware-test.md`, items 28-34); the rest is still from the vendor table. The chip is an **ESP32-S2** (not an ESP32): MicroPython
 `ESP32_GENERIC_S2`, native USB (no USB-serial chip), the board has a BOOT and a RST button.
 
 Pin table in the runtime: `runtime/espbits/boards/webbitv2.py`; simulator profile: `sim/profiles.ts`.
@@ -14,7 +13,7 @@ Pin table in the runtime: `runtime/espbits/boards/webbitv2.py`; simulator profil
 | Button A / B (active low) | GPIO38 / GPIO33 | from the table |
 | Buzzer | GPIO17 (= P0, DAC1) | from the table; driven by PWM like the iot:bit buzzer |
 | Thermistor | GPIO14 (ADC2) | no block yet |
-| Light sensor left / right | GPIO12 / GPIO13 (ADC2) | `light level` = average of both; polarity unverified; ADC2 does not work while WiFi is on |
+| Light sensor left / right | GPIO12 / GPIO13 (ADC2) | `light level` = average of both; verified with a person 2026-12-29: brighter = higher (1..12 in a dark room, up to 131 of 255 under a phone lamp). Both are ADC2, but reading them **worked with the WiFi station active and with ESP-NOW running and sending** (no error; values noisier while the radio sends); the classic ESP32's "ADC2 stops with WiFi" rule did not show on this S2 in these states (connected WiFi not measured) |
 | I2C SCL / SDA | GPIO16 (P19) / GPIO15 (P20) | no on-board I2C device; Super:bit (PCA9685 0x40) works here |
 | UART TXD / RXD | GPIO43 / GPIO44 | not used by the runtime |
 | OLED, accelerometer, microphone | - | not on the board: the blocks stop with `no OLED / accelerometer / microphone on the Web-bit V2` |
@@ -53,7 +52,7 @@ The board file sets `MATRIX_ORDER = "cols"`, `MATRIX_FLIP_X = True`, `MATRIX_FLI
 GPIO18, front view, edge connector down): pixel 0 = top right, pixel 4 = bottom right, pixel 20 = top left. Flashing over native USB
 works, GPIO18 drives the matrix and the PSRAM is detected. The studio runtime ran on the board (camera check
 2026-12-28): the logical corners, the letter F and a scrolling `HELLO` appear upright. The tone call returned without error (sound not
-checked); buttons, light sensors and touch are still unverified. The ESP32-S2 build has no `os.dupterm` slot 1 (`invalid dupterm
+checked); buttons, touch, buzzer and light sensors were then verified with a person (2026-12-29): buttons A, B and A+B; touch P1..P6 (idle about 11000, touched 14000 to 54000, the reading rises); buzzer heard, sweep 500 to 4000 Hz; light level as in the table. The ESP32-S2 build has no `os.dupterm` slot 1 (`invalid dupterm
 index`); the console tee uses the empty slot 0 there (the native USB console is separate), so ESP-NOW / MQTT upload can start. Further data from the vendor: the chip is an ESP32-S2FN4R2 (4 MB flash, 2 MB
 PSRAM), and the single mono LED is on GPIO0 (BOOT strapping pin; not used by the runtime).
 

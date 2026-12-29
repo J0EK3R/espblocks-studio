@@ -90,11 +90,11 @@ def test_ssd1306_init_writes_no_extra_ram_clear():
     assert [e for e in _writes(machine) if len(e[2]) == 133] == []
 
 
-def test_iotbit_is_an_sh1106_matrixbit_detects():
+def test_iotbit_and_matrixbit_detect_their_controller():
     support.fresh()
     from espbits import _board
     _board.use("iotbit")
-    assert _board.cfg().OLED_CONTROLLER == "sh1106"
+    assert _board.cfg().OLED_CONTROLLER == "auto"
     _board.use("matrixbit")
     assert _board.cfg().OLED_CONTROLLER == "auto"
 
@@ -123,3 +123,13 @@ def test_auto_falls_back_to_ssd1306_when_the_ram_cannot_be_read():
     w = _writes(machine)
     assert ("w", 0x3C, b"\x00\xb1\x00\x10") in w          # offset 0 = SSD1306 (the read raised OSError)
     assert [e for e in w if len(e[2]) == 133] == []
+
+
+def test_detection_leaves_no_probe_bytes_in_the_ram():
+    machine, oled, basic = _setup("auto")
+    machine.I2C.present[:] = [0x3C]
+    oled.detect_controller(machine.I2C(0), 0x3C)             # an SSD1306: the read raises OSError
+    w = _writes(machine)
+    probe = w.index(("w", 0x3C, b"\x40\xa5\x5a\x3c"))
+    assert ("w", 0x3C, b"\x40\x00\x00\x00") in w[probe + 1:]       # zeroed again afterwards
+    assert w[-1] == ("w", 0x3C, b"\x40\x00\x00\x00")

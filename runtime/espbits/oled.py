@@ -77,9 +77,16 @@ def detect_controller(i2c, addr):
         i2c.writeto(addr, bytes((0x00, 0xB0, 0x02, 0x10)))                      # back to column 2
         i2c.writeto(addr, b"\x40")                                               # data mode, then read
         got = i2c.readfrom(addr, 1 + len(_PATTERN))
-        return "sh1106" if bytes(got[1:]) == _PATTERN else "ssd1306"
+        found = "sh1106" if bytes(got[1:]) == _PATTERN else "ssd1306"
     except (OSError, AttributeError):
-        return "ssd1306"
+        found = "ssd1306"
+    try:
+        # the probe bytes must not stay in visible RAM (the SSD1306 init does not clear it): zero them again
+        i2c.writeto(addr, bytes((0x00, 0xB0, 0x02, 0x10)))
+        i2c.writeto(addr, b"\x40" + bytes(len(_PATTERN)))
+    except OSError:
+        pass
+    return found
 
 
 def _probe(c):

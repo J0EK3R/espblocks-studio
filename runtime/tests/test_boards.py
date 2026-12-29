@@ -364,31 +364,107 @@ def test_touch_baseline_search_is_bounded():
     assert n[0] == input.BASE_TRIES
 
 
+S2_PADS = tuple(range(1, 7))
+ESP32_PADS = (27, 14, 12, 13, 15, 4)
+
+
+def _set(machine, pins, value, pad=None):
+    """Sets the fake touch reading of all pads (or of pad index `pad` only)."""
+    for n, p in enumerate(pins):
+        if pad is None or pad == n:
+            machine.TouchPad.values[p] = value
+
+
+def _polls(input, n):
+    """n pad polls (the pump polls the pads every 20 ms; the test waits 25 ms)."""
+    import time
+    for _ in range(n):
+        time.sleep_ms(25)
+        input.poll()
+
+
+def _start(board, pins, value):
+    """Fresh runtime, all pads at `value`, pads created (baseline taken without waiting)."""
+    machine = _use(board)
+    from espbits import input, api
+    _set(machine, pins, value)
+    with _sleep_patched(lambda ms: None):
+        input.pad_is_touched(api.TouchPad.P)
+    return machine, input, api
+
+
 def test_a_finger_resting_at_start_is_forgotten_when_it_lifts():
-    machine = _use("webbitv2")
-    from espbits import input, api
-    machine.TouchPad.values.update({p: 14000 for p in range(1, 7)})      # finger on all pads at start: baseline too high
-    with _sleep_patched(lambda ms: None):
-        input.pad_is_touched(api.TouchPad.P)
-    machine.TouchPad.values.update({p: 11000 for p in range(1, 7)})      # lifted
-    input.poll()
+    machine, input, api = _start("webbitv2", S2_PADS, 14000)             # finger on all pads at start: baseline too high
+    _set(machine, S2_PADS, 11000)                                         # lifted
+    _polls(input, input.FOLLOW_POLLS + 2)
     assert input._pad_base[0] == 11000
-    machine.TouchPad.values[1] = 15000
-    time.sleep_ms(25)                                                    # the pad poll runs every 20 ms
-    input.poll()
+    _set(machine, S2_PADS, 15000, 0)
+    _polls(input, 1)
     assert input.pad_is_touched(api.TouchPad.P) is True
-    machine.TouchPad.values[1] = 1000                                    # a glitch far below does not drag the baseline
-    time.sleep_ms(25)
-    input.poll()
+
+
+def test_one_odd_sample_never_moves_the_baseline_s2():
+    machine, input, api = _start("webbitv2", S2_PADS, 11000)
+    _set(machine, S2_PADS, 6000, 0)                                       # one glitch inside the old factor-2 band
+    _polls(input, 1)
+    _set(machine, S2_PADS, 11000, 0)
+    _polls(input, 2 * input.FOLLOW_POLLS)
+    assert input._pad_base[0] == 11000
+    assert input.pad_is_touched(api.TouchPad.P) is False                  # the pad stays usable ...
+    _set(machine, S2_PADS, 15000, 0)
+    _polls(input, 1)
+    assert input.pad_is_touched(api.TouchPad.P) is True                   # ... and a touch is still detected
+
+
+def test_one_odd_sample_never_moves_the_baseline_esp32():
+    machine, input, api = _start("iotbit", ESP32_PADS, 500)
+    _set(machine, ESP32_PADS, 750, 0)                                     # one sample at 1.5 x the baseline
+    _polls(input, 1)
+    _set(machine, ESP32_PADS, 500, 0)
+    _polls(input, 2 * input.FOLLOW_POLLS)
+    assert input._pad_base[0] == 500
+    assert input.pad_is_touched(api.TouchPad.P) is False
+    _set(machine, ESP32_PADS, 100, 0)
+    _polls(input, 1)
+    assert input.pad_is_touched(api.TouchPad.P) is True
+
+
+def test_alternating_readings_are_not_learned():
+    machine, input, api = _start("webbitv2", S2_PADS, 11000)
+    for _ in range(input.FOLLOW_POLLS):
+        _set(machine, S2_PADS, 6000, 0)
+        _polls(input, 1)
+        _set(machine, S2_PADS, 9000, 0)
+        _polls(input, 1)
     assert input._pad_base[0] == 11000
 
 
-def test_esp32_baseline_follows_upwards():
-    machine = _use("iotbit")
-    from espbits import input, api
-    machine.TouchPad.values.update({p: 400 for p in (27, 14, 12, 13, 15, 4)})   # finger at start (reading low on the ESP32)
-    with _sleep_patched(lambda ms: None):
-        input.pad_is_touched(api.TouchPad.P)
-    machine.TouchPad.values.update({p: 700 for p in (27, 14, 12, 13, 15, 4)})
-    input.poll()
+def test_a_baseline_in_the_millions_recovers_and_touches_work():
+    machine, input, api = _start("webbitv2", S2_PADS, 4100000)            # the garbage the user's board really produced
+    assert input._pad_base[0] == 4100000
+    _set(machine, S2_PADS, 11000)
+    _polls(input, input.FOLLOW_POLLS + 2)
+    assert input._pad_base == [11000] * 6
+    _set(machine, S2_PADS, 15000, 2)
+    _polls(input, 1)
+    assert input._pad_state[2] is True
+
+
+def test_a_long_touch_is_never_learned_as_idle():
+    machine, input, api = _start("webbitv2", S2_PADS, 11000)
+    _set(machine, S2_PADS, 30000, 0)
+    _polls(input, 4 * input.FOLLOW_POLLS)
+    assert input._pad_base[0] == 11000
+    assert input._pad_state[0] is True
+    machine, input, api = _start("iotbit", ESP32_PADS, 500)               # the ESP32 touch side is downwards
+    _set(machine, ESP32_PADS, 100, 0)
+    _polls(input, 4 * input.FOLLOW_POLLS)
+    assert input._pad_base[0] == 500
+    assert input._pad_state[0] is True
+
+
+def test_esp32_baseline_follows_upwards_when_a_finger_lifts():
+    machine, input, api = _start("iotbit", ESP32_PADS, 400)               # finger at start (reading low on the ESP32)
+    _set(machine, ESP32_PADS, 700)
+    _polls(input, input.FOLLOW_POLLS + 2)
     assert input._pad_base[0] == 700

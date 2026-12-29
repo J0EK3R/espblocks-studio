@@ -20,6 +20,8 @@ GEST_LOGO_DOWN = 5
 _pins = None            # button pins
 _pad_objs = None        # TouchPad objects
 _pad_base = None        # baseline reading per pad
+_pad_cand = [0] * 6     # idle-side reading that is currently being confirmed as the new baseline
+_pad_cnt = [0] * 6      # consecutive polls that agreed with it
 _stable = {1: False, 2: False}   # debounced button state
 _raw_prev = {1: False, 2: False}
 _pad_state = [False] * 6
@@ -49,6 +51,10 @@ def _ensure_buttons():
 _sleep_ms = time.sleep_ms     # a module attribute so the tests can replace it (MicroPython modules are read-only)
 BASE_TRIES = 12
 BASE_STEP_MS = 25
+# A baseline that is too far on the "touched" side (a finger rested on the pad at start, the first readings were garbage) is
+# corrected by ONE rule: readings on the idle side of it that stay within 10 % of each other for FOLLOW_POLLS polls (20 ms each)
+# become the new baseline. One odd sample never does; a touch (the other side) is never learned as idle.
+FOLLOW_POLLS = 10
 
 
 def _idle_levels(pads):
@@ -71,6 +77,7 @@ def _ensure_pads():
             if _pad_objs is None:
                 pads = [machine.TouchPad(machine.Pin(p)) for p in _board.cfg().TOUCH_PINS]
                 _pad_base = _idle_levels(pads)
+                _pad_cnt[:] = [0] * 6
                 _sched.add_poller(poll)
                 _pad_objs = pads
     return _pad_objs
@@ -174,6 +181,21 @@ def _poll_buttons():
         _sched.fire(("btn", BTN_AB))
 
 
+def _follow_idle(i, v, base, rises):
+    """Moves the baseline of pad i to a stable reading on the idle side (below it on the S2, above it on the ESP32)."""
+    if not (v < base if rises else v > base):
+        _pad_cnt[i] = 0                                   # at or beyond the baseline on the touch side: nothing to learn
+        return
+    if _pad_cnt[i] and abs(v - _pad_cand[i]) * 10 <= _pad_cand[i]:
+        _pad_cnt[i] += 1
+        if _pad_cnt[i] >= FOLLOW_POLLS:
+            _pad_base[i] = v
+            _pad_cnt[i] = 0
+    else:
+        _pad_cand[i] = v                                  # a new candidate: it has to repeat
+        _pad_cnt[i] = 1
+
+
 def _poll_pads():
     """Touch pads: touched when the reading moves 30% away from the idle level (down on the ESP32, up on the S2)."""
     rises = _board.cfg().TOUCH_RISES
@@ -181,13 +203,7 @@ def _poll_pads():
         v = t.read()
         base = _pad_base[i]
         touched = v > base * 13 // 10 if rises else v < base * 7 // 10
-        if not touched:
-            # a finger that rested on the pad at start made the baseline too far towards "touched": follow the idle reading
-            # back (down on the S2, up on the ESP32), but never by more than half, so a glitch cannot ruin the baseline
-            if rises and base // 2 < v < base:
-                _pad_base[i] = v
-            elif not rises and base < v < base * 2:
-                _pad_base[i] = v
+        _follow_idle(i, v, base, rises)
         if touched and not _pad_state[i]:
             _sched.fire(("pad", i))
         _pad_state[i] = touched

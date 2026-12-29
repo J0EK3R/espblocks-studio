@@ -293,7 +293,8 @@ async def stage_panel(pw, upload=True, shots=True):
             t0 = time.time()
             await page.locator("#esp-dev-upload").click()
             # the boards are of three types: the editor asks once whether to upload anyway (the intended check of the device list)
-            await page.wait_for_selector("#esp-confirm-yes, #esp-up-list", timeout=180000)
+            single = bool(only) and len(only[0].split(",")) == 1
+            await page.wait_for_function("(single) => document.querySelector('#esp-confirm-yes, #esp-up-list') || (single && (window.__espNotices || []).length)", arg=single, timeout=180000)
             if await page.locator("#esp-confirm-yes").count():
                 print("CONFIRM:", hwlib.scrub(await page.locator("#esp-confirm").inner_text()).replace("\n", " ")[:200])
                 await page.screenshot(path=os.path.join(OUT, "shots", "confirm.png"))

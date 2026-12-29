@@ -101,7 +101,7 @@ async function openTablet(spec, ...inits) {
     await page.goto(baseUrl + "/index.html" + (query || ""), { waitUntil: "networkidle" });
     await page.waitForSelector(".newprojectcard", { timeout: 30000 });
     await page.locator(".newprojectcard").tap();
-    await page.waitForSelector("#esp-flash-button", { timeout: 30000 });
+    await page.waitForSelector("#esp-flash-button", { state: "attached", timeout: 30000 });
     await page.waitForTimeout(2500);
     return page;
 }

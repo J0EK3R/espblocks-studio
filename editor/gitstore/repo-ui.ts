@@ -21,6 +21,9 @@ export interface RepoDialogHost {
     refresh(): Promise<void>;
     /** Disconnects (the caller asks for confirmation first). */
     disconnect(): Promise<void>;
+    /** The check mark "show the repository's projects on the home page". */
+    showCards(): boolean;
+    setShowCards(on: boolean): void;
 }
 
 /** One row of the list. */
@@ -49,6 +52,15 @@ export async function openRepositoryDialog(host: RepoDialogHost): Promise<void> 
     refresh.type = disconnect.type = "button";
     tools.append(refresh, " ", disconnect);
     head.append(info, tools);
+    // the check mark that switches the group of repository cards on the home page on and off (applies at once)
+    const showBox = el("input");
+    showBox.type = "checkbox";
+    showBox.id = "esp-gs-showcards";
+    showBox.checked = host.showCards();
+    showBox.addEventListener("change", () => host.setShowCards(showBox.checked));
+    const showLabel = el("label", "esp-gs-label");
+    showLabel.htmlFor = showBox.id;
+    showLabel.append(showBox, el("span", "", "Show the repository's projects on the home page"));
     const list = el("ul", "esp-gs-list");
     list.setAttribute("aria-live", "polite");
     let handle: ReturnType<typeof openDialog> | null = null;
@@ -93,7 +105,7 @@ export async function openRepositoryDialog(host: RepoDialogHost): Promise<void> 
         if (ok === "yes") { await host.disconnect(); handle?.close("done"); }
     });
     await render();
-    handle = openDialog({ id: "esp-gs-repo", title: "Repository", body: [head, list], wide: true, buttons: [{ label: "Close", kind: "primary", result: "close", initialFocus: true }] });
+    handle = openDialog({ id: "esp-gs-repo", title: "Repository", body: [head, showLabel, list], wide: true, buttons: [{ label: "Close", kind: "primary", result: "close", initialFocus: true }] });
     await handle.result;
 }
 

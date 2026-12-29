@@ -88,3 +88,28 @@ export class ConnectionStore {
         this.local.removeItem(SETTINGS_KEY);
     }
 }
+
+/** Key of the display preference "show the repository's projects on the home page" ("1" / "0"; absent = on). */
+export const SHOW_CARDS_KEY = "espblocks.git.showCards";
+
+/**
+ * Display preferences of the repository storage. They are not secret and not part of the connection: Disconnect keeps them.
+ * A broken storage (blocked, full) never throws; the default (on) applies and a change lasts until the page is closed.
+ */
+export class ViewPrefs {
+    private fallback: boolean | null = null;
+
+    constructor(private local: StorageLike) { }
+
+    /** True when the repository's projects are shown as cards on the home page (default). */
+    showCards(): boolean {
+        if (this.fallback !== null) return this.fallback;
+        try { return this.local.getItem(SHOW_CARDS_KEY) !== "0"; } catch (e) { return true; }
+    }
+
+    /** Saves the choice. */
+    setShowCards(on: boolean): void {
+        this.fallback = on;
+        try { this.local.setItem(SHOW_CARDS_KEY, on ? "1" : "0"); } catch (e) { /* kept in memory above */ }
+    }
+}

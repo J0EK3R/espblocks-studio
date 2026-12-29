@@ -5,16 +5,18 @@
 // itself off with a clear message when PXT's project store is not as expected (workspace-adapter.ts selfCheck); the rest of the
 // studio keeps working.
 
-import { CardInfo, setDeleteNote } from "../project-cards";
+import { CardInfo, setDeleteNote, setHomeHook } from "../project-cards";
 import { showBusy } from "../card-dialog";
 import { installCardMarks, invalidateCardStates } from "./card-state";
 import { runConnectWizard } from "./connect-ui";
 import { API_BASE, GitHubProvider } from "./github";
 import { cleanName } from "./layout";
+import { installRepoCards, ReadProblem, updateRepoCards } from "./repo-cards";
 import { GitService, shortSha } from "./service";
 import { RepoRow, dialogPrompts, openRepositoryDialog, rowSub } from "./repo-ui";
 import { SyncMap } from "./sync-map";
-import { ConnectionStore, Connection, StorageLike } from "./token-store";
+import { GitStoreError } from "./provider";
+import { ConnectionStore, Connection, StorageLike, ViewPrefs } from "./token-store";
 import { addGitStyle, showInfo, showStoreError, toast } from "./ui-common";
 import { stateText } from "./state";
 import { SyncState } from "./state";
@@ -38,10 +40,14 @@ function apiBase(): string {
     return typeof override === "string" && local ? override.replace(/\/+$/, "") : API_BASE;
 }
 
+/** The repository is read again when the home page is shown and the last attempt is older than this (milliseconds). */
+const REREAD_AFTER_MS = 60000;
+
 /** Installs the storage feature. `addButton` puts a button into the header bar. */
 export function installGitStore(view: ProjectViewPort, addButton: (id: string, text: string, title: string, color: string, onClick: () => void) => void): void {
     const store = new ConnectionStore(safeStorage("localStorage"), safeStorage("sessionStorage"));
     const map = new SyncMap(safeStorage("localStorage"));
+    const prefs = new ViewPrefs(safeStorage("localStorage"));
     const work = new PxtWorkspace(view);
     let service: GitService | null = null;
     let conn: Connection | null = null;
@@ -89,6 +95,7 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
         } finally {
             working = false;
             invalidateCardStates();
+            updateRepoCards();
         }
     };
 
@@ -107,8 +114,29 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
         } finally {
             working = false;
             invalidateCardStates();
+            updateRepoCards();
         }
     };
+
+    // ---- background reads for the repository cards: never a dialog, errors become the note of the card group ----
+    let reading = false;
+    let problem: ReadProblem = null;
+    let lastAttempt = 0;
+
+    /** Reads the repository without asking anything; an error is kept as `problem` (token = it no longer works). */
+    const readQuietly = (): void => {
+        const s = active();
+        if (!s || reading) return;
+        reading = true;
+        lastAttempt = Date.now();
+        updateRepoCards();
+        s.refresh().then(() => { problem = null; }, e => {
+            problem = e instanceof GitStoreError && (e.kind === "auth" || e.kind === "forbidden") ? "token" : "unreachable";
+        }).then(() => { reading = false; invalidateCardStates(); updateRepoCards(); });
+    };
+
+    /** A read by the dialog or an action counts as the latest read (the cards then need no read of their own). */
+    const noteRead = (ok: boolean): void => { lastAttempt = Date.now(); if (ok) problem = null; updateRepoCards(); };
 
     /** The rows of the Repository dialog. */
     const rows = async (): Promise<RepoRow[]> => {
@@ -143,13 +171,15 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
     /** The Repository dialog (reads the repository first). */
     const openRepo = async (): Promise<void> => {
         const s = service!;
-        if (!await busy("Reading the repository\u2026", "The repository could not be read", () => s.refresh())) { /* the dialog opens anyway with the last known list */ }
+        noteRead(!!await busy("Reading the repository\u2026", "The repository could not be read", () => s.refresh()));   // the dialog opens anyway with the last known list
         invalidateCardStates();
         await openRepositoryDialog({
             repoName: () => conn!.repo, isPrivate: () => s.info ? s.info.private : conn!.private, branch: () => conn!.branch, rows,
             checkedAt: () => s.listing ? s.listing.checkedAt : Date.now(),
-            refresh: async () => { await s.refresh(); invalidateCardStates(); },
-            disconnect: async () => { store.clear(); service = null; conn = null; invalidateCardStates(); toast("Disconnected. The token was removed from this browser."); }
+            refresh: async () => { await s.refresh(); noteRead(true); invalidateCardStates(); },
+            disconnect: async () => { store.clear(); service = null; conn = null; problem = null; invalidateCardStates(); updateRepoCards(); toast("Disconnected. The token was removed from this browser."); },
+            showCards: () => prefs.showCards(),
+            setShowCards: on => { prefs.setShowCards(on); updateRepoCards(); }
         });
     };
 
@@ -181,14 +211,22 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
     setDeleteNote(id => active() && map.get(id)
         ? "This project is stored in the repository. Deleting it here does not delete it there: you can open it again from the Repository dialog."
         : null);
+    installRepoCards({
+        service: active, repoName: () => conn ? conn.repo : "", enabled: () => prefs.showCards(), reading: () => reading, problem: () => problem,
+        open: folder => openFolder(folder), refresh: readQuietly,
+        // the home page is shown again after a while: read once more (at most one attempt per REREAD_AFTER_MS)
+        homeSeen: () => { if (Date.now() - lastAttempt > REREAD_AFTER_MS) setTimeout(readQuietly, 0); }
+    });
+    setHomeHook(updateRepoCards);
     addButton("esp-repo-button", "Repository", "Store projects in a GitHub repository", "#455a64", () => { void onHeader(); });
 
     // read the repository once the home page is up, so the marks are real from the start (errors are shown when the dialog opens)
     if (service) {
+        lastAttempt = Date.now();                // the first read is the one below; the re-read timer starts now
         const wait = setInterval(() => {
             if (!document.querySelector(".newprojectcard")) return;
             clearInterval(wait);
-            setTimeout(() => { service?.refresh().then(invalidateCardStates, () => undefined); }, 800);
+            setTimeout(readQuietly, 800);
         }, 300);
     }
 }

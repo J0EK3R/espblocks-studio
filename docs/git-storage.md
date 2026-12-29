@@ -55,6 +55,30 @@ The token is typed by you into the studio and goes nowhere except in the `Author
 - Renaming a project (pencil) marks it "changed here"; the next upload stores the new name. The folder name in the
   repository (`<name>-<8 characters>`) is chosen when the project is first uploaded and never changes.
 
+## Repository projects on the home page
+
+While connected, the projects that are in the repository but **not on this device** are shown on the home page as their own group
+of cards, below "My Projects" (heading "In the repository: owner/name"). They look different from local cards on purpose: a
+**dashed** border (local cards have a solid one), a cloud icon with the words **In repository**, the text "not on this device"
+and a visible **Open** button (local cards have the pencil, trash can and cloud buttons instead). This holds in the high contrast
+theme too (white dashed border, yellow label). A click on the card, or Enter on its **Open** button, opens the project exactly like
+**Open** in the Repository dialog: it is installed as a new local project and opened; the card then disappears, because the project
+is on this device now.
+
+- A project that is stored and also on this device has no repository card (its own card shows the cloud mark). If you delete the
+  local copy, the repository card appears again at once and **Open** installs a fresh copy.
+- Damaged or unsupported projects never get a card; their number is shown in the heading, the Repository dialog says why.
+- **Check mark** "Show the repository's projects on the home page" in the Repository dialog (on by default). It is remembered in
+  this browser (`espblocks.git.showCards`); **Disconnect** keeps the choice, but without a connection there is no group.
+- The repository is read in the background when the studio starts, when you connect, after an upload or open, with **Refresh** in
+  the group, and when the home page is shown again after more than a minute (never more than one attempt per minute; five requests
+  plus one per new project). Background reads never open a dialog. If the network is down the last list stays with the note
+  "Repository not reachable, shown as of hh:mm"; if the token no longer works the cards are hidden with a note that points to
+  **Repository**. An empty repository, or one whose projects are all on this device, shows no group.
+- At most 48 cards are shown; the rest is counted ("and N more in the Repository dialog").
+- The cards read the last list only and write nothing to the repository. Names are shown as text; installing goes through the same
+  checks as **Open** in the dialog.
+
 ## Conflicts
 
 When a project changed on this device and in the repository, the studio asks and changes nothing before you choose:

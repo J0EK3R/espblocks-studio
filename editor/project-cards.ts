@@ -47,6 +47,8 @@ let pendingSync = false;
 /** Adds more controls to a card's button row (the repository storage adds its cloud button here). */
 type CardDecorator = (row: HTMLElement, info: CardInfo) => void;
 let decorator: CardDecorator | null = null;
+/** Runs at the end of every watcher pass (the repository storage keeps its group of cards on the home page up to date there). */
+let homeHook: (() => void) | null = null;
 /** Returns an extra sentence for the delete question of a project (or null). */
 let deleteNote: ((id: string) => string | null) | null = null;
 
@@ -351,10 +353,16 @@ function placeRow(row: HTMLElement, card: HTMLElement): void {
 function sync(): void {
     pendingSync = false;
     document.querySelectorAll<HTMLElement>(".carouselitem").forEach(syncItem);
+    runHomeHook();
     // rows whose item lost its card (a re-render replaced the card inside the same item)
     document.querySelectorAll<HTMLElement>(".esp-card-actions").forEach(r => {
         if (!r.parentElement || !r.parentElement.querySelector(":scope > .ui.card.file")) r.remove();
     });
+}
+
+/** Calls the home hook; a failing hook must never stop the card buttons, so its error only goes to the console. */
+function runHomeHook(): void {
+    try { homeHook?.(); } catch (e) { console.error("home hook failed", e); }
 }
 
 /** Schedules one pass for the next animation frame (several DOM changes are collapsed). */
@@ -368,6 +376,22 @@ function scheduleSync(): void {
 export function setCardDecorator(fn: CardDecorator): void {
     decorator = fn;
     scheduleSync();
+}
+
+/** Registers the function that runs at the end of every watcher pass (must be idempotent: it runs after every DOM change). */
+export function setHomeHook(fn: () => void): void {
+    homeHook = fn;
+    scheduleSync();
+}
+
+/** True when the project was deleted through the card's trash button in this session (PXT may still list it for a few seconds). */
+export function isDeleted(id: string): boolean {
+    return deletedIds.has(id);
+}
+
+/** True when the home page (project list) is shown and not the editor. */
+export function isHomeShown(): boolean {
+    return !!projectView && homeShown();
 }
 
 /** Registers the function that adds a sentence to the delete question. */

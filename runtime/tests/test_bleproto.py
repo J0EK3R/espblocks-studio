@@ -92,6 +92,9 @@ class Hooks:
     def board_id(self):
         return "iotbit"
 
+    def unique_id(self):
+        return "a1b2c3d4e5f6"
+
 
 class Rig:
     """A session plus a host that sends frames and parses the replies."""
@@ -170,7 +173,7 @@ def test_hello_reports_mtu_nonce_and_salt():
     assert t == 0x81 and p[0] == 1 and struct.unpack("<H", p[1:3])[0] == 182
     assert len(p[3:19]) == 16 and p[19] == 1
     assert struct.unpack("<I", p[20:24])[0] == 123456
-    assert p[24:] == b"\x02v1\x06iotbit\x04salt"
+    assert p[24:] == b"\x02v1\x06iotbit\x04salt\x0ca1b2c3d4e5f6"   # the factory id is the 4th string
 
 
 def test_commands_need_authentication():

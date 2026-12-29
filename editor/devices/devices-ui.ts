@@ -1,0 +1,218 @@
+// devices-ui.ts - the "Devices" panel, the target chip text and the multi-upload progress dialog (task 224, docs/devices.md).
+//
+// Plain DOM like the other dialogs of the editor; element ids are stable because the Playwright tests use them
+// (esp-dev-panel, esp-dev-row-<id>, esp-dev-sel-<id>, esp-up-row-<id>, ...). The list itself lives in DeviceStore.
+
+import { BOX_CSS, BTN_CSS, el, modal } from "../ble/ble-ui";
+import { Device, DeviceStore, TRANSPORT_NAMES, TRANSPORT_ORDER, TransportId, ago } from "./device-store";
+import { UploadState } from "./multi-upload";
+
+/** What the panel may ask of the editor. */
+export interface DevicesHost {
+    store: DeviceStore;
+    /** The runtime version the editor installs (content hash); a device with another one is flagged. */
+    runtimeVersion: string;
+    /** Scans WiFi and radio now; resolves with a note for the user ("" when all went fine). */
+    refresh(): Promise<string>;
+    /** Opens the console of a device over its best transport. */
+    openConsole(d: Device): Promise<void>;
+    /** Restarts the board. */
+    restart(d: Device): Promise<void>;
+    /** Uploads the current program to the selected devices (the multi-upload dialog opens). */
+    uploadSelected(): Promise<void>;
+    /** Setup dialogs of the transports (the empty state links to them). */
+    setup(t: "ble" | "espnow" | "mqtt"): void;
+    /** Yes / no question (a dialog in the editor, faked in tests). */
+    confirm(text: string): Promise<boolean>;
+    /** Name of the board type selected in the editor (e.g. "Fox:bit"), for the mismatch warning. */
+    editorBoard(): string;
+    /** Error text of an exception for the user. */
+    explain(e: unknown): string;
+}
+
+let panelOpen = false;
+
+/** Text of the header chip for the selection ("" when nothing is selected). */
+export function chipText(store: DeviceStore): string {
+    const ids = store.selected();
+    if (ids.length === 0) return "";
+    if (ids.length > 1) return `${ids.length} devices \u2715`;
+    const d = store.get(ids[0])!;
+    const t = store.bestTransport(d);
+    return `Target: ${store.displayName(d)}${t ? ` (${TRANSPORT_NAMES[t]})` : ""} \u2715`;
+}
+
+/** The status dot and word of a device. */
+function statusCell(host: DevicesHost, d: Device): HTMLElement {
+    const s = host.store.status(d);
+    const color = s === "online" ? "#2e9d4a" : s === "offline" ? "#b23" : "#aaa";
+    return el("span", "white-space:nowrap", { id: "esp-dev-status-" + d.id, title: s }, el("span", `display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:5px`), s);
+}
+
+/** Transport badges: green = online, grey = away or not seen, outlined = state unknown. */
+function badges(d: Device): HTMLElement {
+    const box = el("span", "white-space:nowrap");
+    for (const t of TRANSPORT_ORDER) {
+        const info = d.transports[t];
+        if (!info) continue;
+        const bg = info.online === true ? "#0b7a75" : info.online === false ? "#999" : "#fff";
+        const fg = info.online === null ? "#555" : "#fff";
+        const border = info.online === null ? "1px solid #888" : "1px solid " + bg;
+        box.append(el("span", `display:inline-block;padding:0 6px;margin-right:3px;border-radius:9px;font-size:11px;background:${bg};color:${fg};border:${border}`,
+            { id: `esp-dev-badge-${t}-${d.id}`, textContent: TRANSPORT_NAMES[t], title: info.online === null ? "state unknown (seen " + ago(info.lastSeen, Date.now()) + ")" : info.online ? "reachable" : "not reachable" }));
+    }
+    return box;
+}
+
+/** Opens the Devices panel (one at a time). */
+export function openDevicesPanel(host: DevicesHost): void {
+    if (panelOpen) return;
+    panelOpen = true;
+    const note = el("p", "color:#7a4a00;min-height:1.3em;margin:6px 0", { id: "esp-dev-note" });
+    const table = el("div", "overflow:auto;max-height:55vh", { id: "esp-dev-table" });
+    const refresh = el("button", BTN_CSS, { id: "esp-dev-refresh", textContent: "Refresh" });
+    const all = el("button", BTN_CSS + ";background:#555", { id: "esp-dev-all", textContent: "Select all online" });
+    const upload = el("button", BTN_CSS + ";background:#c0561a", { id: "esp-dev-upload", textContent: "Upload to selected" });
+    const close = el("button", BTN_CSS + ";background:#777", { id: "esp-dev-close", textContent: "Close" });
+    const box = el("div", BOX_CSS + ";width:880px", {}, el("h3", "margin:0 0 6px", { textContent: "Devices" }), table, note,
+        el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px", {}, refresh, all, upload, close));
+    const remove = modal("esp-dev-panel", box);
+    const unsubscribe = host.store.onChange(draw);
+
+    function shut(): void { unsubscribe(); remove(); panelOpen = false; }
+    close.addEventListener("click", shut);
+    refresh.addEventListener("click", () => void doRefresh());
+    all.addEventListener("click", () => host.store.select(host.store.list().filter(d => host.store.status(d) === "online").map(d => d.id)));
+    upload.addEventListener("click", () => { shut(); void host.uploadSelected(); });
+
+    async function doRefresh(): Promise<void> {
+        refresh.disabled = true;
+        note.textContent = "Looking for boards ...";
+        try { note.textContent = (await host.refresh()) || ""; } catch (e) { note.textContent = host.explain(e); }
+        refresh.disabled = false;
+    }
+
+    /** One row of the table. */
+    function row(d: Device): HTMLElement {
+        const store = host.store;
+        const sel = el("input", "", { id: "esp-dev-sel-" + d.id, type: "checkbox", checked: store.selected().includes(d.id) });
+        sel.addEventListener("change", () => store.toggle(d.id, (sel as HTMLInputElement).checked));
+        const differs = !!d.fw && !!host.runtimeVersion && d.fw !== host.runtimeVersion;
+        const fw = el("span", differs ? "color:#a05a00" : "", { id: "esp-dev-fw-" + d.id, textContent: d.fw ? d.fw.slice(0, 8) + (differs ? " \u26A0" : "") : "?",
+            title: differs ? "The runtime on this board differs from the editor's: the next upload updates it." : d.fw ? "runtime is current" : "runtime version not reported" });
+        const rename = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-rename-" + d.id, textContent: "Rename" });
+        const consoleBtn = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-console-" + d.id, textContent: "Console" });
+        const restartBtn = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-restart-" + d.id, textContent: "Restart" });
+        const removeBtn = el("button", BTN_CSS + ";background:#a02020;padding:2px 8px", { id: "esp-dev-remove-" + d.id, textContent: "Remove" });
+        const pin = el("select", "font-size:12px", { id: "esp-dev-pin-" + d.id, title: "Transport for uploads" },
+            el("option", "", { value: "", textContent: "auto" }),
+            ...TRANSPORT_ORDER.filter(t => d.transports[t]).map(t => el("option", "", { value: t, textContent: TRANSPORT_NAMES[t], selected: d.preferred === t })));
+        pin.addEventListener("change", () => store.prefer(d.id, ((pin as HTMLSelectElement).value || null) as TransportId | null));
+        rename.addEventListener("click", () => {
+            const name = window.prompt("Name of this device in the list (only stored in this browser):", store.displayName(d));
+            if (name !== null) store.rename(d.id, name);
+        });
+        consoleBtn.addEventListener("click", () => { note.textContent = ""; host.openConsole(d).catch(e => { note.textContent = host.explain(e); }); });
+        restartBtn.addEventListener("click", () => { note.textContent = ""; host.restart(d).catch(e => { note.textContent = host.explain(e); }); });
+        removeBtn.addEventListener("click", async () => { if (await host.confirm(`Remove ${store.displayName(d)} from the list? It reappears when it is seen again.`)) store.remove(d.id); });
+        const cells = [sel, el("span", "font-weight:bold", { id: "esp-dev-name-" + d.id, textContent: store.displayName(d) }), d.boardTitle || "?", statusCell(host, d),
+            el("span", "", { id: "esp-dev-seen-" + d.id, textContent: ago(d.lastSeen, Date.now()) }), fw, badges(d), pin];
+        const r = el("div", "display:grid;grid-template-columns:24px 1.4fr 1fr 90px 90px 90px 1.4fr 70px auto;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid #ddd", { id: "esp-dev-row-" + d.id });
+        for (const c of cells) r.append(typeof c === "string" ? el("span", "", { textContent: c }) : c);
+        r.append(el("span", "display:flex;gap:3px", {}, rename, consoleBtn, restartBtn, removeBtn));
+        return r;
+    }
+
+    /** Redraws the table, the buttons and the empty state. */
+    function draw(): void {
+        const list = host.store.list();
+        table.replaceChildren();
+        if (list.length === 0) {
+            const links = (["mqtt", "espnow", "ble"] as const).map(t => {
+                const b = el("button", BTN_CSS + ";background:#6a3d9a;margin-right:6px", { id: "esp-dev-setup-" + t, textContent: ({ mqtt: "Set up WiFi", espnow: "Set up Radio", ble: "Set up Bluetooth" })[t] });
+                b.addEventListener("click", () => host.setup(t));
+                return b;
+            });
+            table.append(el("p", "", { id: "esp-dev-empty", textContent: "No devices yet. Boards appear here once they are seen over WiFi or radio (press Refresh) or when you upload to them over USB or Bluetooth. Set up a transport first:" }),
+                el("div", "", {}, ...links));
+        }
+        for (const d of list) table.append(row(d));
+        const n = host.store.selected().length;
+        upload.disabled = n === 0;
+        upload.textContent = n > 1 ? `Upload to ${n} selected` : "Upload to selected";
+    }
+    draw();
+    void doRefresh();
+}
+
+/** Mismatch confirm: lists devices whose board type differs from the editor's board (empty = nothing to ask). */
+export function boardMismatch(store: DeviceStore, ids: string[], editorBoard: string): string[] {
+    return ids.map(id => store.get(id)).filter((d): d is Device => !!d && !!d.boardTitle && d.boardTitle !== editorBoard).map(d => `${store.displayName(d)} (${d.boardTitle})`);
+}
+
+/** Handle of the progress dialog. */
+export interface UploadDialog {
+    /** Updates one row. */
+    update(s: UploadState): void;
+    /** Marks the run as finished; `retry` is called by the "Retry failed" button (null hides it). */
+    finish(retry: (() => void) | null): void;
+    /** Closes the dialog. */
+    close(): void;
+    /** Called when the user clicks "Choose ..." for a Bluetooth / USB device: resolves the gesture wait. */
+    waitClick(deviceId: string, label: string): Promise<void>;
+}
+
+/** Opens the multi-upload progress dialog with one row per device. */
+export function openUploadDialog(title: string, initial: UploadState[]): UploadDialog {
+    const rows = new Map<string, HTMLElement>();
+    const summary = el("p", "font-weight:bold;min-height:1.3em", { id: "esp-up-summary" });
+    const list = el("div", "max-height:55vh;overflow:auto", { id: "esp-up-list" });
+    const retry = el("button", BTN_CSS + ";background:#c0561a", { id: "esp-up-retry", textContent: "Retry failed", hidden: true });
+    const close = el("button", BTN_CSS + ";background:#777", { id: "esp-up-close", textContent: "Close" });
+    const box = el("div", BOX_CSS + ";width:760px", {}, el("h3", "margin:0 0 6px", { textContent: title }), summary, list,
+        el("div", "display:flex;gap:8px;margin-top:8px", {}, retry, close));
+    const remove = modal("esp-up", box);
+    let retryFn: (() => void) | null = null;
+    close.addEventListener("click", () => remove());
+    retry.addEventListener("click", () => { const f = retryFn; if (f) f(); });
+    const color = (s: UploadState): string => s.status === "done" ? "#1a7f37" : s.status === "failed" ? "#b00020" : "#444";
+
+    const dialog: UploadDialog = {
+        update(s) {
+            let r = rows.get(s.deviceId);
+            if (!r) {
+                r = el("div", "border-bottom:1px solid #ddd;padding:4px 0", { id: "esp-up-row-" + s.deviceId });
+                rows.set(s.deviceId, r);
+                list.append(r);
+            }
+            const logBox = el("pre", "display:none;max-height:140px;overflow:auto;background:#10181c;color:#cfe8e4;font:11px monospace;margin:4px 0 0;padding:4px", { id: "esp-up-log-" + s.deviceId, textContent: s.log.join("\n") });
+            const logBtn = el("button", BTN_CSS + ";background:#555;padding:1px 6px;margin-left:6px", { textContent: "log" });
+            logBtn.addEventListener("click", () => { logBox.style.display = logBox.style.display === "none" ? "block" : "none"; });
+            const wasOpen = (r.querySelector("pre") as HTMLElement | null)?.style.display === "block";
+            if (wasOpen) logBox.style.display = "block";
+            r.replaceChildren(
+                el("span", "font-weight:bold", { textContent: s.name }), " ",
+                el("span", "color:" + color(s), { id: "esp-up-status-" + s.deviceId, textContent: `${s.status}${s.transport ? " (" + TRANSPORT_NAMES[s.transport] + (s.retried ? ", retry" : "") + ")" : ""}` }),
+                el("span", "color:#555;margin-left:8px", { id: "esp-up-msg-" + s.deviceId, textContent: s.message }), logBtn, logBox);
+            const states = [...rows.keys()];
+            summary.textContent = `${states.length} device(s)`;
+        },
+        finish(f) {
+            retryFn = f;
+            retry.hidden = !f;
+            const done = [...list.querySelectorAll("[id^=esp-up-status-]")].map(e => e.textContent || "");
+            const ok = done.filter(t => t.startsWith("done")).length;
+            summary.textContent = `${ok} of ${done.length} uploaded` + (ok < done.length ? `, ${done.length - ok} failed` : "");
+        },
+        close: () => remove(),
+        waitClick(deviceId, label) {
+            return new Promise<void>(resolve => {
+                const b = el("button", BTN_CSS + ";margin-left:8px", { id: "esp-up-choose-" + deviceId, textContent: label });
+                b.addEventListener("click", () => { b.remove(); resolve(); });
+                rows.get(deviceId)?.append(b);
+            });
+        }
+    };
+    for (const s of initial) dialog.update(s);
+    return dialog;
+}

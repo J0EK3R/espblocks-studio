@@ -101,6 +101,7 @@ def test_session_is_built_from_the_transport_attributes_and_hooks_are_shared():
     assert s.trusted and s.max_frame == 50 and s.window == 4 and s.authed
     assert t.started.hooks.board_id() == "iotbit" and t.started.hooks.runtime_version() == ""
     assert t.started.hooks.free_mem() > 0
+    assert t.started.hooks.unique_id() == "a1b2c3d4e5f6"      # 12 hex digits of machine.unique_id(): the editor's device key
     s.feed(b"\x01\x00\x30")                          # PING
     assert t.sent == [b"\x01\x00\xb0"]
 

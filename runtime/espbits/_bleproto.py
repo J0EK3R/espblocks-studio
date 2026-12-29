@@ -165,7 +165,7 @@ class Session:
     def __init__(self, send, fs, hooks, pin_key=b"", salt="", clock=ticks_ms, trusted=False, max_frame=20, window=WINDOW):
         self._send = send            # send(bytes): complete wire frames for the host
         self.fs = fs
-        self.hooks = hooks           # stop_program(), request_stop(), reset(), free_mem(), runtime_version(), board_id()
+        self.hooks = hooks           # stop_program(), request_stop(), reset(), free_mem(), runtime_version(), board_id(), unique_id()
         self.pin_key = pin_key       # bytes (SHA-256 of salt + pin)
         self.salt = salt
         self._clock = clock
@@ -273,7 +273,7 @@ class Session:
             b = text.encode()[:255]
             return bytes([len(b)]) + b
         info = struct.pack("<BH", PROTO, self.max_frame) + self.nonce + struct.pack("<BI", 0 if self.trusted else 1, self.hooks.free_mem())
-        self._reply(HELLO + OK, info + s(self.hooks.runtime_version()) + s(self.hooks.board_id()) + s(self.salt))
+        self._reply(HELLO + OK, info + s(self.hooks.runtime_version()) + s(self.hooks.board_id()) + s(self.salt) + s(self.hooks.unique_id()))
 
     def _auth(self, p):
         if self.trusted:

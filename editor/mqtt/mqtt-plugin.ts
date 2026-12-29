@@ -16,6 +16,8 @@ import { boardSupports } from "../transport/board-transports";
 import { MqttSession, MqttPipe } from "./mqtt-pipe";
 import { MqttSettings, MqttSettingsStore } from "./settings";
 import { MqttOptions, MqttWs, WsLike, brokerUrlProblem } from "./mqtt-ws";
+import { DeviceStore } from "../devices/device-store";
+import { recordMqttPresence } from "../devices/presence";
 
 /** Largest protocol frame per MQTT message (runtime/espbits/_wifiup.py MAX_FRAME). */
 export const MQTT_MAX_FRAME = 600;
@@ -34,6 +36,8 @@ export interface MqttHost {
     linkOptions?: Partial<SecureLinkOptions>;
     /** How long to wait for the board after FINISH (WiFi + broker take a while). */
     restartMs?: number;
+    /** The device list: every scan and every successful connection is recorded there (task 224). */
+    devices?: DeviceStore;
 }
 
 /** A Connection that also ends the broker session. */
@@ -48,11 +52,22 @@ class MqttConnection extends LinkConnection {
     }
 }
 
+/** A verified, online board of a presence scan with everything its authenticated presence body tells. */
+export interface PresenceBoard {
+    id: string;
+    name: string;
+    boardTitle: string;
+    /** Runtime version the board reported (content hash). */
+    fw: string;
+}
+
 /** Result of a presence scan. */
 export interface PresenceResult {
     entries: TargetEntry[];
     foreign: number;
     offline: number;
+    /** The same boards as `entries`, with the data the device list stores. */
+    boards: PresenceBoard[];
 }
 
 /** Reads the retained presence messages of `<root>/<channel>/+/hello` and keeps the verified online boards. */
@@ -69,6 +84,7 @@ export async function scanPresence(settings: MqttSettings, master: Uint8Array, o
         await new Promise(r => setTimeout(r, ms));
     } finally { ws.close(); }
     const entries: TargetEntry[] = [];
+    const boards: PresenceBoard[] = [];
     let foreign = 0, offline = 0;
     for (const [bid, payload] of seen) {
         let info: { online?: boolean; body?: string; tag?: string };
@@ -79,9 +95,10 @@ export async function scanPresence(settings: MqttSettings, master: Uint8Array, o
         const parsed = body && parseBeacon(body);
         if (!body || !tag || !parsed || !(await beaconValid(master, bid, body, tag))) { foreign++; continue; }
         entries.push({ id: bid, label: parsed.name, detail: `${BOARD_NAMES[parsed.board] || "?"}, online` });
+        boards.push({ id: bid, name: parsed.name, boardTitle: BOARD_NAMES[parsed.board] || "", fw: parsed.fw });
     }
     entries.sort((a, b) => a.label.localeCompare(b.label));
-    return { entries, foreign, offline };
+    return { entries, foreign, offline, boards };
 }
 
 /** The MQTT plugin. */
@@ -108,6 +125,7 @@ export function mqttPlugin(host: MqttHost): TransportPlugin {
             if (!master || !s) throw new BleError("No access code or broker: open the WiFi dialog first.");
             ui.log(`connecting to the broker ${s.url} ...`);
             const r = await scanPresence(s, master, options(crypto.getRandomValues(new Uint8Array(3)).join(""), s), host.discoverMs ?? 2500);
+            if (host.devices) recordMqttPresence(host.devices, r, s);
             const last = host.settings.last();
             r.entries.sort((a, b) => (a.id === last ? -1 : 0) - (b.id === last ? -1 : 0));
             const notes: string[] = [];
@@ -131,6 +149,7 @@ export function mqttPlugin(host: MqttHost): TransportPlugin {
                     ? new BleError(`${target.label} did not answer: it is offline, has another access code or another channel.`, e.code) : e;
             }
             host.settings.setLast(target.id);
+            host.devices?.observe({ transport: "mqtt", id: target.id, name: target.label, data: { channel: s.channel, root: s.root } });
             const store = new LinkFileStore(link);
             store.onProgress = m => ui.log(m);
             const conn = new MqttConnection(`WiFi: ${target.label}`, link, store, session, host.restartMs ?? 45000);

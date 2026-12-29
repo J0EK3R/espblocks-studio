@@ -27,7 +27,7 @@ import { installGitStore } from "./gitstore/index";
 import { BleError } from "./upload/protocol-link";
 import { bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
 import { PinStore } from "./ble/pin-store";
-import { BleHost, askPin, describeBleSupport, explainBleError, openBluetoothDialog } from "./ble/ble-ui";
+import { BOX_CSS, BTN_CSS, BleHost, askPin, describeBleSupport, el, explainBleError, modal, openBluetoothDialog } from "./ble/ble-ui";
 import { boardHasBle, boardSupports } from "./transport/board-transports";
 import { Connection, Env, TargetEntry, TransportUi, autoChoice, getTransport, listTransports } from "./transport/registry";
 import { chooseTransport } from "./transport/chooser-ui";
@@ -41,6 +41,10 @@ import { isGestureError, isPortError, offerOtherMethod, tapToChoose } from "./us
 import { RadioHost, openRadioDialog } from "./espnow/espnow-ui";
 import { MqttSettingsStore } from "./mqtt/settings";
 import { WifiHost, openWifiDialog } from "./mqtt/mqtt-ui";
+import { Device, DeviceStore } from "./devices/device-store";
+import { usbPortKeys } from "./devices/presence";
+import { UploadJob, UploadState, buildJobs, runUploads, targetFor } from "./devices/multi-upload";
+import { DevicesHost, boardMismatch, chipText, openDevicesPanel, openUploadDialog } from "./devices/devices-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
 const WCH_VENDOR_ID = 0x1A86;
@@ -104,6 +108,12 @@ const pins = new PinStore(storage());
 const profile = new ProfileStore(storage());
 const stick = new StickManager(serialApi, storage(), reportPortError);
 const mqttSettings = new MqttSettingsStore(storage());
+/** The list of the user's boards (task 224): fed by every transport, selection = Download target. */
+const devices = new DeviceStore(storage());
+/** Key of the port that holds the USB connection (see usbPortKeys), "" when unknown. */
+let usbKey = "";
+/** A device list entry asked for this port: choosePort() uses it when it is plugged in. */
+let wantedPortKey = "";
 
 /** Readable name of the selected board for messages. */
 function boardTitle(): string {
@@ -168,6 +178,8 @@ async function currentPython(pv: ProjectViewLike): Promise<{ python?: string; er
 async function choosePort(): Promise<SerialPortLike> {
     const api = serialApi()!;
     const known = await api.getPorts();          // resolves at once: the click's user activation is still valid
+    const wanted = wantedPortKey ? usbPortKeys(known as any).indexOf(wantedPortKey) : -1;
+    if (wanted >= 0) return known[wanted];       // the device list asked for this very port
     if (known.length === 1) return known[0];
     // no retry without filters: a cancelled chooser must not open a second one. CP210x / FTDI boards stay selectable
     // on desktop because their vendors are in the filter list.
@@ -176,12 +188,15 @@ async function choosePort(): Promise<SerialPortLike> {
 }
 
 /** Opens (or reuses) the connection and shows the console. */
-async function connect(): Promise<SerialTransport> {
+async function connect(portKey = ""): Promise<SerialTransport> {
     if (restoring) await restoring;                 // the board is just coming back after its restart (see restoreUsb)
+    if (transport && portKey && usbKey !== portKey) await disconnectUsb();     // another board's cable was asked for
     if (transport) return transport;
     try {
         cancelRestore();                            // the user is choosing a port: a late restored one must not win
+        wantedPortKey = portKey;
         usbPort = await choosePortWithGesture();
+        await noteUsbKey();
         usbIdCount = 1;
         await noteUsbPorts();                       // how many boards with these USB ids are plugged in now
         const t0 = new SerialTransport(usbPort);
@@ -191,6 +206,14 @@ async function connect(): Promise<SerialTransport> {
         reportPortError(e);
         throw e;
     }
+}
+
+/** Remembers the device list key of the port that was just chosen. */
+async function noteUsbKey(): Promise<void> {
+    const api = serialApi();
+    const known = api ? await api.getPorts() : [];
+    const i = usbPort ? known.indexOf(usbPort) : -1;
+    usbKey = i >= 0 ? usbPortKeys(known as any)[i] : "";
 }
 
 /** Shows the way out of a wrong USB method guess after ANY failure to choose or open a port. */
@@ -471,15 +494,25 @@ const flasherHost: FlasherHost = {
 };
 
 /** Adds a button to the header bar (editor/header-bar.ts places it; it never covers PXT's own controls). */
-function installHeaderButton(id: string, text: string, title: string, color: string, onClick: () => void): HTMLButtonElement {
+function installHeaderButton(id: string, text: string, title: string, color: string, onClick: () => void, visible?: () => boolean): HTMLButtonElement {
     const b = document.createElement("button");
     b.id = id;
     b.textContent = text;
     b.title = title;
     b.style.background = color;
     b.addEventListener("click", onClick);
-    addHeaderButton(b);
+    addHeaderButton(b, visible);
     return b;
+}
+
+/** Keeps the USB badges of the device list current when cables are plugged in or out. */
+function watchUsbPorts(): void {
+    const api = serialApi() as any;
+    if (!api || typeof api.addEventListener !== "function") return;
+    const update = () => { void api.getPorts().then((p: any) => devices.usbPresent(usbPortKeys(p))).catch(() => { }); };
+    api.addEventListener("connect", update);
+    api.addEventListener("disconnect", update);
+    update();
 }
 
 /** Larger touch targets for the buttons inside the editor's own dialogs on touch screens (tablets). */
@@ -519,10 +552,11 @@ function openWirelessConsole(conn: Connection): ConsolePanel {
     return panel;
 }
 
-/** Opens a wireless connection: discovers boards when the transport does, lets the user pick one. */
-async function openWireless(id: string): Promise<Connection> {
+/** Opens a wireless connection: discovers boards when the transport does, lets the user pick one (a device list target skips that). */
+async function openWireless(id: string, chosen: TargetEntry | null = null): Promise<Connection> {
     const plugin = getTransport(id)!;
-    let target: TargetEntry | null = null;
+    let target: TargetEntry | null = chosen;
+    if (chosen) return plugin.open(env(), chosen, transportUi);
     if (plugin.discover) {
         const found = await plugin.discover(env(), transportUi);
         if (found.entries.length === 0) throw new BleError(`No board answered. Is it powered, in range and enabled for radio upload with this browser's access code?${found.note ? " " + found.note : ""}`);
@@ -533,12 +567,12 @@ async function openWireless(id: string): Promise<Connection> {
 }
 
 /** Uploads over a wireless transport: connect, runtime when needed, program, restart, console. */
-async function uploadWireless(id: string, python: string, opts: pxt.editor.ExtensionOptions): Promise<void> {
+async function uploadWireless(id: string, python: string, opts: pxt.editor.ExtensionOptions, chosen: TargetEntry | null = null): Promise<void> {
     const plugin = getTransport(id)!;
-    let conn = activeConn && activeConn.alive() && activeConn.id === id ? activeConn : null;
+    let conn = activeConn && activeConn.alive() && activeConn.id === id && (!chosen || activeConn.targetId === chosen.id) ? activeConn : null;
     if (!conn) {
         await disconnectAll();
-        conn = await openWireless(id);
+        conn = await openWireless(id, chosen);
         activeConn = conn;
     }
     const panel = openWirelessConsole(conn);
@@ -556,8 +590,8 @@ async function uploadWireless(id: string, python: string, opts: pxt.editor.Exten
 }
 
 /** Uploads over the USB cable (raw REPL), like the Download button always did. */
-async function uploadUsb(python: string, opts: pxt.editor.ExtensionOptions): Promise<void> {
-    const conn = await getTransport("usb")!.open(env(), null, transportUi);
+async function uploadUsb(python: string, opts: pxt.editor.ExtensionOptions, chosen: TargetEntry | null = null): Promise<void> {
+    const conn = await getTransport("usb")!.open(env(), chosen, transportUi);
     consolePanel!.setStatus("Uploading ...");
     consolePanel!.appendText("--- upload ---\n");
     await new Uploader(conn.store, conn.uploadRoot, m => consolePanel!.appendText(m + "\n")).upload(python, selectedBoard(), RUNTIME_BUNDLE);
@@ -602,7 +636,25 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
             notify(opts, "Not supported on the board yet: " + issues.map(i => `line ${i.line}: ${i.message}`).join("; "));
             return;
         }
-        id = await pickTransport();
+        const selected = devices.selected();
+        if (selected.length > 1) {                                 // several devices chosen in the list: one dialog for all
+            await multiUploadFlow(python, selected, opts);
+            return;
+        }
+        let chosen: TargetEntry | null = null;
+        if (selected.length === 1) {                               // one device chosen: Download goes there without asking
+            const d = devices.get(selected[0])!;
+            if (!(await confirmBoard([d]))) return;
+            const t = devices.bestTransport(d);
+            if (!t) {
+                notify(opts, `No way to reach ${devices.displayName(d)} is known: open Devices and press Refresh, or connect it once over USB or Bluetooth.`);
+                return;
+            }
+            id = t;
+            chosen = targetFor(d, t, devices.displayName(d));
+        } else {
+            id = await pickTransport();
+        }
         if (id === null) return;
         if (id !== "usb") {
             const a = listTransports(env()).find(e => e.plugin.id === id)!.availability;
@@ -610,7 +662,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
                 notify(opts, `${getTransport(id)!.label} upload is not available: ${a.reason}`);
                 return;
             }
-            await uploadWireless(id, python, opts);
+            await uploadWireless(id, python, opts, chosen);
             return;
         }
         if (!serialApi()) {
@@ -619,7 +671,7 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
                 (boardHasBle(selectedBoard()) && !(navigator as any).bluetooth ? " " + bleSupport().reason : ""));
             return;
         }
-        await uploadUsb(python, opts);
+        await uploadUsb(python, opts, chosen);
     } catch (e) {
         const wireless = id !== null && id !== "usb";
         notify(opts, "Upload failed: " + (wireless ? explainBleError(e) : (e && (e as Error).message || e)) +
@@ -630,18 +682,99 @@ async function downloadFlow(opts: pxt.editor.ExtensionOptions): Promise<void> {
     }
 }
 
+// ---- device list (task 224) ----------------------------------------------------------------------------------------------
+
+/** Asks before uploading to devices whose board type differs from the editor's (true = go on). */
+async function confirmBoard(list: Device[]): Promise<boolean> {
+    const bad = boardMismatch(devices, list.map(d => d.id), boardTitle());
+    if (bad.length === 0) return true;
+    return confirmDialog(`The editor is set to ${boardTitle()}, but ${bad.join(", ")} report another board type. Upload anyway?`);
+}
+
+/** A yes / no dialog (window.confirm is blocked in some embedded browsers and cannot be told apart in tests). */
+function confirmDialog(text: string): Promise<boolean> {
+    return new Promise(resolve => {
+        const yes = el("button", BTN_CSS, { id: "esp-confirm-yes", textContent: "Yes" });
+        const no = el("button", BTN_CSS + ";background:#777", { id: "esp-confirm-no", textContent: "No" });
+        const close = modal("esp-confirm", el("div", BOX_CSS, {}, el("p", "", { textContent: text }), el("div", "display:flex;gap:8px", {}, yes, no)));
+        yes.addEventListener("click", () => { close(); resolve(true); });
+        no.addEventListener("click", () => { close(); resolve(false); });
+    });
+}
+
+/** Updates the list from what can be seen right now: USB ports, the broker, the radio stick. Resolves with a note. */
+async function refreshDevices(): Promise<string> {
+    const notes: string[] = [];
+    const api = serialApi();
+    if (api) devices.usbPresent(usbPortKeys((await api.getPorts()) as any));
+    const quiet: TransportUi = { ...transportUi, log: () => { } };
+    for (const id of ["mqtt", "espnow"]) {
+        const plugin = getTransport(id)!;
+        const a = plugin.availability(env());
+        if (a.state !== "ready") continue;
+        if (id === "espnow" && (busy || activeConn)) { notes.push("Radio was not scanned: another connection is open."); continue; }
+        try {
+            const r = await plugin.discover!(env(), quiet);
+            if (r.note) notes.push(r.note);
+        } catch (e) { notes.push(`${plugin.label}: ${explainBleError(e)}`); }
+    }
+    return notes.join(" ");
+}
+
+/** Opens a console connection to a device over its best transport (the previous connection is closed). */
+async function connectDevice(d: Device): Promise<Connection> {
+    const t = devices.bestTransport(d);
+    if (!t) throw new BleError(`No way to reach ${devices.displayName(d)} is known: press Refresh or connect it over USB or Bluetooth once.`);
+    await disconnectAll();
+    const conn = await getTransport(t)!.open(env(), targetFor(d, t, devices.displayName(d)), transportUi);
+    if (t === "usb") transport?.setDataHandler(data => consolePanel?.appendBytes(data));
+    else { activeConn = conn; openWirelessConsole(conn); }
+    return conn;
+}
+
+/** What the Devices panel may ask of the editor. */
+const devicesHost: DevicesHost = {
+    store: devices,
+    runtimeVersion: RUNTIME_BUNDLE.version,
+    refresh: refreshDevices,
+    openConsole: async d => { await connectDevice(d); },
+    restart: async d => { const c = await connectDevice(d); await c.resetBoard(); },
+    uploadSelected: () => (window as any).__espExt.downloadFlow(),
+    setup: t => { if (t === "ble") openBluetoothDialog(bleHost); else if (t === "mqtt") openWifiDialog(wifiHost); else openRadioDialog(radioHost); },
+    confirm: confirmDialog,
+    editorBoard: boardTitle,
+    explain: explainBleError
+};
+
+/** The multi-device upload: one dialog, one state per device, failures isolated, "Retry failed". */
+async function multiUploadFlow(python: string, ids: string[], opts: pxt.editor.ExtensionOptions, skipConfirm = false): Promise<void> {
+    if (!skipConfirm && !(await confirmBoard(ids.map(i => devices.get(i)!).filter(Boolean)))) return;
+    await disconnectAll();                                           // the stick, ports and the console are used by the uploads
+    const jobs = buildJobs(devices, ids);
+    const dialog = openUploadDialog(`Uploading to ${jobs.length} devices`, jobs.map(j => ({ deviceId: j.device.id, name: j.name, status: "queued", transport: j.transports[0] || null, message: "waiting", log: [], retried: false } as UploadState)));
+    const results = await runUploads(jobs, {
+        plugin: id => getTransport(id), env, askPin: (name, wrong) => askPin(name, wrong),
+        upload: (conn, log) => new Uploader(conn.store, conn.uploadRoot, log).upload(python, selectedBoard(), RUNTIME_BUNDLE),
+        onState: s => dialog.update(s),
+        gesture: (job: UploadJob, t) => dialog.waitClick(job.device.id, `Choose ${job.name} (${t === "ble" ? "Bluetooth" : "USB"}) ...`)
+    });
+    const failed = results.filter(r => r.status === "failed").map(r => r.deviceId);
+    dialog.finish(failed.length ? () => { dialog.close(); void multiUploadFlow(python, failed, opts, true); } : null);
+    notify(opts, `Program uploaded to ${results.length - failed.length} of ${results.length} devices.`);
+}
+
 pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): Promise<pxt.editor.ExtensionResult> {
     pxt.debug("loading ESPBlocks target extensions...");
     installBoardMemory();
     registerBuiltinTransports({
         usb: {
-            connect, uploadRoot,
+            connect, uploadRoot, devices, portKey: () => usbKey || null,
             consoleSink: () => ({ data: d => consolePanel?.appendBytes(d), lost: () => { }, status: t => consolePanel?.setStatus(t) }),
             disconnect: disconnectUsb
         },
-        ble: { pins },
-        espnow: { profile, stick },
-        mqtt: { profile, settings: mqttSettings }
+        ble: { pins, devices },
+        espnow: { profile, stick, devices },
+        mqtt: { profile, settings: mqttSettings, devices }
     });
     installTouchStyles();
     installFlasherButton(flasherHost);
@@ -656,7 +789,13 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));
     installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", "#2e7d32", () => openRadioDialog(radioHost));
     installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));
-    (window as any).__espExt = { downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
+    const chip = installHeaderButton("esp-target-chip", "", "Click to clear the upload target", "#c0561a", () => devices.select([]), () => devices.selected().length > 0);
+    const updateChip = () => { chip.textContent = chipText(devices); };
+    devices.onChange(updateChip);
+    updateChip();
+    installHeaderButton("esp-devices-button", "Devices", "List of your boards: select one or several as upload target", "#37474f", () => openDevicesPanel(devicesHost));
+    watchUsbPorts();
+    (window as any).__espExt = { devices,  downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)
     });

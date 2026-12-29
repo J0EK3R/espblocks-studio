@@ -29,10 +29,22 @@ const enc = new TextEncoder();
 
 /** File store over a raw REPL session (Web Serial). */
 export class RawReplFileStore implements FileStore {
+    /** Called once per session with the chip's factory id (12 hex digits) when the board could tell it (device list, task 224). */
+    onBoardId?: (id: string) => void;
+
     constructor(public readonly repl: RawRepl) { }
 
     async begin(): Promise<void> {
         await this.repl.enter();
+        if (this.onBoardId) await this.identify(this.onBoardId);
+    }
+
+    /** Asks the board for `machine.unique_id()`; a board or port that cannot answer is simply not identified. */
+    private async identify(report: (id: string) => void): Promise<void> {
+        try {
+            const r = await this.repl.exec('import machine,sys\nsys.stdout.write("".join("%02x" % b for b in machine.unique_id()))');
+            if (/^[0-9a-f]{12}$/.test(r.stdout.trim())) report(r.stdout.trim());
+        } catch (e) { /* no machine.unique_id (a test interpreter): nothing to report */ }
     }
 
     async mkdirs(path: string): Promise<void> {

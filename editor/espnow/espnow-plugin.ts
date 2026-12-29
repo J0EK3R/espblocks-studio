@@ -17,6 +17,8 @@ import { boardSupports } from "../transport/board-transports";
 import { StickPipe } from "./espnow-pipe";
 import { BeaconHit, SerialBridge, SLOW_SCAN_DWELL_MS } from "./serial-bridge";
 import { StickManager } from "./stick";
+import { DeviceStore } from "../devices/device-store";
+import { recordEspNowScan } from "../devices/presence";
 
 /** Largest protocol frame per ESP-NOW message (runtime/espbits/_enow.py MAX_FRAME). */
 export const ESPNOW_MAX_FRAME = 200;
@@ -28,6 +30,8 @@ export const BOARD_NAMES = ["?", "iot:bit", "Matrix-bit", "Web-bit V2", "Fox:bit
 export interface EspNowHost {
     profile: ProfileStore;
     stick: StickManager;
+    /** The device list: every scan and every successful connection is recorded there (task 224). */
+    devices?: DeviceStore;
     /** Overrides of the link timing (tests use short timeouts). */
     linkOptions?: Partial<SecureLinkOptions>;
 }
@@ -92,7 +96,7 @@ export async function scanBoards(bridge: SerialBridge, master: Uint8Array, sweep
     const entries: TargetEntry[] = [];
     for (const [mac, f] of found) {
         const channel = boardChannel(f.channels, f.hit.channel);
-        entries.push({ id: mac, label: f.info.name, detail: `${BOARD_NAMES[f.info.board] || "?"}, channel ${channel}, signal ${bars(f.hit.rssi)}`, data: { channel, board: f.info.board } });
+        entries.push({ id: mac, label: f.info.name, detail: `${BOARD_NAMES[f.info.board] || "?"}, channel ${channel}, signal ${bars(f.hit.rssi)}`, data: { channel, board: f.info.board, title: BOARD_NAMES[f.info.board] || "", fw: f.info.fw } });
     }
     entries.sort((a, b) => a.label.localeCompare(b.label));
     return { entries, foreign };
@@ -118,6 +122,7 @@ export function espnowPlugin(host: EspNowHost): TransportPlugin {
             if (!master) throw new BleError("No access code: open the Radio dialog first.");
             ui.log("searching for boards ...");
             const { entries, foreign } = await scanBoards(await host.stick.ensure(), master);
+            if (host.devices) recordEspNowScan(host.devices, entries);
             const note = foreign ? `${foreign} board(s) with another access code in range.` : undefined;
             return { entries, note };
         },
@@ -141,6 +146,7 @@ export function espnowPlugin(host: EspNowHost): TransportPlugin {
                 link = make();
                 await link.connect();
             }
+            host.devices?.observe({ transport: "espnow", id: target.id, name: target.label, data: { channel } });
             const store = new LinkFileStore(link);
             store.onProgress = m => ui.log(m);
             const conn = new LinkConnection("espnow", `Radio: ${target.label}`, link, store, async l => { await l.sayHello(); });

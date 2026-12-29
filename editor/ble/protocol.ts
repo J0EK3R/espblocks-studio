@@ -60,6 +60,8 @@ export interface Hello {
     runtimeVersion: string;
     board: string;
     salt: string;
+    /** Factory id of the chip (12 hex digits = the station MAC); "" when the runtime is older than the field. */
+    boardId: string;
 }
 
 const enc = new TextEncoder();
@@ -119,11 +121,12 @@ export function parseHello(p: Uint8Array): Hello {
     };
     const hello = {
         proto: p[0], maxFrame: readU16(p, 1), nonce: p.slice(3, 19), authRequired: p[19] === 1, freeMem: readU32(p, 20),
-        runtimeVersion: "", board: "", salt: ""
+        runtimeVersion: "", board: "", salt: "", boardId: ""
     };
     hello.runtimeVersion = str();
     hello.board = str();
     hello.salt = str();
+    if (at < p.length) hello.boardId = str();         // a trailing field: runtimes before the device list end after the salt
     return hello;
 }
 

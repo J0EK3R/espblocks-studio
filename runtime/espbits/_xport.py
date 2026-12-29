@@ -98,6 +98,10 @@ class Hooks:
         """Board table name from the transport's config file."""
         return self.board
 
+    def unique_id(self):
+        """The factory id of this chip as 12 lower case hex digits (= the station MAC): the key the editor's device list merges on."""
+        return "".join("%02x" % b for b in machine.unique_id())
+
 
 class Host:
     """What a transport gets in start(): its protocol session, the board hooks and its console sink."""

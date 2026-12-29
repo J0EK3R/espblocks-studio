@@ -73,6 +73,7 @@ test("hello + auth with the right PIN; the frames cross 20-byte notifications", 
     assert.equal(pin, "123456");
     assert.equal(link.hello.board, "iotbit");
     assert.equal(link.hello.salt, "0a0b");
+    assert.equal(link.hello.boardId, "a1b2c3d4e5f6", "the real board code reports the factory id as the 4th string");
     assert.equal(link.hello.maxFrame, 182);
     link.disconnect();
     r.dispose();

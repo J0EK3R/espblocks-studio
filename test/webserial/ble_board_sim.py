@@ -44,6 +44,9 @@ class Hooks:
     def board_id(self):
         return board
 
+    def unique_id(self):
+        return os.environ.get("SIM_UNIQUE_ID", "a1b2c3d4e5f6")
+
 
 def send(data):
     """Board -> host: raw bytes on stdout."""

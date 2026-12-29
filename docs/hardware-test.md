@@ -293,3 +293,10 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * ADC2 with the radio: `ADC(12/13).read_u16()` on the Web-bit V2 returned plausible values with the station interface off, with
   it active, and with ESP-NOW active and sending broadcasts; no error, noisier while sending (8 readings of GPIO12 during
   sending ranged 904 to 2720).
+* Hardware proof of 0.7.7: touch baseline right in 24 of 24 starts (14 after `machine.deepsleep`, 10 after `machine.reset`; idle 10900
+  to 12100, none outside); in a control run 4 of 4 first rounds after deepsleep were wrong (about 19000 to 21000) and the settled
+  baseline right. OLED of the iot:bit with the real runtime: frame with corner marks and text complete on all four edges, a cleared
+  display dark (no lit column, no dot; the camera resolves edges and corner marks, not single pixels); the dot at the top left of
+  the earlier picture was most likely leftover RAM content (the radio stick never draws), it is gone after the init clear. USB
+  uploads (Web-bit V2, one page) 3 of 3; radio uploads 3 of 3 (a first try of 3 failed only because a bench tool had left the stick
+  at its REPL).

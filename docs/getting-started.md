@@ -63,6 +63,14 @@ board while pressing *Connect and flash*. A board with another chip (ESP32-S3, C
 3. Hold button **B** while pressing reset to start the board in safe mode (the program is not run) if a program blocks
    the board.
 
+### Rename and delete projects
+
+Every project card on the home page (**My Projects**) has a pencil and a trash button. The **pencil** opens a small dialog to
+rename the project (Enter saves, Escape cancels; the name is trimmed and cannot be empty; several projects may share a name). The
+**trash** asks for confirmation (it names the project and its last change; **Cancel** is selected first) and then deletes the project for good: this cannot be
+undone. Tapping the rest of the card opens the project as before. Both actions briefly open the project in the background
+and return to the home page; renaming counts as a change, so the project moves to "just now". On a phone the project cards are shown one below the other.
+
 ## 3. Wireless upload over Bluetooth (optional, iot:bit / Matrix-bit)
 
 Chrome or Edge only (Linux: enable `chrome://flags/#enable-web-bluetooth`). Not available on the Web-bit V2.

@@ -1,6 +1,6 @@
 {
   "name": "makecode-esp32",
-  "version": "0.7.6",
+  "version": "0.8.0",
   "private": true,
   "license": "MIT",
   "description": "Block editor (own PXT target) for ESP32 boards, runs MicroPython over Web Serial",
@@ -36,7 +36,7 @@
     "test:runtime": "python -m pytest runtime/tests -q && sh runtime/tests/run_mp.sh",
     "test:webserial": "node --test test/webserial/usbserial.test.js test/webserial/webserial.test.js test/webserial/ble.test.js test/webserial/secure.test.js test/webserial/espnow.test.js test/webserial/mqtt.test.js test/webserial/portreturn.test.js",
     "test:conformance": "node --test test/conformance/run.test.js",
-    "test:e2e": "node --test --test-timeout=300000 test/e2e/e2e.test.js test/e2e/flasher.test.js test/e2e/android.test.js test/e2e/ble.test.js test/e2e/espnow.test.js test/e2e/mqtt.test.js test/e2e/radio.test.js test/e2e/audit.test.js test/e2e/header.test.js test/e2e/theme.test.js test/e2e/boardcards.test.js",
+    "test:e2e": "node --test --test-timeout=300000 test/e2e/e2e.test.js test/e2e/flasher.test.js test/e2e/android.test.js test/e2e/ble.test.js test/e2e/espnow.test.js test/e2e/mqtt.test.js test/e2e/radio.test.js test/e2e/audit.test.js test/e2e/header.test.js test/e2e/theme.test.js test/e2e/boardcards.test.js test/e2e/projectcards.test.js",
     "test:live-mqtt": "node --test --test-timeout=180000 test/live/mqtt-live.test.js",
     "test": "npm run check:api && npm run test:runtime && npm run test:webserial && npm run test:conformance && npm run test:e2e"
   }

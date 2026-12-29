@@ -22,6 +22,7 @@ import { buildFallbackZip, downloadBytes } from "./fallback";
 import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
 import { installBoardButton } from "./board-button";
 import { addHeaderButton } from "./header-bar";
+import { installProjectCards } from "./project-cards";
 import { BleError } from "./upload/protocol-link";
 import { bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
 import { PinStore } from "./ble/pin-store";
@@ -640,6 +641,7 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installTouchStyles();
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
+    installProjectCards(opts.projectView);   // rename / delete buttons on the home page project cards
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));
     installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", "#2e7d32", () => openRadioDialog(radioHost));
     installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));

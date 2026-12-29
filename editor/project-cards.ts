@@ -1,0 +1,331 @@
+// project-cards.ts - a "Rename" (pencil) and a "Delete" (trash) button on every project card of the home page.
+//
+// How the buttons get there: PXT renders the cards with React and puts no project id into the DOM. A watcher
+// (MutationObserver) therefore looks at every `.carouselitem` that holds a project card, reads the card's React props
+// (`projectId` and the project header `scr`, which must carry the SAME id) and adds a small button row as a SIBLING of the
+// card (no button inside the card's own role=button element). When the cards are re-rendered the row is re-created; when the
+// id cannot be determined for certain no row is shown at all. The id (never the name or the position) names the target.
+//
+// How a project is changed: the workspace module of PXT is private, so PXT's own path for the OPEN project is used:
+// open the project by its id, check that the editor really holds that id, then
+//   - delete: projectView.removeProject() (PXT's confirm question is answered by us after our own confirmation),
+//   - rename: projectView.updateHeaderNameAsync() (changes the header name AND the name in pxt.json),
+// and finally return to the home page. A full-window "please wait" layer hides the editor in between. The board that
+// the opened project selects is put back afterwards, so New Project keeps using the board chosen before.
+
+import { DialogButton, el, openDialog, showBusy } from "./card-dialog";
+
+/** The part of the PXT project view this module uses (state.header is the project open in the editor). */
+interface ProjectViewLike {
+    state: { header?: { id: string; name: string } | null };
+    openProjectByHeaderIdAsync(id: string): Promise<void>;
+    removeProject(): void;
+    updateHeaderNameAsync(name: string): Promise<void>;
+    saveProjectAsync(): Promise<void>;
+    openHome(): void;
+}
+
+/** What is known for certain about one card. */
+export interface CardInfo {
+    id: string;
+    name: string;
+    /** Last change, seconds since 1970 (PXT's modificationTime). */
+    time: number;
+}
+
+/** How long to wait for PXT to finish a step (open, confirm question, return home), in milliseconds. */
+const STEP_TIMEOUT = 20000;
+
+let projectView: ProjectViewLike;
+/** Ids of projects deleted in this session. PXT keeps listing a deleted project until its list is reloaded; the card stays hidden. */
+const deletedIds = new Set<string>();
+/** How long PXT caches the project list (its `headers:` data expires after 5 s) plus a safety margin. */
+const LIST_REFRESH_MS = 5400;
+let working = false;
+let pendingSync = false;
+
+/** Pencil and trash icons (24x24, drawn with the current text colour). */
+const ICON_EDIT = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+
+/** Adds the style sheet of the card buttons (once). */
+function injectStyle(): void {
+    const css = `
+.carouselitem[data-esp-actions]{position:relative}
+.carouselitem[data-esp-gone]{display:none!important}
+.carouselitem[data-esp-actions]>.ui.card .content{padding-right:112px!important;box-sizing:border-box}
+.esp-card-actions{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:12px}
+.esp-card-actions button{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;
+ border:1px solid #b0bec5;background:#fff;color:#37474f;cursor:pointer}
+.esp-card-actions button.esp-card-delete{color:#c62828;border-color:#c62828}
+/* Phone: PXT slides the cards sideways and cuts the second one off at the window edge, which hides the buttons. The project
+   cards are laid out as a column of full-width cards instead (the arrows are not needed then). */
+@media (max-width:600px){
+.carouselouter:has(.newprojectcard) .carouselbody{width:calc(100vw - 40px)!important;min-width:0!important;max-width:100%!important;margin-left:0!important;display:flex;flex-wrap:wrap;gap:12px;box-sizing:border-box}
+.carouselouter:has(.newprojectcard) .carouselcontainer{height:auto!important;overflow:visible!important}
+.carouselouter:has(.newprojectcard) .carouselarrow{display:none!important}
+.carouselouter:has(.newprojectcard) .carouselitem{position:relative!important;left:auto!important;top:auto!important;flex:1 1 100%;width:100%!important}
+.carouselouter:has(.newprojectcard) .carouselitem>.ui.card{width:100%!important;box-sizing:border-box}
+}
+body.high-contrast .esp-card-actions button{background:#000;color:#fff;border:2px solid #fff}
+body.high-contrast .esp-card-actions button.esp-card-delete{color:#ff8a80}`;
+    const style = document.createElement("style");
+    style.id = "esp-card-style";
+    style.textContent = css;
+    document.head.appendChild(style);
+}
+
+/**
+ * The name the card shows right now. PXT refreshes the shown name of a renamed project at once but keeps the old name in the
+ * card's props until the list is reloaded, so the label is read from the DOM (text only; the id never comes from here).
+ */
+function shownName(card: Element): string | null {
+    const header = card.querySelector(".content .header");
+    if (!header) return null;
+    const copy = header.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".tags").forEach(t => t.remove());
+    return copy.textContent;
+}
+
+/**
+ * Reads the project id of a card from its React props. Returns null unless a fiber carries `projectId` AND a header `scr` whose
+ * id is the same string (and the project is not a GitHub project, which PXT does not rename here).
+ */
+export function cardInfo(card: Element): CardInfo | null {
+    const key = Object.keys(card).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+    if (!key) return null;
+    let fiber = (card as any)[key];
+    for (let depth = 0; fiber && depth < 8; depth++, fiber = fiber.return) {
+        const p = fiber.memoizedProps;
+        if (p && typeof p.projectId === "string" && p.scr && p.scr.id === p.projectId && p.projectId && !p.scr.githubId) {
+            return { id: p.projectId, name: shownName(card) ?? String(p.scr.name || ""), time: Number(p.scr.modificationTime) || 0 };
+        }
+    }
+    return null;
+}
+
+/** The project id of a card or null (same rule as cardInfo). */
+function cardId(card: Element): string | null {
+    return cardInfo(card)?.id || null;
+}
+
+/** Text of a time stamp for the confirmation ("Dec 29, 2026, 6:22 PM"). */
+function when(seconds: number): string {
+    if (!seconds) return "unknown";
+    return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The name as shown to people (PXT shows "Untitled" for an empty one). */
+function shown(name: string): string {
+    return name || "Untitled";
+}
+
+/** Makes one icon button. */
+function actionButton(kind: "edit" | "delete", label: string, id: string): HTMLButtonElement {
+    const b = el("button", "esp-card-" + kind);
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.dataset.projectId = id;
+    b.innerHTML = kind === "edit" ? ICON_EDIT : ICON_TRASH;   // constant markup, no project data
+    return b;
+}
+
+/** Waits until `test` returns a truthy value (polling), or throws after STEP_TIMEOUT. */
+async function until<T>(test: () => T | null | undefined | false, what: string): Promise<T> {
+    const end = Date.now() + STEP_TIMEOUT;
+    for (;;) {
+        const v = test();
+        if (v) return v;
+        if (Date.now() > end) throw new Error(what);
+        await new Promise(r => setTimeout(r, 50));
+    }
+}
+
+/** True when the home page is shown and the project list has been rendered. */
+function homeShown(): boolean {
+    return !projectView.state.header && !!document.querySelector(".newprojectcard");
+}
+
+/**
+ * Asks PXT's project list to re-render once its cached list has expired, so deleted projects drop out and renamed ones carry
+ * their new name in the props. Re-rendering is React's public forceUpdate on the component that renders the cards.
+ */
+function refreshListLater(): void {
+    setTimeout(() => {
+        const anchor = document.querySelector(".newprojectcard");
+        const key = anchor && Object.keys(anchor).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+        if (!homeShown()) return;
+        // every data component above the card (the carousel and the project list that reads the headers) renders again
+        for (let fiber = key ? (anchor as any)[key] : null; fiber; fiber = fiber.return) {
+            const node = fiber.stateNode;
+            if (node && typeof node.getData === "function" && typeof node.forceUpdate === "function") node.forceUpdate();
+        }
+    }, LIST_REFRESH_MS);
+}
+
+/**
+ * Runs `work` with the project `id` open in the editor (PXT's own path), then returns home. Refuses to continue when the
+ * editor holds another project. The board selection is restored.
+ */
+async function withOpenProject(id: string, work: (name: string) => Promise<void>): Promise<void> {
+    const board = pxt.hwVariant;
+    try {
+        await projectView.openProjectByHeaderIdAsync(id);
+        const header = await until(() => (projectView.state.header && projectView.state.header.id === id) ? projectView.state.header : null,
+            "The project could not be opened.");
+        await work(header.name);
+    } catch (e) {
+        if (projectView.state.header) projectView.openHome();
+        await until(homeShown, "Could not return to the project list.").catch(() => undefined);
+        throw e;
+    } finally {
+        if (board && pxt.hwVariant !== board) pxt.setHwVariant(board);
+    }
+}
+
+/** Deletes the project `id` through PXT's removeProject(); answers PXT's own question (we asked already). */
+async function deleteProject(id: string): Promise<void> {
+    await withOpenProject(id, async () => {
+        const hide = document.createElement("style");
+        hide.textContent = ".coredialog,.ReactModal__Overlay{visibility:hidden!important}";   // PXT's question stays invisible
+        document.head.appendChild(hide);
+        try {
+            projectView.removeProject();
+            const ok = await until(() => document.querySelector<HTMLButtonElement>(".coredialog button.red"), "PXT did not ask to delete the project.");
+            ok.click();
+            await until(homeShown, "Could not return to the project list.");
+        } finally {
+            hide.remove();
+        }
+    });
+    deletedIds.add(id);
+    refreshListLater();
+    scheduleSync();
+}
+
+/** Renames the project `id` through PXT's updateHeaderNameAsync (header name and pxt.json) and returns home. */
+async function renameProject(id: string, name: string): Promise<void> {
+    await withOpenProject(id, async () => {
+        await projectView.updateHeaderNameAsync(name);
+        await projectView.saveProjectAsync();
+        if (!projectView.state.header || projectView.state.header.name !== name) throw new Error("The name was not saved.");
+        projectView.openHome();
+        await until(homeShown, "Could not return to the project list.");
+    });
+    refreshListLater();
+}
+
+/** Shows an error box. */
+async function showError(title: string, e: unknown): Promise<void> {
+    const p = el("p", "", String((e && (e as Error).message) || e));
+    await openDialog({ id: "esp-card-error", title, body: [p], role: "alertdialog", buttons: [{ label: "OK", kind: "primary", result: "ok", initialFocus: true }] }).result;
+}
+
+/** Runs `action` once at a time, behind the busy layer; failures become an error box. */
+async function guarded(busyText: string, errorTitle: string, action: () => Promise<void>): Promise<void> {
+    if (working) return;
+    working = true;
+    const hideBusy = showBusy(busyText);
+    try {
+        await action();
+        hideBusy();
+    } catch (e) {
+        hideBusy();
+        await showError(errorTitle, e);
+    } finally {
+        working = false;
+        scheduleSync();
+    }
+}
+
+/** The delete question and, after "Delete", the deletion. */
+async function onDelete(info: CardInfo): Promise<void> {
+    if (working) return;
+    const name = el("p");
+    name.append("Project ", el("strong", "", `\u201c${shown(info.name)}\u201d`), `, last changed ${when(info.time)}.`);
+    const buttons: DialogButton[] = [
+        { label: "Cancel", kind: "plain", result: "cancel", initialFocus: true },
+        { label: "Delete", kind: "danger", result: "delete" }
+    ];
+    const r = await openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body: [name, el("p", "", "This cannot be undone.")], buttons }).result;
+    if (r === "delete") await guarded("Deleting the project\u2026", "The project could not be deleted", () => deleteProject(info.id));
+}
+
+/** The rename dialog and, after "Save", the rename. */
+async function onRename(info: CardInfo): Promise<void> {
+    if (working) return;
+    const input = el("input");
+    input.type = "text";
+    input.value = info.name;
+    input.setAttribute("aria-label", "Project name");
+    input.autocomplete = "off";
+    const hint = el("div", "esp-dlg-hint");
+    hint.setAttribute("aria-live", "polite");
+    const wanted = () => input.value.trim();
+    const handle = openDialog({
+        id: "esp-rename-dialog", title: "Rename project", top: true, body: [input, hint], focusElement: input,
+        buttons: [
+            { label: "Cancel", kind: "plain", result: "cancel" },
+            { label: "Save", kind: "primary", result: "save", enabled: () => wanted().length > 0 }
+        ],
+        onEnter: () => wanted().length > 0 ? "save" : null
+    });
+    input.addEventListener("input", () => { hint.textContent = wanted() ? "" : "Enter a name."; handle.refresh(); });
+    const r = await handle.result;
+    const name = wanted();
+    if (r !== "save" || !name || name === info.name) return;
+    await guarded("Renaming the project\u2026", "The project could not be renamed", () => renameProject(info.id, name));
+}
+
+/** Adds, updates or removes the button row of one carousel item. */
+function syncItem(item: HTMLElement): void {
+    const card = item.querySelector(":scope > .ui.card.file");
+    const info = card && !card.closest(".modal,[role=dialog]") ? cardInfo(card) : null;
+    const row = item.querySelector<HTMLElement>(":scope > .esp-card-actions");
+    const gone = !!card && !!cardId(card) && deletedIds.has(cardId(card)!);
+    if (gone) item.setAttribute("data-esp-gone", ""); else item.removeAttribute("data-esp-gone");
+    if (!info || gone) {
+        row?.remove();
+        item.removeAttribute("data-esp-actions");
+        return;
+    }
+    const label = shown(info.name);
+    if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) return;
+    row?.remove();
+    const fresh = el("div", "esp-card-actions");
+    fresh.dataset.projectId = info.id;
+    fresh.dataset.projectName = info.name;
+    const edit = actionButton("edit", `Rename project ${label}`, info.id);
+    const del = actionButton("delete", `Delete project ${label}`, info.id);
+    edit.addEventListener("click", () => { void onRename(info); });
+    del.addEventListener("click", () => { void onDelete(info); });
+    fresh.append(edit, del);
+    item.setAttribute("data-esp-actions", "");
+    item.appendChild(fresh);
+}
+
+/** One watcher pass over all carousel items (idempotent). */
+function sync(): void {
+    pendingSync = false;
+    document.querySelectorAll<HTMLElement>(".carouselitem").forEach(syncItem);
+    // rows whose item lost its card (a re-render replaced the card inside the same item)
+    document.querySelectorAll<HTMLElement>(".esp-card-actions").forEach(r => {
+        if (!r.parentElement || !r.parentElement.querySelector(":scope > .ui.card.file")) r.remove();
+    });
+}
+
+/** Schedules one pass for the next animation frame (several DOM changes are collapsed). */
+function scheduleSync(): void {
+    if (pendingSync) return;
+    pendingSync = true;
+    requestAnimationFrame(sync);
+}
+
+/** Starts the watcher. `view` is PXT's project view. */
+export function installProjectCards(view: unknown): void {
+    projectView = view as ProjectViewLike;
+    injectStyle();
+    new MutationObserver(scheduleSync).observe(document.body, { childList: true, subtree: true });
+    scheduleSync();
+}

@@ -11,8 +11,16 @@
       "sramKB": 520,
       "flashMB": 8,
       "psramMB": 0,
-      "verified": ["chip", "flash", "psram"],
-      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "verified": [
+        "chip",
+        "flash",
+        "psram"
+      ],
+      "wireless": [
+        "WiFi 2.4 GHz",
+        "Bluetooth LE",
+        "ESP-NOW"
+      ],
       "usb": "CH9102F USB-serial bridge (USB id 1A86:55D4)",
       "display": "OLED 128x64 (SH1106) and three RGB LEDs",
       "card": "iot:bit"
@@ -27,7 +35,11 @@
       "flashMB": 8,
       "psramMB": 0,
       "verified": [],
-      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "wireless": [
+        "WiFi 2.4 GHz",
+        "Bluetooth LE",
+        "ESP-NOW"
+      ],
       "usb": "CH9102F USB-serial bridge (photo)",
       "display": "OLED 128x64 (controller not identified) and three RGB LEDs",
       "card": "Matrix-bit"
@@ -41,8 +53,16 @@
       "sramKB": 520,
       "flashMB": 4,
       "psramMB": 0,
-      "verified": ["chip", "flash", "psram"],
-      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "verified": [
+        "chip",
+        "flash",
+        "psram"
+      ],
+      "wireless": [
+        "WiFi 2.4 GHz",
+        "Bluetooth LE",
+        "ESP-NOW"
+      ],
       "usb": "CH340 USB-serial bridge (USB id 1A86:7523)",
       "display": "7x5 RGB LED matrix (35 WS2812), no OLED",
       "card": "Fox:bit"
@@ -56,11 +76,21 @@
       "sramKB": 320,
       "flashMB": 4,
       "psramMB": 2,
-      "verified": [],
-      "wireless": ["WiFi 2.4 GHz", "ESP-NOW"],
+      "verified": [
+        "flash",
+        "psram"
+      ],
+      "wireless": [
+        "WiFi 2.4 GHz",
+        "ESP-NOW"
+      ],
       "usb": "native USB of the ESP32-S2 (USB id 303A:4001 with MicroPython), no USB-serial chip",
       "display": "5x5 RGB LED matrix (25 WS2812), no OLED",
-      "card": "Web-bit V2"
+      "card": "Web-bit V2",
+      "heapInPsram": true,
+      "notes": {
+        "chip": "ESP32-S2 read from the board (MicroPython: Generic ESP32S2 module with ESP32-S2); the variant ESP32-S2FN4R2 is the marking / vendor data and fits the 4 MB flash and 2 MB PSRAM read from the board"
+      }
     }
   }
 }

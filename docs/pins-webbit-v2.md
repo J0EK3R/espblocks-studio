@@ -52,7 +52,7 @@ The board file sets `MATRIX_ORDER = "cols"`, `MATRIX_FLIP_X = True`, `MATRIX_FLI
 (blocks, trace, simulator), `led._show()` maps it to the strip position. A test compares the mapping with this table.
 **Verified on the board** (2026-12-28, PCB V2.0.1, MicroPython v1.29.0 `ESP32_GENERIC_S2`, camera check of a raw `neopixel` write on
 GPIO18, front view, edge connector down): pixel 0 = top right, pixel 4 = bottom right, pixel 20 = top left. Flashing over native USB
-works, GPIO18 drives the matrix and the PSRAM is detected. The studio runtime ran on the board (camera check
+works, GPIO18 drives the matrix and the PSRAM is detected (read back on 2026-12-29: the MicroPython heap is about 2 MB, i.e. the PSRAM; flash 4 MB via `esp.flash_size()`). The studio runtime ran on the board (camera check
 2026-12-28): the logical corners, the letter F and a scrolling `HELLO` appear upright. The tone call returned without error (sound not
 checked); buttons, touch, buzzer and light sensors were then verified with a person (2026-12-29): buttons A, B and A+B; touch P1..P6 (idle about 11000, touched 14000 to 54000, the reading rises); buzzer heard, sweep 500 to 4000 Hz; light level as in the table. The ESP32-S2 build has no `os.dupterm` slot 1 (`invalid dupterm
 index`); the console tee uses the empty slot 0 there (the native USB console is separate), so ESP-NOW / MQTT upload can start. Further data from the vendor: the chip is an ESP32-S2FN4R2 (4 MB flash, 2 MB

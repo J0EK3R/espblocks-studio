@@ -10,7 +10,7 @@ spec table of every board page are generated from [`boards.json`](boards.json) (
 | [iot:bit](iotbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 8 MB | none | 126 KB | 100 |
 | [Matrix-bit](matrixbit.md) | ESP32-D0WDQ6-V3? | 2 at 240 MHz | 8 MB? | none | not measured | not measured |
 | [Fox:bit](foxbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 4 MB | none | 126 KB | 100 |
-| [Web-bit V2](webbitv2.md) | ESP32-S2FN4R2? | 1 at 240 MHz | 4 MB? | 2 MB? | not measured | not measured |
+| [Web-bit V2](webbitv2.md) | ESP32-S2FN4R2? | 1 at 240 MHz | 4 MB | 2 MB | 1.9 MB (in PSRAM) | 89 |
 <!-- END overview -->
 
 The cards show the documented values. A question mark after a value in the table above means: not confirmed on a real board yet (module

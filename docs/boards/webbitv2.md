@@ -8,23 +8,35 @@ two buttons, buzzer, two light sensors and touch pads. No OLED, no motion sensor
 <!-- BEGIN specs -->
 | Item | Value | How sure |
 | --- | --- | --- |
-| Chip | ESP32-S2FN4R2, 1 core, up to 240 MHz | not confirmed on the board (module marking / vendor data) |
+| Chip | ESP32-S2FN4R2, 1 core, up to 240 MHz | ESP32-S2 read from the board (MicroPython: Generic ESP32S2 module with ESP32-S2); the variant ESP32-S2FN4R2 is the marking / vendor data and fits the 4 MB flash and 2 MB PSRAM read from the board |
 | RAM | 320 KB SRAM | data sheet of the chip |
-| Free heap for programs | not measured | no measurement yet |
-| Flash | 4 MB | not confirmed on the board (chip marking / vendor data) |
-| PSRAM | 2 MB | not confirmed on the board (vendor data) |
+| Free heap for programs | 1977 KB with the ESPBlocks runtime loaded (2013 KB without), the heap lives in the PSRAM | measured, `gc.mem_free()` after `gc.collect()` |
+| Flash | 4 MB | read from the board |
+| PSRAM | 2 MB | read from the board |
 | Wireless | WiFi 2.4 GHz, ESP-NOW | chip data |
 | USB | native USB of the ESP32-S2 (USB id 303A:4001 with MicroPython), no USB-serial chip | photo or board |
 | Display | 5x5 RGB LED matrix (25 WS2812), no OLED | see the pin page |
-| Speed score | not measured | no measurement yet |
+| Speed score | 89 (all 4 runs gave the same score; iot:bit = 100) | measured 2026-12-29 with MicroPython v1.29.0 (2026-08-24), Generic ESP32S2 module with ESP32-S2 at 160 MHz (its default clock) |
 <!-- END specs -->
 
 ## Chip and memory
 
-* ESP32-S2 (marked ESP32-S2FN4R2 according to the vendor): one Xtensa core up to 240 MHz, 320 KB SRAM, 4 MB flash and 2 MB PSRAM
-  inside the chip package. **Marking and vendor data, not read from the board in this documentation** (see the table above).
-* PSRAM: whether MicroPython's heap includes the 2 MB depends on the firmware build. The free heap in the table is measured with the
-  firmware the editor installs.
+* Read from the board (MicroPython v1.29.0 on 2026-12-29): `Generic ESP32S2 module with ESP32-S2`, `esp.flash_size()` = 4 MB, and a MicroPython
+  heap of about 2 MB, which can only be the PSRAM (the S2's internal RAM is 320 KB). So: ESP32-S2, one core, 4 MB flash, 2 MB PSRAM.
+* **Not confirmed:** the exact variant name ESP32-S2FN4R2 (marking / vendor data; it fits the flash and PSRAM read from the board) and the
+  PSRAM clock. `esptool` was not used: with the native USB it leaves the board in the ROM bootloader until somebody presses RST.
+* The CPU runs at 160 MHz after boot (MicroPython's default); the speed score is measured at that clock, like the ESP32 boards.
+
+### The free RAM is not comparable with the ESP32 boards
+
+On the iot:bit and the Fox:bit the MicroPython heap is internal RAM (161 KB free after boot, 126 KB with the runtime). On this board the heap lives in
+the **2 MB PSRAM**: 2013 KB free after boot, 1977 KB (1.9 MB) with the runtime loaded (`runtime/bench/heap.py`). It is 15 times more room,
+but PSRAM is slower than internal RAM. The speed score of this board (**89**, iot:bit = 100) includes that effect. Compared with the iot:bit
+the integer kernel needs 4 % less time and the method-call kernel 8 % less, the float kernel 6 % more, and the list / dict / string kernel, which
+moves the most data, 1.7 times as long. The geometric mean of the four is 89.
+
+Measured on 2026-12-29 (4 speed runs, 4 heap runs; the integer, float and call kernels differ by less than 0.1 % between runs, the collections kernel by up to 2 % between runs and 7 % within one run). WiFi
+(station interface) switches on without a memory problem; Bluetooth does not exist on this chip.
 
 ## Wireless
 

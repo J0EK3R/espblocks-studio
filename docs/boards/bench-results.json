@@ -592,6 +592,217 @@
     ],
     "note": "free MicroPython heap (py_free) and free ESP-IDF heap in bytes; the script itself (about 15 KB of py_free) is included; WiFi = station interface active, no network joined"
    }
+  },
+  "webbitv2": {
+   "date": "2026-12-29",
+   "micropython": "v1.29.0 (2026-08-24), Generic ESP32S2 module with ESP32-S2",
+   "firmware": "ESP32_GENERIC_S2 v1.29.0 as installed by the editor's flasher",
+   "cpuMHz": 160,
+   "flashBytes": 4194304,
+   "conditions": "bench.py version 1 (RUNS=5, WARMUP=1); board reset before the run, no user program ran (the board was not interrupted over a serial port, mpremote only); WiFi, access point and Bluetooth inactive before the run (checked by the script); USB powered; each run is a fresh interpreter (soft reset by mpremote). The MicroPython heap of this board lives in the 2 MB PSRAM",
+   "runs": [
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 2.8,
+       "min": 678326,
+       "max": 698090,
+       "iterations": 1000,
+       "median": 688564
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1759289,
+       "max": 1760064,
+       "iterations": 100000,
+       "median": 1759574
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 780273,
+       "max": 780882,
+       "iterations": 100000,
+       "median": 780436
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1094410,
+       "max": 1094551,
+       "iterations": 50000,
+       "median": 1094415
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 4.1,
+       "min": 670096,
+       "max": 697911,
+       "iterations": 1000,
+       "median": 676079
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1758939,
+       "max": 1759161,
+       "iterations": 100000,
+       "median": 1759023
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 780272,
+       "max": 780440,
+       "iterations": 100000,
+       "median": 780412
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1096918,
+       "max": 1096943,
+       "iterations": 50000,
+       "median": 1096929
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 3.3,
+       "min": 670393,
+       "max": 693094,
+       "iterations": 1000,
+       "median": 682542
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1758911,
+       "max": 1759141,
+       "iterations": 100000,
+       "median": 1758978
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 780270,
+       "max": 780439,
+       "iterations": 100000,
+       "median": 780413
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1096925,
+       "max": 1097067,
+       "iterations": 50000,
+       "median": 1096930
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 7.1,
+       "min": 669811,
+       "max": 718720,
+       "iterations": 1000,
+       "median": 682457
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1758926,
+       "max": 1759110,
+       "iterations": 100000,
+       "median": 1759063
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 780268,
+       "max": 780478,
+       "iterations": 100000,
+       "median": 780417
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1094406,
+       "max": 1094558,
+       "iterations": 50000,
+       "median": 1094419
+      }
+     }
+    }
+   ],
+   "heaps": [
+    {
+     "runtime": 2025424,
+     "plain": 2061312
+    },
+    {
+     "runtime": 2025440,
+     "plain": 2061312
+    },
+    {
+     "runtime": 2025440,
+     "plain": 2061312
+    },
+    {
+     "runtime": 2025440,
+     "plain": 2061312
+    }
+   ],
+   "chipRead": "MicroPython 2026-12-29 (esptool not used: it would leave the native-USB board in the ROM bootloader): Generic ESP32S2 module with ESP32-S2; esp.flash_size() = 4194304; gc heap about 2 MB = PSRAM",
+   "memRadio": {
+    "withoutRuntime": [
+     {
+      "wifi": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2144851
+       },
+       "py_free": 2053264
+      },
+      "idle": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2146815
+       },
+       "py_free": 2053584
+      },
+      "ble": "unavailable",
+      "after_off": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2146599
+       },
+       "py_free": 2053280
+      }
+     },
+     {
+      "wifi": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2144851
+       },
+       "py_free": 2053264
+      },
+      "idle": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2146599
+       },
+       "py_free": 2053616
+      },
+      "ble": "unavailable",
+      "after_off": {
+       "idf": {
+        "largest": 1998848,
+        "free": 2146599
+       },
+       "py_free": 2053280
+      }
+     }
+    ],
+    "withRuntime": null,
+    "note": "free MicroPython heap (py_free) and free ESP-IDF heap in bytes; WiFi = station interface active, no network joined; Bluetooth is not available on the ESP32-S2"
+   }
   }
  }
 }

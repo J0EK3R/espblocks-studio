@@ -40,6 +40,15 @@ class Display:
                    0xD5, 0x80, 0xD9, 0xF1, 0xDB, 0x30, 0x81, 0xFF, 0xA4, 0xA6, 0x8D, 0x14, 0xAF)
         for c in seq:
             self.command(c)
+        if self.controller == "sh1106":
+            self.clear_ram()
+
+    def clear_ram(self):
+        """Zeroes the whole 132 column RAM of every page: the two columns left and right of the visible area (and anything
+        the chip powered up with) must not hold random pixels (hardware finding 2026-12-29: a lit column at the edge)."""
+        for page in range(self.pages):
+            self.command(0xB0 | page, 0x00, 0x10)
+            self.i2c.writeto(self.addr, b"\x40" + bytes(132))
 
     def invert(self, on):
         """Hardware colour inversion."""
@@ -53,6 +62,24 @@ class Display:
             self.command(0xB0 | page, lo, hi)
             start = page * self.width
             self.i2c.writeto(self.addr, b"\x40" + bytes(buf[start:start + self.width]))
+
+
+_PATTERN = b"\xa5\x5a\x3c"
+
+
+def detect_controller(i2c, addr):
+    """Tells an SH1106 from an SSD1306: the SH1106 can be READ over I2C (one dummy byte, then the RAM), the SSD1306 cannot.
+    Writes three bytes into the first RAM columns (the init that follows clears them) and reads them back. Any doubt (no
+    match, a failing read) gives "ssd1306", the behaviour before the detection existed."""
+    try:
+        i2c.writeto(addr, bytes((0x00, 0xAE, 0xB0, 0x02, 0x10)))                # display off, page 0, column 2
+        i2c.writeto(addr, b"\x40" + _PATTERN)
+        i2c.writeto(addr, bytes((0x00, 0xB0, 0x02, 0x10)))                      # back to column 2
+        i2c.writeto(addr, b"\x40")                                               # data mode, then read
+        got = i2c.readfrom(addr, 1 + len(_PATTERN))
+        return "sh1106" if bytes(got[1:]) == _PATTERN else "ssd1306"
+    except (OSError, AttributeError):
+        return "ssd1306"
 
 
 def _probe(c):
@@ -84,8 +111,11 @@ def _ensure():
                 fb = framebuf.FrameBuffer(_buf, c.OLED_WIDTH, c.OLED_HEIGHT, framebuf.MONO_VLSB)
                 addr = _probe(c)
                 if addr is not None:
-                    _dev = Display(_board.i2c(), addr, c.OLED_WIDTH, c.OLED_HEIGHT, c.OLED_CONTROLLER)
                     with _sched.bus_lock:
+                        controller = c.OLED_CONTROLLER
+                        if controller == "auto":
+                            controller = detect_controller(_board.i2c(), addr)
+                        _dev = Display(_board.i2c(), addr, c.OLED_WIDTH, c.OLED_HEIGHT, controller)
                         _dev.init()
                     _sched.add_poller(flush_poll)
                     _sched.add_cleanup(flush)

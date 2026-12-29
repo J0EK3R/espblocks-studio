@@ -41,8 +41,18 @@ class I2C:
     def scan(self):
         return list(I2C.present)
 
+    readable_ram = False     # True = behaves like an SH1106: data written with control byte 0x40 can be read back (after a dummy byte)
+    last_data = b""
+
     def writeto(self, addr, buf):
         I2C.log.append(("w", addr, bytes(buf)))
+        if buf[:1] == b"\x40" and len(buf) > 1:
+            I2C.last_data = bytes(buf[1:])
+
+    def readfrom(self, addr, n):
+        if not I2C.readable_ram:
+            raise OSError(19)
+        return (b"\x00" + I2C.last_data + bytes(n))[:n]
 
     def writeto_mem(self, addr, reg, buf):
         I2C.log.append(("m", addr, reg, bytes(buf)))
@@ -127,6 +137,8 @@ def reset_all():
     I2C.log[:] = []
     I2C.mem.clear()
     I2C.present[:] = [0x3C]
+    I2C.readable_ram = False
+    I2C.last_data = b""
     PWM.instances[:] = []
     ADC.values.clear()
     TouchPad.values.clear()

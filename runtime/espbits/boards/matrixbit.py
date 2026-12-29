@@ -26,7 +26,8 @@ I2C_FREQ = 400000
 OLED_ADDR = 0x3C
 OLED_WIDTH = 128
 OLED_HEIGHT = 64
-OLED_CONTROLLER = "ssd1306"
+# the chip is not known: "auto" reads the RAM back over I2C (SH1106 yes, SSD1306 no) and falls back to SSD1306
+OLED_CONTROLLER = "auto"
 
 # Accelerometer candidates in probing order. The V2.00 board in the photo carries a QMI8658 (marking 8658), so it comes
 # first; the MSA300 (0x26 / 0x62) stays as fallback for other revisions that follow the older mPython design.

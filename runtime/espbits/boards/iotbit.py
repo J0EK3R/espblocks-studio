@@ -20,12 +20,13 @@ I2C_SDA = 23
 I2C_SCL = 22
 I2C_FREQ = 400000
 
-# 0.96" OLED, 128x64. The schematic names an SSD1306; vendor text says SH1106, so the
-# controller is a setting ("ssd1306" or "sh1106", the latter has a 2 column offset).
+# 0.96" OLED, 128x64. The schematic names an SSD1306, but the fitted chip of the test board is an SH1106 (confirmed on
+# the board 2026-12-29: its RAM can be read back over I2C, and with SSD1306 addressing a lit column stayed at the right
+# edge and the picture sat 2 pixels too far left). The setting is "sh1106", "ssd1306" or "auto" (reads the RAM back).
 OLED_ADDR = 0x3C
 OLED_WIDTH = 128
 OLED_HEIGHT = 64
-OLED_CONTROLLER = "ssd1306"
+OLED_CONTROLLER = "sh1106"
 
 # Accelerometer candidates in probing order: (driver, I2C address). The QMI8658C is on the schematic.
 IMU_CANDIDATES = (("qmi8658", 0x6B),)

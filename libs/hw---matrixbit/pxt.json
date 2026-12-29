@@ -3,7 +3,7 @@
     "description": "Board for Matrix-bit",
     "card": {
         "name": "Board for Matrix-bit",
-        "description": "ESP32-D0WDQ6-V3? · 2 cores · 8 MB? flash · Speed not measured · free RAM not measured",
+        "description": "ESP32-D0WDQ6-V3? · 2 cores · 8 MB? flash · Speed not measured · free RAM not measured",
         "imageUrl": "./docs/static/boards/matrixbit.jpg"
     },
     "experimentalHw": false,

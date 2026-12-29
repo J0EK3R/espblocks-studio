@@ -35,3 +35,9 @@ uses `$GITHUB_SHA` or "unknown", `$SOURCE_DATE_EPOCH` fixes the date for reprodu
 How to raise it: bump the version with every release to `main` that users notice, in `package.json` and `package-lock.json` in the same
 commit. Patch (0.5.0 to 0.5.1) = fix, minor (0.5.x to 0.6.0) = new feature. Changes nobody sees (docs, tests, refactoring) need no bump.
 `test/e2e/header.test.js` checks that the label equals `package.json`.
+
+## Changes by version (short)
+
+| Version | Change |
+| --- | --- |
+| 0.11.0 | "Choose your hardware": chip, flash, speed score and free RAM on the cards and a **Details** link to `docs/boards/`; one page per bundled extension and working **Learn More** links (and Help button) in the Extensions dialog; benchmark `runtime/bench/` |

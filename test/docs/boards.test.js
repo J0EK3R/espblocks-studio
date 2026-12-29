@@ -120,6 +120,7 @@ test("board-cards helpers: URLs, bundled names and board lookup", { skip: !fs.ex
     assert.equal(cards.boardDetailsUrl("foxbit"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/boards/foxbit.md");
     assert.equal(cards.extensionUrl("superbit"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions/superbit.md");
     assert.equal(cards.extensionUrl("unknown"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions.md");
+    assert.equal(cards.extensionsHelpUrl(), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions.md");
     assert.equal(cards.bundledNameOf("/reference/iot"), "iot");
     assert.equal(cards.bundledNameOf("https://github.com/x/y"), null);
     assert.equal(cards.bundledNameOf(null), null);

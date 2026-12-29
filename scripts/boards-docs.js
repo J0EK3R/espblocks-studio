@@ -78,11 +78,14 @@ function freeKB(id, withRuntime) {
 /** "?" when the fact was not read from a real board (see `verified` in boards.json). */
 function flag(id, fact) { return DATA.boards[id].verified.includes(fact) ? "" : "?"; }
 
+/** Non-breaking space: keeps a number and its unit on one line in the card text. */
+const NB = "\u00a0";
+
 /** Flash and PSRAM part of the card, e.g. "4 MB flash" or "4 MB flash + 2 MB PSRAM"; unverified numbers carry a "?". */
 function memoryText(id) {
     const b = DATA.boards[id];
-    let text = `${b.flashMB} MB${flag(id, "flash")} flash`;
-    if (b.psramMB) text += ` + ${b.psramMB} MB${flag(id, "psram")} PSRAM`;
+    let text = `${b.flashMB}${NB}MB${flag(id, "flash")} flash`;
+    if (b.psramMB) text += ` + ${b.psramMB}${NB}MB${flag(id, "psram")} PSRAM`;
     return text;
 }
 
@@ -94,7 +97,7 @@ function cardText(id) {
     const b = DATA.boards[id], s = speed(id), ram = freeKB(id, true);
     const parts = [`${b.chip}${flag(id, "chip")}`, coresText(id), memoryText(id)];
     parts.push(s ? `Speed ${s.score}` : "Speed not measured");
-    parts.push(ram !== null ? `${ram} KB free RAM` : "free RAM not measured");
+    parts.push(ram !== null ? `${ram}${NB}KB free RAM` : "free RAM not measured");
     return parts.join(" \u00b7 ");
 }
 

@@ -183,6 +183,16 @@ for (const [label, dir, prefix] of VARIANTS) {
                 return list;
             };
             const first = await check("dialog opened");
+            // the help button of the dialog: not /extensions (404), the overview page; a click opens it and adds nothing
+            const help = page.locator('a.common-button[title^="Help on"]');
+            assert.equal(await help.getAttribute("href"), `${BASE}extensions.md`);
+            const helpPopup = page.context().waitForEvent("page");
+            await help.click();
+            const helpTab = await helpPopup;
+            await helpTab.waitForLoadState();
+            assert.equal(helpTab.url(), `${BASE}extensions.md`);
+            await helpTab.close();
+            assert.ok(await page.locator(".common-extension-card").first().isVisible(), "dialog stays open after Help");
             assert.ok(first.some(c => c.title === "superbit") && first.some(c => c.title === "iot"), "bundled cards present");
             await page.locator(".extension-search-header input").fill("pins");
             await page.keyboard.press("Enter");
@@ -205,4 +215,20 @@ for (const [label, dir, prefix] of VARIANTS) {
             assert.deepEqual(page.errors, []);
         } finally { await page.context().close(); server.close(); }
     });
+}
+
+// Screenshots of the Extensions dialog (only with ESP_SHOTS): three window sizes, both themes.
+for (const [width, height] of SIZES) {
+    for (const hc of [false, true]) {
+        test(`screenshot of the Extensions dialog, ${width}x${height}${hc ? ", high contrast" : ""}`, { skip: !SHOTS && "set ESP_SHOTS", timeout: 150000 }, async () => {
+            const [, dir, prefix] = VARIANTS[0];
+            const server = await serve(dir, 0, prefix);
+            const page = await openEditor(`http://127.0.0.1:${server.address().port}`, prefix, width, height, { hc });
+            try {
+                await openExtensions(page);
+                await page.waitForTimeout(500);
+                await page.screenshot({ path: path.join(SHOTS, `extensions-${width}${hc ? "-hc" : ""}.png`) });
+            } finally { await page.context().close(); server.close(); }
+        });
+    }
 }

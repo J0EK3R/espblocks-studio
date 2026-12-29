@@ -5,7 +5,8 @@
 // a block that Semantic UI hides below 768 px (`mobile hide`), and the extension cards get `/reference/<name>`, a page the studio does
 // not have (it is hosted below /espblocks-studio/ and ends at a 404). A MutationObserver (same pattern as project-cards.ts) therefore
 //   - appends `a.esp-board-details` ("Details", opens docs/boards/<id>.md on GitHub) to every board card, and
-//   - rewrites the href of `a.link-button` of a bundled extension card to docs/extensions/<name>.md on GitHub.
+//   - rewrites the href of `a.link-button` of a bundled extension card to docs/extensions/<name>.md on GitHub, and the href of the
+//     dialog's help button (`/extensions`) to docs/extensions.md.
 // Both anchors are real links (mouse, touch and keyboard work natively). The events are stopped in the capture phase on the anchor so
 // that PXT's card handler (select the board / add the extension) never sees them; the default action (open the page) stays.
 // Nothing in node_modules is changed; a re-render of PXT creates new DOM, the next observer pass decorates it again.
@@ -102,10 +103,23 @@ function decorateExtensionLink(a: HTMLAnchorElement): void {
     shield(a);
 }
 
+/** Page of the Extensions dialog's help button (PXT links `/extensions`, which the studio does not have). */
+export function extensionsHelpUrl(): string {
+    return `${DOCS_BASE}extensions.md`;
+}
+
+/** Points the "Help on Extensions dialog" button at the overview page on GitHub. */
+function decorateHelpLink(a: HTMLAnchorElement): void {
+    a.setAttribute("href", extensionsHelpUrl());
+    a.setAttribute("rel", "noopener noreferrer");
+    shield(a);
+}
+
 /** One pass over the DOM (idempotent). */
 function sync(variants: () => VariantLike[]): void {
     document.querySelectorAll<HTMLElement>(".hardwaredialog .ui.card").forEach(c => decorateBoardCard(c, variants()));
     document.querySelectorAll<HTMLAnchorElement>(".common-extension-card a.link-button").forEach(decorateExtensionLink);
+    document.querySelectorAll<HTMLAnchorElement>('a.common-button[href="/extensions"]').forEach(decorateHelpLink);
 }
 
 /** Starts the watcher. `variants` returns PXT's hardware variants (default: `pxt.getHwVariants()`). */

@@ -3,7 +3,7 @@
     "description": "Board for iot:bit",
     "card": {
         "name": "Board for iot:bit",
-        "description": "ESP32-D0WD-V3 · 2 cores · 8 MB flash · Speed 100 · 126 KB free RAM",
+        "description": "ESP32-D0WD-V3 · 2 cores · 8 MB flash · Speed 100 · 126 KB free RAM",
         "imageUrl": "./docs/static/boards/iotbit.jpg"
     },
     "experimentalHw": false,

@@ -51,10 +51,92 @@ BRIDGE_JS = """
     window["__rx" + i] = bytes => controller && controller.enqueue(new Uint8Array(bytes));
     return port;
   });
-  Object.defineProperty(navigator, "serial", { value: { getPorts: async () => made, requestPort: async () => made[0],
+  Object.defineProperty(navigator, "serial", { value: { getPorts: async () => made, requestPort: async () => made[window.__pick || 0],
     addEventListener() {}, removeEventListener() {} }, configurable: true });
 }
 """
+
+
+# JS side of the Bluetooth bridge: a Web Bluetooth look-alike whose GATT work is done by Python (bleak) on the real adapter.
+BLE_JS = """
+() => {
+  const listeners = {}; let notifyHandlers = [];
+  const device = {
+    name: "", id: "",
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    gatt: {
+      connected: false,
+      async connect() { await window.__bleConnect(); this.connected = true; return this; },
+      disconnect() { this.connected = false; window.__bleDisconnect(); },
+      async getPrimaryService() {
+        return { async getCharacteristic(uuid) {
+          if (uuid.endsWith("0001-5b1e-4b6b-9a52-6573706c6f61")) {
+            return { async writeValueWithResponse(data) {
+              const b = data.buffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+              await window.__bleWrite(Array.from(b));
+            } };
+          }
+          return { async startNotifications() { await window.__bleNotify(); }, addEventListener(type, fn) { notifyHandlers.push(fn); } };
+        } };
+      }
+    }
+  };
+  window.__bleRx = bytes => { const u = new Uint8Array(bytes); const value = new DataView(u.buffer); notifyHandlers.forEach(fn => fn({ target: { value } })); };
+  window.__bleLost = () => { device.gatt.connected = false; (listeners.gattserverdisconnected || []).forEach(fn => fn({})); };
+  Object.defineProperty(navigator, "bluetooth", { value: { async requestDevice(opts) {
+      const r = await window.__bleScan(); if (!r) { const e = new Error("User cancelled the requestDevice() chooser."); e.name = "NotFoundError"; throw e; }
+      device.name = r.name; device.id = r.address; return device; } }, configurable: true });
+}
+"""
+
+
+class BleBridge:
+    """bleak behind the page's fake navigator.bluetooth (one board at a time)."""
+
+    def __init__(self, loop):
+        self.loop, self.client, self.address, self.page = loop, None, None, None
+
+    async def attach(self, page):
+        self.page = page
+        for name, fn in (("__bleScan", self.scan), ("__bleConnect", self.connect), ("__bleDisconnect", self.disconnect),
+                         ("__bleWrite", self.write), ("__bleNotify", self.notify)):
+            await page.expose_function(name, fn)
+        await page.add_init_script("(%s)()" % BLE_JS)
+
+    async def scan(self):
+        from bleak import BleakScanner
+        found = await BleakScanner.discover(timeout=8.0, return_adv=True)
+        for addr, (dev, adv) in found.items():
+            if (adv.local_name or dev.name or "").startswith("ESPBlocks-"):
+                self.address = addr
+                return {"name": adv.local_name or dev.name, "address": addr}
+        return None
+
+    async def connect(self):
+        from bleak import BleakClient
+        self.client = BleakClient(self.address, disconnected_callback=lambda c: asyncio.ensure_future(self._lost()))
+        await self.client.connect(timeout=20)
+
+    async def _lost(self):
+        try:
+            await self.page.evaluate("window.__bleLost && window.__bleLost()")
+        except Exception:
+            pass
+
+    async def disconnect(self):
+        if self.client and self.client.is_connected:
+            await self.client.disconnect()
+
+    async def write(self, data):
+        """The link is a byte stream: writes are cut to the ATT payload (BlueZ here does not negotiate a bigger MTU like Chrome)."""
+        step = 20
+        for i in range(0, len(data), step):
+            await self.client.write_gatt_char("e5b10001-5b1e-4b6b-9a52-6573706c6f61", bytes(data[i:i + step]), response=True)
+
+    async def notify(self):
+        async def cb(_c, data):
+            await self.page.evaluate("b => window.__bleRx(b)", list(data))
+        await self.client.start_notify("e5b10002-5b1e-4b6b-9a52-6573706c6f61", cb)
 
 
 class Bridge:
@@ -133,7 +215,7 @@ class Bridge:
                 s.close()
 
 
-async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800)):
+async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800), ble=False):
     """A page with the editor, a new project and the serial bridge (None = no ports)."""
     browser = await pw.chromium.launch(channel="chromium")
     ctx = await browser.new_context(viewport={"width": viewport[0], "height": viewport[1]})
@@ -145,6 +227,8 @@ async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800)
     if bridge_boards:
         bridge = Bridge(bridge_boards, asyncio.get_event_loop())
         await bridge.attach(page)
+    if ble:
+        await BleBridge(asyncio.get_event_loop()).attach(page)
     storage = dict(storage, **{"espblocks.board": board_id})
     await page.add_init_script("try { const s = %s; for (const k in s) localStorage.setItem(k, s[k]); } catch (e) {}" % json.dumps(storage))
     await page.goto("http://localhost:%d/index.html" % config.SITE_PORT, wait_until="networkidle")
@@ -318,6 +402,105 @@ async def stage_panel(pw, upload=True, shots=True):
         await browser.close()
 
 
+async def stage_usbmismatch(pw):
+    """Review B1 on real boards: two boards that look equal to the browser (same USB ids, as two CH340 boards do) are learned as
+    ports #0 and #1; then the port order is swapped, so list entry "Fox:bit" (#0) now points at the cable of the iot:bit. A Download to
+    the Fox:bit entry must be refused without writing anything. Needs no WiFi."""
+    fox, iot = dict(BOARDS[0]), dict(BOARDS[1])
+    iot["vid"], iot["pid"] = fox["vid"], fox["pid"]
+    os.makedirs(os.path.join(OUT, "shots"), exist_ok=True)
+    # run 1: learn both ports
+    browser, page, bridge = await open_editor(pw, [fox, iot], "foxbit", {})
+    try:
+        for pick in (0, 1):
+            await page.evaluate("p => { window.__pick = p; }", pick)
+            await page.evaluate("window.__espNotices = []")
+            await page.locator(".download-button:visible").first.click()
+            await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error/i.test(n))", timeout=400000)
+            print("LEARN port #%d notices=%s" % (pick, [hwlib.scrub(n)[:120] for n in await page.evaluate("window.__espNotices")]))
+            await page.evaluate("window.__espExt.disconnect()")
+            await page.wait_for_timeout(3000)
+        saved = await page.evaluate("localStorage.getItem('espblocks.devices.v1')")
+        print("LEARNED rows:", [(d["id"], list(d["transports"])) for d in json.loads(saved)["devices"]], "usbMap:", json.loads(saved)["usbMap"])
+    finally:
+        bridge.shutdown()
+        await browser.close()
+    await asyncio.sleep(5)
+    # run 2: the same two ports in the OTHER order: key #0 now leads to the iot:bit's cable
+    before = None
+    browser, page, bridge = await open_editor(pw, [iot, fox], "foxbit", {"espblocks.devices.v1": saved})
+    try:
+        await header(page, "#esp-devices-button")
+        await page.wait_for_function("() => document.querySelectorAll('[id^=esp-dev-row-]').length >= 2", timeout=30000)
+        await page.locator("#esp-dev-sel-" + fox_id()).check()
+        await page.locator("#esp-dev-close").click()
+        await page.evaluate("window.__espNotices = []")
+        await page.locator(".download-button:visible").first.click()
+        await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error|belongs|cannot tell/i.test(n)) || document.querySelector('#esp-confirm-yes')", timeout=400000)
+        if await page.locator("#esp-confirm-yes").count():
+            print("CONFIRM asked:", hwlib.scrub(await page.locator("#esp-confirm").inner_text())[:200].replace("\n", " "))
+            await page.locator("#esp-confirm-no").click()
+            await page.wait_for_timeout(2000)
+        print("MISMATCH notices=%s" % [hwlib.scrub(n)[:260] for n in await page.evaluate("window.__espNotices")])
+        await page.screenshot(path=os.path.join(OUT, "shots", "usbmismatch.png"))
+    finally:
+        bridge.shutdown()
+        await browser.close()
+
+
+def fox_id():
+    return "88572150119c"
+
+
+async def stage_ble(pw):
+    """One Bluetooth-only upload on the Fox:bit: enable Bluetooth over USB (new PIN, kept in the browser), then Download over Bluetooth
+    through the real plugin and bleak, then the same again as a device list target (HELLO id compared with the entry)."""
+    fox = BOARDS[0]
+    browser, page, bridge = await open_editor(pw, [fox], "foxbit", {}, ble=True)
+    try:
+        await header(page, "#esp-ble-button")
+        await page.locator("#esp-ble-enable").click()
+        await page.wait_for_function("() => document.querySelector('#esp-ble-error').textContent || /Enabled|enabled/.test(document.querySelector('#esp-ble-status').textContent)", timeout=300000)
+        print("BLE enable: status=%r error=%r" % (await page.locator("#esp-ble-status").text_content(), await page.locator("#esp-ble-error").text_content()))
+        await page.locator("#esp-ble-use").click()
+        await page.locator("#esp-ble-close").click()
+        await page.evaluate("window.__espExt.disconnect()")
+        await page.wait_for_timeout(25000)                      # the board restarts and starts advertising
+        for round_ in (1, 2):
+            await page.evaluate("window.__espNotices = []")
+            t0 = time.time()
+            await page.locator(".download-button:visible").first.click()
+            await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error/i.test(n))", timeout=400000)
+            print("BLE upload %d after %.1f s: %s" % (round_, time.time() - t0, [hwlib.scrub(n)[:200] for n in await page.evaluate("window.__espNotices")]))
+            if round_ == 1:
+                rows = await page.evaluate("JSON.parse(localStorage.getItem('espblocks.devices.v1')).devices.map(d => [d.id, Object.keys(d.transports)])")
+                print("BLE list rows:", rows)
+                await header(page, "#esp-devices-button")
+                await page.wait_for_selector("[id^=esp-dev-row-]")
+                await page.locator("[id^=esp-dev-sel-]").first.check()
+                await page.locator("#esp-dev-close").click()
+                await page.wait_for_timeout(500)
+    finally:
+        if bridge:
+            bridge.shutdown()
+        await browser.close()
+
+
+async def stage_bleup(pw):
+    """Bluetooth upload to an already BLE-enabled Fox:bit with the PIN in $ESPB_HW_BLEPIN (bench PIN, never printed)."""
+    storage = {"espblocks.ble.pending": os.environ["ESPB_HW_BLEPIN"], "espblocks.connection": "ble", "espblocks.ble.ESPBlocks-119C": os.environ["ESPB_HW_BLEPIN"]}
+    browser, page, bridge = await open_editor(pw, None, "foxbit", storage, ble=True)
+    try:
+        for round_ in (1, 2):
+            await page.evaluate("window.__espNotices = []")
+            t0 = time.time()
+            await page.locator(".download-button:visible").first.click()
+            await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error/i.test(n))", timeout=400000)
+            print("BLE upload %d after %.1f s: %s" % (round_, time.time() - t0, [hwlib.scrub(n)[:200] for n in await page.evaluate("window.__espNotices")]))
+    finally:
+        await browser.close()
+
+
 async def main():
     stage = sys.argv[1]
     srv = serve_site()
@@ -325,6 +508,12 @@ async def main():
         try:
             if stage == "enable":
                 await stage_enable(pw, sys.argv[2:] or None)
+            elif stage == "bleup":
+                await stage_bleup(pw)
+            elif stage == "ble":
+                await stage_ble(pw)
+            elif stage == "usbmismatch":
+                await stage_usbmismatch(pw)
             elif stage == "panel":
                 await stage_panel(pw, upload="--no-upload" not in sys.argv)
         finally:

@@ -6,7 +6,8 @@
 // not have (it is hosted below /espblocks-studio/ and ends at a 404). A MutationObserver (same pattern as project-cards.ts) therefore
 //   - appends `a.esp-board-details` ("Details", opens docs/boards/<id>.md on GitHub) to every board card, and
 //   - rewrites the href of `a.link-button` of a bundled extension card to docs/extensions/<name>.md on GitHub, and the href of the
-//     dialog's help button (`/extensions`) to docs/extensions.md.
+//     dialog's help button (`/extensions`) to docs/extensions.md, and the footer link of "Choose your hardware" (`/hardware`) to
+//     docs/boards/README.md.
 // Both anchors are real links (mouse, touch and keyboard work natively). The events are stopped in the capture phase on the anchor so
 // that PXT's card handler (select the board / add the extension) never sees them; the default action (open the page) stays.
 // Nothing in node_modules is changed; a re-render of PXT creates new DOM, the next observer pass decorates it again.
@@ -108,9 +109,14 @@ export function extensionsHelpUrl(): string {
     return `${DOCS_BASE}extensions.md`;
 }
 
-/** Points the "Help on Extensions dialog" button at the overview page on GitHub. */
+/** Page behind the footer of "Choose your hardware" ("No hardware? Or want to add some? Learn more!"; PXT links `/hardware`). */
+export function hardwareHelpUrl(): string {
+    return `${DOCS_BASE}boards/README.md`;
+}
+
+/** Points the help links of the Extensions dialog and of "Choose your hardware" at the overview pages on GitHub. */
 function decorateHelpLink(a: HTMLAnchorElement): void {
-    a.setAttribute("href", extensionsHelpUrl());
+    a.setAttribute("href", a.getAttribute("href") === "/hardware" ? hardwareHelpUrl() : extensionsHelpUrl());
     a.setAttribute("rel", "noopener noreferrer");
     shield(a);
 }
@@ -119,7 +125,7 @@ function decorateHelpLink(a: HTMLAnchorElement): void {
 function sync(variants: () => VariantLike[]): void {
     document.querySelectorAll<HTMLElement>(".hardwaredialog .ui.card").forEach(c => decorateBoardCard(c, variants()));
     document.querySelectorAll<HTMLAnchorElement>(".common-extension-card a.link-button").forEach(decorateExtensionLink);
-    document.querySelectorAll<HTMLAnchorElement>('a.common-button[href="/extensions"]').forEach(decorateHelpLink);
+    document.querySelectorAll<HTMLAnchorElement>('a.common-button[href="/extensions"], .hardwaredialog a[href="/hardware"]').forEach(decorateHelpLink);
 }
 
 /** Starts the watcher. `variants` returns PXT's hardware variants (default: `pxt.getHwVariants()`). */

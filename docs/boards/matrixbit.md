@@ -9,11 +9,11 @@ and every fact here comes from photos and vendor pictures.
 <!-- BEGIN specs -->
 | Item | Value | How sure |
 | --- | --- | --- |
-| Chip | ESP32-D0WDQ6-V3, 2 cores, up to 240 MHz | from the module marking / vendor data, not read from the board |
+| Chip | ESP32-D0WDQ6-V3, 2 cores, up to 240 MHz | not confirmed on the board (module marking / vendor data) |
 | RAM | 520 KB SRAM | data sheet of the chip |
 | Free heap for programs | not measured | no measurement yet |
-| Flash | 8 MB | from the chip marking / vendor data, not read from the board |
-| PSRAM | none | none seen on the photos, not probed |
+| Flash | 8 MB | not confirmed on the board (chip marking / vendor data) |
+| PSRAM | none | not confirmed on the board (none seen on the photos) |
 | Wireless | WiFi 2.4 GHz, Bluetooth LE, ESP-NOW | chip data |
 | USB | CH9102F USB-serial bridge (photo) | photo or board |
 | Display | OLED 128x64 (controller not identified) and three RGB LEDs | see the pin page |

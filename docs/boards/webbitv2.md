@@ -8,11 +8,11 @@ two buttons, buzzer, two light sensors and touch pads. No OLED, no motion sensor
 <!-- BEGIN specs -->
 | Item | Value | How sure |
 | --- | --- | --- |
-| Chip | ESP32-S2FN4R2, 1 core, up to 240 MHz | from the module marking / vendor data, not read from the board |
+| Chip | ESP32-S2FN4R2, 1 core, up to 240 MHz | not confirmed on the board (module marking / vendor data) |
 | RAM | 320 KB SRAM | data sheet of the chip |
 | Free heap for programs | not measured | no measurement yet |
-| Flash | 4 MB | from the chip marking / vendor data, not read from the board |
-| PSRAM | 2 MB | vendor data, not read from the board |
+| Flash | 4 MB | not confirmed on the board (chip marking / vendor data) |
+| PSRAM | 2 MB | not confirmed on the board (vendor data) |
 | Wireless | WiFi 2.4 GHz, ESP-NOW | chip data |
 | USB | native USB of the ESP32-S2 (USB id 303A:4001 with MicroPython), no USB-serial chip | photo or board |
 | Display | 5x5 RGB LED matrix (25 WS2812), no OLED | see the pin page |
@@ -43,7 +43,7 @@ under another name after a reset. Details: [pin page](../pins-webbit-v2.md#flash
 
 ## Verified on hardware
 
-On the bench board: flashing over native USB, PSRAM detected by the firmware, LED matrix (order, text, corners), buttons A, B, A+B,
+On the bench board: flashing over native USB, the firmware reported PSRAM (its size was not read out), LED matrix (order, text, corners), buttons A, B, A+B,
 touch P1 .. P6, buzzer, light level, upload over USB, radio and WiFi / MQTT (see [hardware-test.md](../hardware-test.md), items 28 to
 34). The thermistor was not used.
 

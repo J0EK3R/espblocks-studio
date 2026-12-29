@@ -32,6 +32,7 @@ test("every card description equals cardText() and is safe for PXT's localisatio
     for (const id of docs.boardIds()) {
         const card = JSON.parse(read(`libs/hw---${id}/pxt.json`)).card;
         assert.equal(card.description, docs.cardText(id));
+        assert.doesNotMatch(card.description, /\?/, `${id}: no confirmation marks on the cards`);
         assert.doesNotMatch(card.description, /[{}]/, `${id}: braces are read as localisation patterns`);
         assert.ok(card.description.length <= 120, `${id}: card text too long for 390 px (${card.description.length})`);
     }
@@ -65,8 +66,8 @@ test("a measured board has at least three runs; an unmeasured board says so on i
         const rec = docs.RESULTS.boards[id];
         const card = docs.cardText(id);
         if (!rec) {
-            assert.match(card, /Speed not measured/);
-            assert.match(card, /free RAM not measured/);
+            assert.match(card, /Speed: not measured yet$/);
+            assert.doesNotMatch(card, /free RAM/);
             assert.match(docs.renderSpecTable(id), /\| Speed score \| not measured \|/);
         } else {
             assert.ok(rec.runs.length >= 3 && rec.heaps.length >= 3, `${id}: at least 3 speed runs and 3 heap runs`);
@@ -121,6 +122,7 @@ test("board-cards helpers: URLs, bundled names and board lookup", { skip: !fs.ex
     assert.equal(cards.extensionUrl("superbit"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions/superbit.md");
     assert.equal(cards.extensionUrl("unknown"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions.md");
     assert.equal(cards.extensionsHelpUrl(), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions.md");
+    assert.equal(cards.hardwareHelpUrl(), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/boards/README.md");
     assert.equal(cards.bundledNameOf("/reference/iot"), "iot");
     assert.equal(cards.bundledNameOf("https://github.com/x/y"), null);
     assert.equal(cards.bundledNameOf(null), null);

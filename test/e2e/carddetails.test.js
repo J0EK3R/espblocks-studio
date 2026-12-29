@@ -232,3 +232,27 @@ for (const [width, height] of SIZES) {
         });
     }
 }
+
+test("the footer link of Choose your hardware opens the boards overview, and the card texts stay together", { timeout: 150000 }, async () => {
+    const [, dir, prefix] = VARIANTS[0];
+    const server = await serve(dir, 0, prefix);
+    const page = await openEditor(`http://127.0.0.1:${server.address().port}`, prefix, 390, 844);
+    try {
+        await openBoardDialog(page);
+        const footer = page.locator('.hardwaredialog a[href]', { hasText: "Learn more" });
+        await footer.scrollIntoViewIfNeeded();
+        assert.equal(await footer.getAttribute("href"), `${BASE}boards/README.md`);
+        const popup = page.context().waitForEvent("page");
+        await footer.click();
+        const tab = await popup;
+        await tab.waitForLoadState();
+        assert.equal(tab.url(), `${BASE}boards/README.md`);
+        await tab.close();
+        assert.ok(await page.locator(".hardwaredialog .ui.card").first().isVisible(), "dialog stays open");
+        // number and unit never end up on different lines: every card text has them joined by a non-breaking space, and no "?"
+        for (const text of await page.locator(".hardwaredialog .ui.card .description").allInnerTexts()) {
+            assert.doesNotMatch(text, /\d [MK]B/, text);
+            assert.doesNotMatch(text, /\?/, text);
+        }
+    } finally { await page.context().close(); server.close(); }
+});

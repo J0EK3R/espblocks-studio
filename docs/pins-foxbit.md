@@ -2,8 +2,10 @@
 
 Board overview with chip, memory and speed score: [Fox:bit](boards/foxbit.md).
 
-Keyestudio / KidsBits Fox:bit, model FB0001. **Supported by the editor (board "Fox:bit"), unverified on hardware**: nothing here has been
-checked on our own board yet, and no schematic is available. The board definition is `runtime/espbits/boards/foxbit.py` (mirrored for
+Keyestudio / KidsBits Fox:bit, model FB0001. **Supported by the editor (board "Fox:bit"), partly verified on the bench board** (2026-12-28 / 29: chip, flash, I2C devices
+0x38 / 0x6B, LED matrix order and colours, text, light sensor, microphone, buzzer, acceleration axes; see `docs/boards/foxbit.md` and
+`docs/hardware-test.md`). Everything not named there is still from the manual, the pin diagram and the firmware sources, and no
+schematic is available. The board definition is `runtime/espbits/boards/foxbit.py` (mirrored for
 the simulator in `sim/profiles.ts`); the hardware test list is `docs/hardware-test.md`, items F1 .. F20.
 
 ## Sources

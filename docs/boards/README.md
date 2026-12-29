@@ -13,7 +13,8 @@ spec table of every board page are generated from [`boards.json`](boards.json) (
 | [Web-bit V2](webbitv2.md) | ESP32-S2FN4R2? | 1 at 240 MHz | 4 MB? | 2 MB? | not measured | not measured |
 <!-- END overview -->
 
-A question mark after a value (on the cards and here) means: not read from a real board yet (module marking, photo or vendor data).
+The cards show the documented values. A question mark after a value in the table above means: not confirmed on a real board yet (module
+marking, photo or vendor data); the board page says so in its "How sure" column.
 "Free heap" is the RAM a program can use after the ESPBlocks runtime was loaded; "not measured" means nobody ran the benchmark on that board.
 
 ## Boards

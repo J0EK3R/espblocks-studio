@@ -75,29 +75,33 @@ function freeKB(id, withRuntime) {
     return values.length ? Math.floor(median(values) / 1024) : null;
 }
 
-/** "?" when the fact was not read from a real board (see `verified` in boards.json). */
+/** "?" when the fact was not read from a real board (see `verified` in boards.json); used in the overview table, not on the cards. */
 function flag(id, fact) { return DATA.boards[id].verified.includes(fact) ? "" : "?"; }
 
 /** Non-breaking space: keeps a number and its unit on one line in the card text. */
 const NB = "\u00a0";
 
-/** Flash and PSRAM part of the card, e.g. "4 MB flash" or "4 MB flash + 2 MB PSRAM"; unverified numbers carry a "?". */
+/** Flash and PSRAM part of the card, e.g. "4 MB flash" or "4 MB flash + 2 MB PSRAM" (as documented, no confirmation marks). */
 function memoryText(id) {
     const b = DATA.boards[id];
-    let text = `${b.flashMB}${NB}MB${flag(id, "flash")} flash`;
-    if (b.psramMB) text += ` + ${b.psramMB}${NB}MB${flag(id, "psram")} PSRAM`;
+    let text = `${b.flashMB}${NB}MB flash`;
+    if (b.psramMB) text += ` + ${b.psramMB}${NB}MB PSRAM`;
     return text;
 }
 
 /** Plural-aware core count text. */
 function coresText(id) { const n = DATA.boards[id].cores; return `${n} core${n === 1 ? "" : "s"}`; }
 
-/** The description of the board card: chip, cores, memory, measured speed and free RAM (no braces: PXT localises the text). */
+/**
+ * The description of the board card: chip, cores, memory, measured speed and free RAM (no braces: PXT localises the text).
+ * The values are the documented ones; whether the board confirmed them is shown on the details page. A board without a
+ * measurement says "Speed: not measured yet" once.
+ */
 function cardText(id) {
     const b = DATA.boards[id], s = speed(id), ram = freeKB(id, true);
-    const parts = [`${b.chip}${flag(id, "chip")}`, coresText(id), memoryText(id)];
-    parts.push(s ? `Speed ${s.score}` : "Speed not measured");
-    parts.push(ram !== null ? `${ram}${NB}KB free RAM` : "free RAM not measured");
+    const parts = [b.chip, coresText(id), memoryText(id)];
+    if (s) parts.push(`Speed ${s.score}`, ram !== null ? `${ram}${NB}KB free RAM` : "free RAM not measured");
+    else parts.push("Speed: not measured yet");
     return parts.join(" \u00b7 ");
 }
 
@@ -108,11 +112,11 @@ function status(id, fact, note) { return DATA.boards[id].verified.includes(fact)
 function renderSpecTable(id) {
     const b = DATA.boards[id], s = speed(id), plain = freeKB(id, false), ram = freeKB(id, true), rec = RESULTS.boards[id];
     const rows = [
-        ["Chip", `${b.chip}, ${coresText(id)}, up to ${b.clockMHz} MHz`, status(id, "chip", "from the module marking / vendor data, not read from the board")],
+        ["Chip", `${b.chip}, ${coresText(id)}, up to ${b.clockMHz} MHz`, status(id, "chip", "not confirmed on the board (module marking / vendor data)")],
         ["RAM", `${b.sramKB} KB SRAM`, "data sheet of the chip"],
         ["Free heap for programs", ram !== null ? `${ram} KB with the ESPBlocks runtime loaded (${plain} KB without)` : "not measured", ram !== null ? "measured, `gc.mem_free()` after `gc.collect()`" : "no measurement yet"],
-        ["Flash", `${b.flashMB} MB`, status(id, "flash", "from the chip marking / vendor data, not read from the board")],
-        ["PSRAM", b.psramMB ? `${b.psramMB} MB` : "none", status(id, "psram", b.psramMB ? "vendor data, not read from the board" : "none seen on the photos, not probed")],
+        ["Flash", `${b.flashMB} MB`, status(id, "flash", "not confirmed on the board (chip marking / vendor data)")],
+        ["PSRAM", b.psramMB ? `${b.psramMB} MB` : "none", status(id, "psram", b.psramMB ? "not confirmed on the board (vendor data)" : "not confirmed on the board (none seen on the photos)")],
         ["Wireless", b.wireless.join(", "), "chip data"],
         ["USB", b.usb, "photo or board"],
         ["Display", b.display, "see the pin page"],

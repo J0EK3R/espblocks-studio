@@ -7,7 +7,7 @@ failures (with the serial console output). Use Chrome or Edge (Web Serial); the 
    esptool (`write_flash 0x1000 ESP32_GENERIC-...bin`, v1.24 or newer).
 2. Open the editor, create a project, click Download, pick the port (CH9102, vendor 0x1A86). The console panel
    must show `Program uploaded.`; a second download must skip the runtime upload (hash unchanged).
-3. OLED: text appears. Verified 2026-12-29 on the test board: the chip is an SH1106 (RAM read back over I2C; with SSD1306 addressing a column at the right edge stayed lit and the picture sat 2 pixels left; test frame with corner marks seen on camera). With `sh1106` the whole 132 column RAM is cleared at init, no stray pixels. A board whose picture is shifted by two columns or garbled has the other chip: set `OLED_CONTROLLER`.
+3. OLED: text appears. Verified 2026-12-29 on the test board: the chip is an SH1106 (RAM read back over I2C; with SSD1306 addressing a column at the right edge stayed lit and the picture sat 2 pixels left; test frame with corner marks seen on camera). With `sh1106` the whole 132 column RAM is cleared at init, no stray pixels. The iot:bit table says `auto`: 20 of 20 starts (10 after `machine.reset`, 10 after `machine.deepsleep`, the display driven as SSD1306 or SH1106 before) detected the SH1106; the frame with corner marks is complete on the camera picture. A board whose picture is shifted by two columns or garbled has the other chip: set `OLED_CONTROLLER`.
 4. Buttons: A, B and A+B events; hold B while resetting: safe mode (no program started).
 5. RGB LEDs: `show color`, brightness, rainbow, clear.
 6. Buzzer: `play tone`, melodies, `rest`; check the pitch and that it stops with `stop all sounds`.
@@ -300,3 +300,9 @@ simulator); a result that differs changes the constant, not the logic. Items are
   the earlier picture was most likely leftover RAM content (the radio stick never draws), it is gone after the init clear. USB
   uploads (Web-bit V2, one page) 3 of 3; radio uploads 3 of 3 (a first try of 3 failed only because a bench tool had left the stick
   at its REPL).
+* Round 7 follow-up (0.7.7): the baseline now follows ONE rule: readings on the idle side (below it on the S2, above it on the
+  ESP32) that stay within 10 % of each other for 10 polls (200 ms) become the baseline, with no factor limit (a baseline in the
+  millions recovers); a single odd sample, alternating readings and a long touch never change it. Hardware: baseline right in 10 of
+  10 starts (5 after deepsleep, 5 after reset), still right 600 ms later (it only follows noise by a few counts); OLED detection
+  20 of 20; USB uploads 3 of 3; radio uploads 3 of 3 (8.0 to 12.9 s). The first 300 ms of the touch set-up (bounded settle loop) run
+  inside the first touch call of a program, under the init lock.

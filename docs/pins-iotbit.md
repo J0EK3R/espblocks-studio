@@ -9,7 +9,7 @@ Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6
 | Function | GPIO / address | Status |
 | --- | --- | --- |
 | I2C SDA / SCL | GPIO23 (P20) / GPIO22 (P19) | confirmed |
-| OLED | I2C 0x3C, **SH1106** (2 column offset, 132 column RAM) | confirmed by the board (2026-12-29): its RAM can be read back over I2C, and with SSD1306 addressing a lit column stayed at the right edge. The schematic says SSD1306; other revisions may differ (`OLED_CONTROLLER` = "auto" would read the RAM back) |
+| OLED | I2C 0x3C, **SH1106** (2 column offset, 132 column RAM) | confirmed by the board (2026-12-29): its RAM can be read back over I2C, and with SSD1306 addressing a lit column stayed at the right edge. The schematic says SSD1306, so the table uses `OLED_CONTROLLER = "auto"`: at init the runtime writes three bytes, reads them back over I2C (only an SH1106 can be read) and zeroes them again; any doubt gives SSD1306. An iot:bit revision with an SSD1306 is therefore handled; only a clone that returns the bytes although it is an SSD1306 would be taken for an SH1106 (picture 2 pixels too far right) - not seen. Detected as SH1106 in 20 of 20 starts on the test board |
 | IMU QMI8658C | I2C 0x6B | chip type confirmed by schematic and by the photo of the V1.6 back (marking 8658); register init values written from memory, unverified |
 | Magnetometer MMC5603NJ | I2C 0x30 | confirmed, unused |
 | Unknown device | I2C 0x7E | unknown, ignored |

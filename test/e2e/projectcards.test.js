@@ -418,6 +418,64 @@ for (const hc of [false, true]) {
     }
 }
 
+/** True when the topmost element at the centre of the button is the button itself (not covered by the card or a neighbour). */
+const topmostIs = (page, kind, id) => page.evaluate(([k, i]) => {
+    const b = document.querySelector(`.esp-card-actions[data-project-id="${i}"] .esp-card-${k}`);
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return !!hit && b.contains(hit);
+}, [kind, id]);
+
+/** Button rectangles must lie completely inside the (possibly enlarged) card. */
+const insideCard = (page, id) => page.evaluate(i => {
+    const row = document.querySelector(`.esp-card-actions[data-project-id="${i}"]`);
+    const c = row.parentElement.querySelector(".ui.card").getBoundingClientRect();
+    return Array.from(row.querySelectorAll("button")).every(b => { const r = b.getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5; });
+}, id);
+
+for (const hc of [false, true]) {
+    test(`hover and keyboard focus keep the buttons visible and clickable (${hc ? "high contrast" : "default"} theme, real mouse)`, { timeout: 180000 }, async () => {
+        const page = await openHome(1000, 475, { hc });
+        const a = await createProject(page, "Left", "L");
+        const b = await createProject(page, "Right", "R");
+        const tag = hc ? "hc" : "default";
+        for (const id of [a, b]) {
+            assert.ok(await insideCard(page, id), "at rest: buttons inside the card");
+            // real pointer: onto the card, then on to each button in small steps (no flicker on the way)
+            const card = await page.locator(`.carouselitem:has(.esp-card-actions[data-project-id="${id}"]) .ui.card`).boundingBox();
+            await page.mouse.move(card.x + 60, card.y + 100);
+            await page.waitForTimeout(400);
+            if (id === a) await shot(page, `hover-${tag}`);
+            assert.ok(await insideCard(page, id), "hovered: buttons inside the card");
+            for (const kind of ["edit", "delete"]) {
+                assert.ok(await topmostIs(page, kind, id), `hovered card: ${kind} is not on top`);
+                const r = await button(page, kind, id).boundingBox();
+                const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+                await page.mouse.move(cx, cy, { steps: 8 });
+                assert.ok(await topmostIs(page, kind, id), `pointer on ${kind}: it is not on top`);
+                await page.mouse.down(); await page.mouse.up();      // a real click, no force
+                await page.locator(kind === "edit" ? "#esp-rename-dialog" : "#esp-delete-dialog").waitFor();
+                assert.equal(await page.locator("#editortools").count(), 0, `${kind} click must not open the project`);
+                await page.keyboard.press("Escape");
+                await page.waitForSelector(".esp-dlg-backdrop", { state: "detached" });
+            }
+            await page.mouse.move(5, 460);
+            await page.waitForTimeout(300);
+        }
+        // keyboard focus on the card
+        await page.locator(`.carouselitem:has(.esp-card-actions[data-project-id="${a}"]) .ui.card`).focus();
+        await page.keyboard.press("Tab");
+        await page.waitForTimeout(400);
+        for (const kind of ["edit", "delete"]) assert.ok(await topmostIs(page, kind, a), `focus: ${kind} is not on top`);
+        assert.ok(await insideCard(page, a), "focused: buttons inside the card");
+        await shot(page, `focus-${tag}`);
+        await page.keyboard.press("Enter");                       // pencil is focused after Tab from the card
+        await page.locator("#esp-rename-dialog").waitFor();
+        noErrors(page);
+        await page.context().close();
+    });
+}
+
 test("screenshots of the dialogs (only with ESP_SHOTS)", { timeout: 180000, skip: !SHOTS }, async () => {
     for (const [width, height, hc] of [[1000, 475, false], [1000, 475, true], [390, 844, false]]) {
         const page = await openHome(width, height, { hc });

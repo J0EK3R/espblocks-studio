@@ -55,7 +55,14 @@ function injectStyle(): void {
 .carouselitem[data-esp-actions]{position:relative}
 .carouselitem[data-esp-gone]{display:none!important}
 .carouselitem[data-esp-actions]>.ui.card .content{padding-right:112px!important;box-sizing:border-box}
-.esp-card-actions{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:12px}
+/* The row is an overlay with exactly the box of the card (set by placeRow), so the 8 px inner margin holds at rest and on hover.
+   Above PXT's hovered card (z-index 5), below dialogs (2147483000) and our header bar (1000). Only the buttons take pointer events. */
+.esp-card-actions{position:absolute;z-index:6;display:flex;justify-content:flex-end;align-items:flex-start;gap:12px;padding:8px;box-sizing:border-box;pointer-events:none;transition:transform .1s}
+.esp-card-actions button{pointer-events:auto}
+/* PXT scales the hovered card (1.1). The pointer over one of our buttons is no longer over the card, so the item decides: card and
+   row grow together while the pointer or the keyboard focus is anywhere in the item (no flicker on the way to a button). */
+.carouselitem[data-esp-actions]:is(:hover,:focus-within)>.ui.card{transform:scale(1.1);z-index:5}
+.carouselitem[data-esp-actions]:is(:hover,:focus-within)>.esp-card-actions{transform:scale(1.1)}
 .esp-card-actions button{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;
  border:1px solid #b0bec5;background:#fff;color:#37474f;cursor:pointer}
 .esp-card-actions button.esp-card-delete{color:#c62828;border-color:#c62828}
@@ -300,7 +307,7 @@ function syncItem(item: HTMLElement): void {
         return;
     }
     const label = shown(info.name);
-    if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) return;
+    if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) { placeRow(row, card as HTMLElement); return; }
     row?.remove();
     const fresh = el("div", "esp-card-actions");
     fresh.dataset.projectId = info.id;
@@ -317,6 +324,13 @@ function syncItem(item: HTMLElement): void {
     fresh.append(edit, del);
     item.setAttribute("data-esp-actions", "");
     item.appendChild(fresh);
+    placeRow(fresh, card as HTMLElement);
+}
+
+/** Gives the row exactly the box of its card inside the item (the card may be narrower or wider than the item, e.g. on a phone). */
+function placeRow(row: HTMLElement, card: HTMLElement): void {
+    const box = { left: card.offsetLeft + "px", top: card.offsetTop + "px", width: card.offsetWidth + "px", height: card.offsetHeight + "px" };
+    Object.assign(row.style, box);
 }
 
 /** One watcher pass over all carousel items (idempotent). */
@@ -340,6 +354,7 @@ function scheduleSync(): void {
 export function installProjectCards(view: unknown): void {
     projectView = view as ProjectViewLike;
     injectStyle();
+    window.addEventListener("resize", scheduleSync);   // a new window size changes the card boxes (phone layout)
     new MutationObserver(scheduleSync).observe(document.body, { childList: true, subtree: true });
     scheduleSync();
 }

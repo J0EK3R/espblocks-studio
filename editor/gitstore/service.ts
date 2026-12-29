@@ -13,8 +13,8 @@
 
 import { blobSha, folderTreeSha } from "./gitobjects";
 import { MARKER_NAME, MARKER_TEXT, PREFIX, PROJECT_FILE, README_NAME, README_TEXT, ProjectMeta, badProjectPath, checkLocalFiles, checkRemoteFiles,
-    canonicalFiles, MAX_META_BYTES, cleanName, folderName, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
-import { Change, GitStoreError, RemoteNode, RepoInfo, RepoProvider, Snapshot } from "./provider";
+    canonicalFiles, MAX_META_BYTES, cleanName, folderName, isUuid, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
+import { Change, GitStoreError, RemoteNode, RepoInfo, RepoProvider, Snapshot, assertOwnFolder } from "./provider";
 import { sanitizeProject } from "./sanitize";
 import { SecretHit, describeHits, scanSecrets } from "./secrets";
 import { SyncState, deriveState } from "./state";
@@ -65,6 +65,28 @@ export interface Outcome {
     headerId?: string;
     /** Extensions that were left out of a downloaded project. */
     dropped?: string[];
+}
+
+/** What a delete in the repository is allowed to touch: ONE project folder, as the user saw it. */
+export interface DeleteTarget {
+    /** Folder name below `espblocks/` (taken from the verified listing, never from a display name). */
+    folder: string;
+    /** Repository id the folder held when it was shown. */
+    repoId: string;
+    /** Folder tree sha when it was shown: the delete only happens while the folder still has exactly this content. */
+    treeSha: string;
+}
+
+/** How a delete ended. `changed` and `gone` did not create a commit. */
+export type DeleteOutcome =
+    | { kind: "deleted"; commit: string; name: string }
+    | { kind: "gone"; name: string }
+    | { kind: "changed"; name: string };
+
+/** The delete target of a listed project, or null when the project must not be deleted by the studio (problem, no id). */
+export function deleteTargetOf(p: RemoteProject): DeleteTarget | null {
+    if (p.problem || !p.repoId || !isUuid(p.repoId) || !p.folder) return null;
+    return { folder: p.folder, repoId: p.repoId, treeSha: p.treeSha };
 }
 
 /** A short version of a commit sha. */
@@ -412,6 +434,49 @@ export class GitService {
         await this.work.replace(headerId, remote.name || data.name, got.files);
         this.map.set(headerId, { ...link, board: remote.board || link.board, baseTree: remote.treeSha, baseCommit: snap.head || "", syncedAt: this.clock() });
         return { kind: "updated", dropped: got.dropped, message: `Updated "${cleanName(remote.name || data.name)}" from the repository.` };
+    }
+
+    /**
+     * Deletes ONE project folder of the repository in ONE commit (never forced). Nothing is deleted unless the folder, read fresh
+     * right now, still holds the project and the content that `target` describes:
+     *   - folder missing: `gone` (it is done, no commit);
+     *   - another project, a problem, or another tree sha: `changed` (nothing deleted; the caller asks the user again);
+     *   - the branch moved: read again and re-check; only when THIS folder is unchanged the delete is retried.
+     * The links of local projects are not touched here (the caller decides after the local delete).
+     */
+    deleteProject(target: DeleteTarget): Promise<DeleteOutcome> {
+        return this.serial(() => this.deleteNow(target));
+    }
+
+    private async deleteNow(target: DeleteTarget): Promise<DeleteOutcome> {
+        // the path comes from the verified target; an empty or odd one is refused before the first request
+        if (!target || typeof target.folder !== "string" || !isUuid(target.repoId) || !/^[0-9a-f]{40}$/.test(String(target.treeSha))) {
+            throw new GitStoreError("unsafe", "Refused to delete: the project folder is not known for certain.");
+        }
+        const path = PREFIX + target.folder;
+        assertOwnFolder(path);
+        const info = await this.provider.repoInfo();
+        this.info = info;
+        if (info.archived) throw new GitStoreError("refused", "The repository is archived and cannot be changed.");
+        if (info.canPush === false) throw new GitStoreError("forbidden", "The token cannot write to this repository. Needed: Contents - Read and write.");
+        for (let tries = 0; ; tries++) {
+            const snap = await this.provider.snapshot();                               // fresh state right before the delete
+            const projects = await this.projectsOf(snap);
+            this.adopt(snap, projects);
+            const p = projects.find(q => q.folder === target.folder);
+            if (!snap.head || !p) return { kind: "gone", name: cleanName(target.folder) };
+            if (p.problem || p.repoId !== target.repoId || p.treeSha !== target.treeSha) return { kind: "changed", name: p.name };
+            try {
+                const head = await this.provider.commit(snap, [{ path, content: null, folder: true }], `Delete project "${messageName(p.name)}" (${p.board || "iotbit"})`);
+                this.listing!.projects = this.listing!.projects.filter(q => q.folder !== target.folder);   // no stale card, no stale mark
+                this.listing!.head = head;
+                return { kind: "deleted", commit: head, name: p.name };
+            } catch (e) {
+                if (!(e instanceof GitStoreError) || e.kind !== "moved") throw e;
+                if (tries >= 3) throw new GitStoreError("moved", "The repository keeps changing. Nothing was deleted; try again in a moment.");
+                // the branch moved: loop = read again and check this folder before trying once more
+            }
+        }
     }
 
     /** Removes the link of a project (it stays on the device). */

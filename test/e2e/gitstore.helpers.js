@@ -30,7 +30,8 @@ async function openStudio(env, { width = 1000, height = 475, hc = false, touch =
     const page = await context.newPage();
     page.errors = [];
     page.consoleLog = [];
-    page.on("pageerror", e => { if (!IGNORED.some(r => r.test(e.message))) page.errors.push("pageerror: " + e.message); });
+    // the stack is kept: an unexplained page error (PXT or ours?) must be placeable from the test output alone
+    page.on("pageerror", e => { if (!IGNORED.some(r => r.test(e.message))) page.errors.push("pageerror: " + e.message + "\n" + (e.stack || "(no stack)")); });
     page.on("console", m => {
         page.consoleLog.push(m.text());
         if (m.type() === "error" && !IGNORED.some(r => r.test(m.text())) && !/Failed to load resource/.test(m.text())) page.errors.push(m.text());
@@ -47,6 +48,17 @@ async function openStudio(env, { width = 1000, height = 475, hc = false, touch =
     return page;
 }
 
+/** What the home page shows right now (card ids and names, repository cards, page errors with stack): the text of a failure message. */
+async function describePage(page) {
+    const shown = await page.evaluate(() => ({
+        cards: Array.from(document.querySelectorAll(".esp-card-actions")).map(r => `${r.dataset.projectId} "${r.dataset.projectName}"`),
+        repoCards: Array.from(document.querySelectorAll("#esp-repo-cards .esp-rc-name")).map(n => n.textContent),
+        dialog: Array.from(document.querySelectorAll(".esp-dlg")).map(d => d.id),
+        busy: !!document.querySelector("#esp-busy")
+    })).catch(e => ({ unreadable: String(e && e.message) }));
+    return JSON.stringify({ ...shown, errors: page.errors });
+}
+
 /** Creates a project with a name and marker file through the editor, returns to the home page and returns its id. */
 async function createProject(page, name, marker = "x", extra = {}) {
     await page.locator(".newprojectcard").click();
@@ -61,7 +73,8 @@ async function createProject(page, name, marker = "x", extra = {}) {
         return pv.state.header.id;
     }, [name, marker, extra]);
     await page.evaluate(() => window.__espExt.projectView.openHome());
-    await page.waitForSelector(`.esp-card-actions[data-project-id="${id}"]`, { timeout: 15000 });
+    try { await page.waitForSelector(`.esp-card-actions[data-project-id="${id}"]`, { timeout: 15000 }); }
+    catch (e) { throw new Error(`no card for the new project ${id} "${name}": ${await describePage(page)}`); }
     return id;
 }
 
@@ -89,7 +102,7 @@ const cloud = (page, id) => page.locator(`.esp-card-actions[data-project-id="${i
 /** Waits until the cloud button of a card shows a state. */
 const waitState = async (page, id, state, timeout = 20000) => {
     try { await page.waitForSelector(`.esp-card-sync[data-project-id="${id}"][data-state="${state}"]`, { timeout }); }
-    catch (e) { throw new Error(`card ${id} did not reach "${state}", it shows "${await page.locator(`.esp-card-sync[data-project-id="${id}"]`).getAttribute("data-state").catch(() => "no button")}"`); }
+    catch (e) { throw new Error(`card ${id} did not reach "${state}", it shows "${await page.locator(`.esp-card-sync[data-project-id="${id}"]`).getAttribute("data-state").catch(() => "no button")}": ${await describePage(page)}`); }
 };
 const noErrors = page => assert.deepEqual(page.errors, [], "page errors: " + page.errors.join(" | "));
 /** Waits until the busy layer is gone. */
@@ -99,9 +112,13 @@ const settle = page => page.waitForSelector("#esp-busy", { state: "detached", ti
 async function clickRepoButton(page) {
     const item = page.locator("#esp-repo-button");
     // the header bar is redrawn while the editor opens, which can close the menu again: open it and click, a few times
+    // (the menu button can vanish between the visibility check and the click, so both clicks are inside the retry with a short timeout)
     for (let i = 0; ; i++) {
-        if (!await item.isVisible() && await page.locator("#esp-header-menu-button").isVisible()) await page.locator("#esp-header-menu-button").click();
-        try { await item.click({ timeout: 3000 }); return; } catch (e) { if (i >= 5) throw e; }
+        try {
+            if (!await item.isVisible() && await page.locator("#esp-header-menu-button").isVisible()) await page.locator("#esp-header-menu-button").click({ timeout: 3000 });
+            await item.click({ timeout: 3000 });
+            return;
+        } catch (e) { if (i >= 5) throw e; }
     }
 }
 
@@ -135,4 +152,4 @@ async function pressCloud(page, id) {
     await page.waitForTimeout(150);
 }
 
-module.exports = { environment, openStudio, createProject, editProject, filesOf, projectsOf, cloud, waitState, noErrors, settle, connect, clickRepoButton, closeRepo, pressCloud, TOKEN, ROOT };
+module.exports = { describePage, environment, openStudio, createProject, editProject, filesOf, projectsOf, cloud, waitState, noErrors, settle, connect, clickRepoButton, closeRepo, pressCloud, TOKEN, ROOT };

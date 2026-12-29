@@ -5,10 +5,11 @@
 // itself off with a clear message when PXT's project store is not as expected (workspace-adapter.ts selfCheck); the rest of the
 // studio keeps working.
 
-import { CardInfo, setDeleteNote, setHomeHook } from "../project-cards";
+import { CardInfo, setDeleteFlow, setHomeHook } from "../project-cards";
 import { showBusy } from "../card-dialog";
 import { installCardMarks, invalidateCardStates } from "./card-state";
 import { runConnectWizard } from "./connect-ui";
+import { deleteRepositoryCard, makeDeleteFlow } from "./delete-flow";
 import { API_BASE, GitHubProvider } from "./github";
 import { cleanName } from "./layout";
 import { installRepoCards, ReadProblem, updateRepoCards } from "./repo-cards";
@@ -102,10 +103,12 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
     /** Opens a repository project: the linked one on this device, or a new local project. */
     const openFolder = async (folder: string): Promise<boolean> => {
         const s = active();
-        if (!s || working) return true;
+        if (!s) return true;
+        if (working) { toast("Another action is still running. Try again in a moment."); return true; }
         working = true;
         try {
             const out = await busy("Opening the project\u2026", "The project could not be opened", () => s.openRemote(folder));
+            if (!out) readQuietly();                                   // the card may be out of date (deleted elsewhere): read again
             if (!out || !out.headerId) return true;
             if (out.dropped && out.dropped.length) await showInfo("esp-gs-dropped", "Extensions left out", ["This project asked for extensions that are not allowed. They were left out: " + out.dropped.join(", ") + "."]);
             await warnStorage();
@@ -208,12 +211,17 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
     if (saved && token) build(saved, token);
 
     installCardMarks({ service: active, act: (info: CardInfo) => { void syncProject(info.id, info.name); } });
-    setDeleteNote(id => active() && map.get(id)
-        ? "This project is stored in the repository. Deleting it here does not delete it there: you can open it again from the Repository dialog."
-        : null);
+    // deleting: the lock is the same as for every other action, so nothing else runs while a delete is asked or running
+    const deleteHost = {
+        service: active,
+        lock: (): (() => void) | null => { if (working) return null; working = true; return () => { working = false; }; },
+        changed: (): void => { invalidateCardStates(); updateRepoCards(); },
+        reread: (): void => readQuietly()
+    };
+    setDeleteFlow(makeDeleteFlow(deleteHost));
     installRepoCards({
         service: active, repoName: () => conn ? conn.repo : "", enabled: () => prefs.showCards(), reading: () => reading, problem: () => problem,
-        open: folder => openFolder(folder), refresh: readQuietly,
+        open: folder => openFolder(folder), remove: folder => deleteRepositoryCard(deleteHost, folder, conn ? conn.repo : ""), refresh: readQuietly,
         // the home page is shown again after a while: read once more (at most one attempt per REREAD_AFTER_MS)
         homeSeen: () => { if (Date.now() - lastAttempt > REREAD_AFTER_MS) setTimeout(readQuietly, 0); }
     });

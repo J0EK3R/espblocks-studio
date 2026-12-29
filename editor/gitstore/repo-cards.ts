@@ -13,7 +13,7 @@
 // host (`openFolder` -> GitService.openRemote), which does all the checks; this file never installs anything itself.
 
 import { el } from "../card-dialog";
-import { isDeleted, isHomeShown } from "../project-cards";
+import { ICON_TRASH, isDeleted, isHomeShown } from "../project-cards";
 import { RepoCard, cardsFor } from "./repo-cards-model";
 import { GitService } from "./service";
 import { boardTitle, clock } from "./ui-common";
@@ -33,6 +33,8 @@ export interface RepoCardsHost {
     problem(): ReadProblem;
     /** Opens a repository project (same path as "Open" in the dialog). */
     open(folder: string): Promise<unknown>;
+    /** The trash button of a card: asks and deletes the project's folder in the repository (index.ts, delete-flow.ts). */
+    remove(folder: string): Promise<unknown>;
     /** Reads the repository again (silently: errors become the note of the group). */
     refresh(): void;
     /** Called on every pass while the group could be shown; lets the controller re-read after a minute. */
@@ -70,7 +72,9 @@ function addStyle(): void {
 #esp-repo-cards .esp-rc-label{display:flex;align-items:center;gap:6px;font:bold 13px sans-serif;color:#37474f}
 #esp-repo-cards .esp-rc-name{font:bold 16px/1.3 sans-serif;overflow-wrap:anywhere}
 #esp-repo-cards .esp-rc-sub{font:13px/1.3 sans-serif;color:#455a64;overflow-wrap:anywhere}
-#esp-repo-cards .esp-rc-open{align-self:flex-start;margin-top:auto;min-height:40px;min-width:80px;padding:4px 14px;border-radius:8px;border:2px solid #00796b;background:#00796b;color:#fff;font:bold 14px sans-serif;cursor:pointer}
+#esp-repo-cards .esp-rc-actions{display:flex;align-items:center;gap:12px;margin-top:auto}
+#esp-repo-cards .esp-rc-trash{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid #c62828;background:#fff;color:#c62828;cursor:pointer}
+#esp-repo-cards .esp-rc-open{min-height:40px;min-width:80px;padding:4px 14px;border-radius:8px;border:2px solid #00796b;background:#00796b;color:#fff;font:bold 14px sans-serif;cursor:pointer}
 #esp-repo-cards .esp-rc-card:hover{background:#e0e6ea}
 #esp-repo-cards button:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
 body.high-contrast #esp-repo-cards .esp-rc-title,body.high-contrast #esp-repo-cards .esp-rc-note,body.high-contrast #esp-repo-cards .esp-rc-sub{color:#fff}
@@ -78,6 +82,7 @@ body.high-contrast #esp-repo-cards .esp-rc-card{background:#000;border-color:#ff
 body.high-contrast #esp-repo-cards .esp-rc-card:hover{background:#1a1a1a}
 body.high-contrast #esp-repo-cards .esp-rc-label{color:#ffeb3b}
 body.high-contrast #esp-repo-cards .esp-rc-small{background:#000;color:#fff;border-color:#fff}
+body.high-contrast #esp-repo-cards .esp-rc-trash{background:#000;color:#ff8a80;border:2px solid #fff}
 body.high-contrast #esp-repo-cards .esp-rc-open{background:#ffeb3b;color:#000;border-color:#fff}
 @media (max-width:600px){#esp-repo-cards .esp-rc-grid{grid-template-columns:1fr}}`;
     const style = document.createElement("style");
@@ -105,6 +110,16 @@ async function openOnce(folder: string): Promise<void> {
     try { await host.open(folder); } finally { opening = false; }
 }
 
+/** True while the trash dialog of a card runs: a second click does nothing. */
+let removing = false;
+
+/** Deletes a repository project once; a second call while the first runs is ignored. */
+async function removeOnce(folder: string): Promise<void> {
+    if (removing) return;
+    removing = true;
+    try { await host.remove(folder); } finally { removing = false; }
+}
+
 /** One card. Every text goes in with textContent. */
 function cardNode(c: RepoCard): HTMLElement {
     const name = c.name || "Untitled";
@@ -120,7 +135,16 @@ function cardNode(c: RepoCard): HTMLElement {
     open.setAttribute("aria-label", `Open ${name} from the repository`);
     // one handler on the card: a click on the button bubbles to it, Enter / Space on the button arrive as a click too
     card.addEventListener("click", () => { void openOnce(c.folder); });
-    card.append(label, el("div", "esp-rc-name", name), el("div", "esp-rc-sub", sub), open);
+    // the trash button is the only way to delete in the repository from here; its click must not open the project
+    const trash = el("button", "esp-rc-trash");
+    trash.type = "button";
+    trash.setAttribute("aria-label", `Delete ${name} from the repository`);
+    trash.title = `Delete ${name} from the repository`;
+    trash.innerHTML = ICON_TRASH;                                  // constant markup, no project data
+    trash.addEventListener("click", ev => { ev.stopPropagation(); void removeOnce(c.folder); });
+    const actions = el("div", "esp-rc-actions");
+    actions.append(open, trash);
+    card.append(label, el("div", "esp-rc-name", name), el("div", "esp-rc-sub", sub), actions);
     card.title = `${name} (in the repository, not on this device)`;
     return card;
 }

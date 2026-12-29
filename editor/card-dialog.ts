@@ -18,6 +18,8 @@ export interface DialogButton {
     initialFocus?: boolean;
     /** Disabled while false (checked on every `refresh`). */
     enabled?: () => boolean;
+    /** Label that follows the dialog state (set again on every `refresh`); `label` is the first text. */
+    text?: () => string;
 }
 
 /** What a caller passes to openDialog. */
@@ -78,6 +80,20 @@ body.high-contrast .esp-dlg-btn,body.high-contrast .esp-dlg input[type=text],bod
 body.high-contrast .esp-dlg-btn.esp-danger{background:#ff5252;border-color:#fff;color:#000}
 body.high-contrast .esp-dlg-btn.esp-primary{background:#ffeb3b;border-color:#fff;color:#000}
 body.high-contrast .esp-dlg .esp-dlg-hint{color:#ff8a80}
+/* a choice list (radio buttons with a description), used by the delete questions */
+.esp-dlg-choices{border:0;margin:6px 0 0;padding:0;min-width:0}
+.esp-dlg-choice{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:6px 0;padding:6px 8px;border:2px solid #b0bec5;border-radius:8px;cursor:pointer}
+.esp-dlg-choice:has(input:checked){border-color:#455a64;background:#eceff1}
+.esp-dlg-choice input{flex:none;width:22px;height:22px;margin:2px 0 0}
+.esp-dlg-choice .esp-dlg-choice-title{display:block;font-weight:bold}
+.esp-dlg-choice .esp-dlg-choice-text{display:block;font-size:13px;line-height:1.4;color:#37474f;overflow-wrap:anywhere}
+.esp-dlg-choice .esp-dlg-choice-warn{display:block;margin-top:4px;font-size:13px;line-height:1.4;color:#8a3b00;font-weight:bold;overflow-wrap:anywhere}
+.esp-dlg-note{font-size:13px;color:#37474f}
+body.high-contrast .esp-dlg-choice{border-color:#fff}
+body.high-contrast .esp-dlg-choice:has(input:checked){background:#1a1a1a;border-color:#ffeb3b}
+body.high-contrast .esp-dlg-choice .esp-dlg-choice-text,body.high-contrast .esp-dlg-note{color:#e0e0e0}
+body.high-contrast .esp-dlg-choice .esp-dlg-choice-warn{color:#ffeb3b}
+.esp-dlg-choice input:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
 .esp-busy-note{background:#fff;color:#1b2a2a;border-radius:10px;padding:16px 22px;font:bold 16px sans-serif;margin:auto}
 body.high-contrast .esp-busy-note{background:#000;color:#fff;border:2px solid #fff}`;
     const style = document.createElement("style");
@@ -141,7 +157,10 @@ export function openDialog(spec: DialogSpec): DialogHandle {
         if (previous && document.contains(previous)) previous.focus();
         settle(r);
     };
-    const refresh = (): void => buttons.forEach(b => { b.node.disabled = b.spec.enabled ? !b.spec.enabled() : false; });
+    const refresh = (): void => buttons.forEach(b => {
+        b.node.disabled = b.spec.enabled ? !b.spec.enabled() : false;
+        if (b.spec.text) b.node.textContent = b.spec.text();
+    });
     const onKey = (ev: KeyboardEvent): void => {
         if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close("cancel"); return; }
         if (ev.key === "Enter" && spec.onEnter && (ev.target as HTMLElement).tagName === "INPUT") {

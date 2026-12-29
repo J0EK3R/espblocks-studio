@@ -8,7 +8,7 @@
 //   - the token only travels in the Authorization header to the API base, never in a URL, body, log or error text.
 // Every write path is checked by assertOwnPath (provider.ts) before anything is sent.
 
-import { Change, GitStoreError, RemoteNode, RepoInfo, RepoProvider, Snapshot, assertOwnPath } from "./provider";
+import { Change, GitStoreError, RemoteNode, RepoInfo, RepoProvider, Snapshot, assertOwnFolder, assertOwnPath } from "./provider";
 import { PREFIX } from "./layout";
 import { redact } from "./token-store";
 
@@ -151,7 +151,13 @@ export class GitHubProvider implements RepoProvider {
 
     async commit(base: Snapshot, changes: Change[], message: string): Promise<string> {
         if (!base.head || !base.rootTree) throw new GitStoreError("empty", "The repository is empty.");
-        for (const c of changes) assertOwnPath(c.path);                                   // the write guard, before any request
+        for (const c of changes) {                                                        // the write guard, before any request
+            assertOwnPath(c.path);
+            if (c.folder) {
+                if (c.content !== null) throw new GitStoreError("unsafe", "Refused: a folder can only be deleted.");
+                assertOwnFolder(c.path);                                                  // exactly one project folder, nothing else
+            }
+        }
         const tree = changes.map(c => c.content === null
             ? { path: c.path, mode: c.folder ? "040000" : "100644", type: c.folder ? "tree" : "blob", sha: null }
             : { path: c.path, mode: "100644", type: "blob", content: c.content });

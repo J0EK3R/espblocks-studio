@@ -59,7 +59,10 @@ async function connectAndClose(page) {
 const group = page => page.locator("#esp-repo-cards");
 const repoCards = page => page.locator("#esp-repo-cards .esp-rc-card");
 /** Waits until exactly `n` repository cards are shown. */
-const waitCards = (page, n, timeout = 20000) => page.waitForFunction(k => document.querySelectorAll("#esp-repo-cards .esp-rc-card").length === k, n, { timeout });
+const waitCards = async (page, n, timeout = 20000) => {
+    try { await page.waitForFunction(k => document.querySelectorAll("#esp-repo-cards .esp-rc-card").length === k, n, { timeout }); }
+    catch (e) { throw new Error(`expected ${n} repository card(s): ${await H.describePage(page)}`); }
+};
 const names = page => page.evaluate(() => Array.from(document.querySelectorAll("#esp-repo-cards .esp-rc-name")).map(n => n.textContent));
 const noDialog = async page => assert.equal(await page.locator(".esp-dlg-backdrop").count(), 0, "no dialog is open");
 
@@ -77,8 +80,8 @@ test("a repository-only project is a card that looks different; a stored local p
     assert.deepEqual(css, ["dashed", "2px"]);
     assert.match(await first.innerText(), /In repository/);
     assert.match(await first.innerText(), /iot:bit - not on this device/);
-    assert.equal(await first.locator("button").innerText(), "Open");
-    assert.equal(await first.locator("svg").count(), 1, "cloud icon");
+    assert.equal(await first.locator(".esp-rc-open").innerText(), "Open");
+    assert.equal(await first.locator(".esp-rc-label svg").count(), 1, "cloud icon");
     assert.match(await group(page).locator(".esp-rc-title").innerText(), /^In the repository: owner\/store$/);
     // the local card is solid and has its own buttons, nothing of the repository group
     assert.equal(await page.locator(".esp-rc-card .esp-card-edit, .esp-rc-card .esp-card-delete").count(), 0);
@@ -91,7 +94,7 @@ test("a repository-only project is a card that looks different; a stored local p
     await H.waitState(page, local, "uptodate");
     assert.deepEqual(await names(page), ["Alpha car", "Beta robot"]);
     // Open: installs and opens the project, back home the card is gone
-    await repoCards(page).first().locator("button").click();
+    await repoCards(page).first().locator(".esp-rc-open").click();
     await page.waitForSelector("#editortools", { timeout: 30000 });
     const hid = await page.evaluate(() => window.__espExt.projectView.state.header.id);
     await page.evaluate(() => window.__espExt.projectView.openHome());
@@ -209,7 +212,7 @@ test("a click, Enter on the button and a double click each open the project once
     };
     const start = await count();
     // keyboard: focus the Open button of the second card, press Enter
-    await repoCards(page).nth(1).locator("button").focus();
+    await repoCards(page).nth(1).locator(".esp-rc-open").focus();
     await page.keyboard.press("Enter");
     await back();
     assert.equal(await count(), start + 1);

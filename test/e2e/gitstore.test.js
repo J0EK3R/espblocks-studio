@@ -573,16 +573,18 @@ test("self-check: when PXT's project store is not as expected the feature says s
     H.noErrors(page);
 }));
 
-test("cards: the trash dialog says the repository copy stays; rename marks the project as changed; pencil and trash still work", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+test("cards: the trash dialog of a stored project offers the choice (device only preselected); rename marks the project as changed; pencil and trash still work", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
     const { page, id, folder } = await connectedWithProject(open, fake, "Named");
     const other = await H.createProject(page, "Local only", "L");
     await page.locator(`.esp-card-actions[data-project-id="${other}"] .esp-card-delete`).click();
-    assert.equal(await page.locator("#esp-delete-dialog .esp-dlg-note").count(), 0, "no note for a project that is not stored");
+    assert.equal(await page.locator("#esp-delete-dialog input[type=radio]").count(), 0, "no choice for a project that is not stored");
     await page.keyboard.press("Escape");
     await page.locator(`.esp-card-actions[data-project-id="${id}"] .esp-card-delete`).click();
-    const note = page.locator("#esp-delete-dialog .esp-dlg-note");
-    await note.waitFor();
-    assert.match(await note.innerText(), /stored in the repository\. Deleting it here does not delete it there/);
+    const choices = page.locator("#esp-delete-dialog input[type=radio]");
+    await choices.first().waitFor();
+    assert.equal(await choices.count(), 2);
+    assert.equal(await page.locator("#esp-delete-dialog input[value=device]").isChecked(), true, "device only is preselected");
+    assert.match(await page.locator("#esp-delete-dialog").innerText(), /The project stays in the repository/);
     await shot(page, "dialog-trash-note");
     await page.keyboard.press("Escape");
     await page.locator(`.esp-card-actions[data-project-id="${id}"] .esp-card-edit`).click();

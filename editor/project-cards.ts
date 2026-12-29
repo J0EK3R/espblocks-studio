@@ -49,12 +49,20 @@ type CardDecorator = (row: HTMLElement, info: CardInfo) => void;
 let decorator: CardDecorator | null = null;
 /** Runs at the end of every watcher pass (the repository storage keeps its group of cards on the home page up to date there). */
 let homeHook: (() => void) | null = null;
-/** Returns an extra sentence for the delete question of a project (or null). */
-let deleteNote: ((id: string) => string | null) | null = null;
+/**
+ * Runs the delete question of a project that is stored in the repository (the repository storage sets it). `deleteLocal` deletes the
+ * project on this device (busy layer, PXT's own path) and resolves true when it worked; on failure it shows an error box with the
+ * given title and lead sentence. The flow returns null when it does not apply (the normal question follows), a sentence when the normal
+ * question should follow with that sentence added, or a promise of true when it handled everything itself.
+ */
+export type DeleteFlow = (info: CardInfo, deleteLocal: (errorTitle: string, lead?: string) => Promise<boolean>) => Promise<boolean | string | null> | null;
+let deleteFlow: DeleteFlow | null = null;
+/** True while a delete question or flow is on the screen or running (a second click on a trash button does nothing). */
+let asking = false;
 
 /** Pencil and trash icons (24x24, drawn with the current text colour). */
 const ICON_EDIT = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
-const ICON_TRASH = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+export const ICON_TRASH = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
 
 /** Adds the style sheet of the card buttons (once). */
 function injectStyle(): void {
@@ -128,7 +136,7 @@ function cardId(card: Element): string | null {
 }
 
 /** Text of a time stamp for the confirmation ("Dec 29, 2026, 6:22 PM"). */
-function when(seconds: number): string {
+export function when(seconds: number): string {
     if (!seconds) return "unknown";
     return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
@@ -226,6 +234,7 @@ async function deleteProject(id: string): Promise<void> {
         }
     });
     deletedIds.add(id);
+    sync();                                                // the card must be gone before the busy layer is lifted, not one frame later
     refreshListLater();
     scheduleSync();
 }
@@ -242,43 +251,59 @@ async function renameProject(id: string, name: string): Promise<void> {
     refreshListLater();
 }
 
-/** Shows an error box. */
-async function showError(title: string, e: unknown): Promise<void> {
-    const p = el("p", "", String((e && (e as Error).message) || e));
-    await openDialog({ id: "esp-card-error", title, body: [p], role: "alertdialog", buttons: [{ label: "OK", kind: "primary", result: "ok", initialFocus: true }] }).result;
+/** Shows an error box; `lead` is a sentence above the error text. */
+async function showError(title: string, e: unknown, lead = ""): Promise<void> {
+    const body = [el("p", "", String((e && (e as Error).message) || e))];
+    if (lead) body.unshift(el("p", "", lead));
+    await openDialog({ id: "esp-card-error", title, body, role: "alertdialog", buttons: [{ label: "OK", kind: "primary", result: "ok", initialFocus: true }] }).result;
 }
 
-/** Runs `action` once at a time, behind the busy layer; failures become an error box. */
-async function guarded(busyText: string, errorTitle: string, action: () => Promise<void>): Promise<void> {
-    if (working) return;
+/** Runs `action` once at a time, behind the busy layer; failures become an error box. Resolves true when the action worked. */
+async function guarded(busyText: string, errorTitle: string, action: () => Promise<void>, lead = ""): Promise<boolean> {
+    if (working) return false;
     working = true;
     const hideBusy = showBusy(busyText);
     try {
         await action();
         hideBusy();
+        return true;
     } catch (e) {
         hideBusy();
-        await showError(errorTitle, e);
+        await showError(errorTitle, e, lead);
+        return false;
     } finally {
         working = false;
         scheduleSync();
     }
 }
 
-/** The delete question and, after "Delete", the deletion. */
+/** The delete question and, after "Delete", the deletion. A project stored in the repository goes through the delete flow first. */
 async function onDelete(info: CardInfo): Promise<void> {
-    if (working) return;
+    if (working || asking) return;
+    asking = true;
+    try {
+        const deleteLocal = (errorTitle: string, lead?: string) => guarded("Deleting the project\u2026", errorTitle, () => deleteProject(info.id), lead);
+        const flow = deleteFlow ? deleteFlow(info, deleteLocal) : null;
+        const outcome = flow ? await flow : null;
+        if (outcome === true) return;
+        await askAndDelete(info, typeof outcome === "string" ? outcome : null, deleteLocal);
+    } finally {
+        asking = false;
+    }
+}
+
+/** The plain question (device only) with an optional extra sentence. */
+async function askAndDelete(info: CardInfo, note: string | null, deleteLocal: (errorTitle: string) => Promise<boolean>): Promise<void> {
     const name = el("p");
     name.append("Project ", el("strong", "", `\u201c${shown(info.name)}\u201d`), `, last changed ${when(info.time)}.`);
     const buttons: DialogButton[] = [
         { label: "Cancel", kind: "plain", result: "cancel", initialFocus: true },
         { label: "Delete", kind: "danger", result: "delete" }
     ];
-    const note = deleteNote?.(info.id);
     const body = [name, el("p", "", "This cannot be undone.")];
     if (note) body.push(el("p", "esp-dlg-note", note));
     const r = await openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body, buttons }).result;
-    if (r === "delete") await guarded("Deleting the project\u2026", "The project could not be deleted", () => deleteProject(info.id));
+    if (r === "delete") await deleteLocal("The project could not be deleted");
 }
 
 /** The rename dialog and, after "Save", the rename. */
@@ -404,9 +429,9 @@ export function isHomeShown(): boolean {
     return !!projectView && homeShown();
 }
 
-/** Registers the function that adds a sentence to the delete question. */
-export function setDeleteNote(fn: (id: string) => string | null): void {
-    deleteNote = fn;
+/** Registers the delete flow of projects that are stored in the repository. */
+export function setDeleteFlow(fn: DeleteFlow): void {
+    deleteFlow = fn;
 }
 
 /** Runs the decorator again for all cards. */

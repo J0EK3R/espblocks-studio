@@ -92,9 +92,39 @@ change; another project or another app writing at the same time does not matter)
 
 ## Deleting
 
-The trash can only deletes on this device. If the project is stored in the repository the dialog says so: the copy in
-the repository stays (it can be opened again from **Repository**). Deleting or renaming in the repository from the studio is not
-part of this version; use GitHub for that.
+**A project that is on this device and stored in the repository.** The trash can first reads the repository, then asks where to delete:
+
+- **Only on this device** (preselected, **Cancel** has the focus): as before. The project stays in the repository and can be opened
+  again from its card on the home page or from **Repository**.
+- **On this device and in the repository**: the project's folder `espblocks/<name>-<id>/` is removed from the repository in **one
+  commit** (`Delete project "Name" (board)`), then the local copy is deleted. The red button says what will happen ("Delete on this
+  device" / "Delete here and in the repository").
+
+**A project that is only in the repository** (a repository card): the card has a trash button. The question names the project and
+the repository; **Cancel** has the focus; the red button says "Delete in the repository".
+
+What you should know before you confirm:
+
+- **Older versions stay in the git history** of the repository. The studio cannot bring them back (use GitHub for that). In a public
+  repository the history is visible to everyone.
+- The dialog warns when the repository version **changed since this device last synced it** (for example on another device) and when this
+  device has **changes that were never uploaded**: both are lost with the delete.
+- Only the folder of this one project is removed, never anything else. The folder is taken from the repository listing (not from the
+  name) and must be exactly `espblocks/<one project folder>`; every other path is refused before a request is sent.
+- Nothing is deleted if the folder changed after the question was shown (the question comes again with the new state). A moved
+  branch is retried only while this project's folder is unchanged. Nothing is ever forced.
+- If the folder is already gone from the repository this counts as done (no error, no commit) and the local copy is deleted.
+- **Order: repository first, then this device.** If the repository delete fails (offline, expired or read-only token, refused write,
+  archived repository) the project stays on this device and the message says so. When the connection fails during the delete the
+  result is unclear: the message says that, the local copy stays, **Refresh** shows what the repository holds. If the repository
+  delete worked but the local delete fails, the message says exactly that and the project's cloud mark shows "removed from the
+  repository".
+- Folders with problems (damaged or unknown files) and repositories the token cannot write to are not offered for deletion; the plain
+  "delete on this device" question appears with the reason.
+- Another device that still has the project keeps it; its cloud mark then shows "removed from the repository" and it can upload it
+  again.
+
+Renaming in the repository from the studio is not part of this version; use GitHub for that.
 
 ## What is stored
 
@@ -130,7 +160,8 @@ PXT's display preference `preferredEditor` in `pxt.json` is left out so that mer
 ## Limits
 
 - github.com only (not GitHub Enterprise, GitLab, ...); the default branch of the repository is used.
-- No automatic upload, no deleting or renaming in the repository from the studio, no merging of two versions.
+- No automatic upload, no renaming in the repository from the studio, no merging of two versions. Deleting in the repository removes the
+  folder of one project in one commit; older versions stay in the git history and cannot be restored from the studio.
 - The secret scan (Wi-Fi passwords, tokens) is a heuristic: it finds typical patterns, not every secret. Do not rely on it for public repositories.
 - The expiry date of the token cannot be read from a web page; GitHub answers "wrong, expired or revoked" with the same message.
 - The feature uses PXT's internal project store (`window.E.workspace`) through one adapter file. If a future PXT version does not provide

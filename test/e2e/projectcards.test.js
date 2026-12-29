@@ -35,7 +35,8 @@ async function openHome(width = 1000, height = 475, { hc = false, touch = false,
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
     const page = await context.newPage();
     page.errors = [];
-    page.on("pageerror", e => { if (!IGNORED.some(r => r.test(e.message))) page.errors.push("pageerror: " + e.message); });
+    // the stack is kept: an unexplained page error (PXT or ours?) must be placeable from the test output alone
+    page.on("pageerror", e => { if (!IGNORED.some(r => r.test(e.message))) page.errors.push("pageerror: " + e.message + "\n" + (e.stack || "(no stack)")); });
     page.on("console", m => { if (m.type() === "error" && !IGNORED.some(r => r.test(m.text())) && !/Failed to load resource/.test(m.text())) page.errors.push(m.text()); });
     const prefs = { ...storage, ...(hc ? { [KEY_THEME]: JSON.stringify({ espblocks: HC }) } : {}) };
     await page.addInitScript(([s, flag]) => {
@@ -61,8 +62,21 @@ async function createProject(page, name, marker) {
         return pv.state.header.id;
     }, [name, marker]);
     await page.evaluate(() => window.__espExt.projectView.openHome());
-    await page.waitForSelector(`.esp-card-actions[data-project-id="${id}"]`, { timeout: 15000 });
+    try { await page.waitForSelector(`.esp-card-actions[data-project-id="${id}"]`, { timeout: 15000 }); }
+    catch (e) { throw new Error(`no card for the new project ${id} "${name}": ${await describePage(page)}`); }
     return id;
+}
+
+/** What the home page shows right now (card ids and names, dialogs, stored projects, page errors with stack): the text of a failure message. */
+async function describePage(page) {
+    const shown = await page.evaluate(() => ({
+        cards: Array.from(document.querySelectorAll(".esp-card-actions")).map(r => `${r.dataset.projectId} "${r.dataset.projectName}"`),
+        hidden: Array.from(document.querySelectorAll(".carouselitem[data-esp-gone]")).length,
+        dialog: Array.from(document.querySelectorAll(".esp-dlg")).map(d => d.id),
+        busy: !!document.querySelector("#esp-busy")
+    })).catch(e => ({ unreadable: String(e && e.message) }));
+    const db = await stored(page).then(list => list.map(p => `${p.id} "${p.name}"`), e => "unreadable: " + e.message);
+    return JSON.stringify({ ...shown, stored: db, errors: page.errors });
 }
 
 /** Reads PXT's workspace database: [{id, name, files}] of the stored projects. */
@@ -106,7 +120,13 @@ test("delete: of two projects with the same name exactly the chosen one goes, al
     const a = await createProject(page, "Untitled", "ALPHA");
     const b = await createProject(page, "Untitled", "BETA");
     assert.notEqual(a, b);
-    assert.deepEqual((await idsOnPage(page)).sort(), [a, b].sort());
+    assert.deepEqual((await idsOnPage(page)).sort(), [a, b].sort(), await describePage(page));
+    // deterministic check of the old race: at the moment the busy layer is lifted the deleted card's row must already be gone
+    await page.evaluate(id => {
+        window.__rowAtLift = null;
+        new MutationObserver(() => { if (!document.querySelector("#esp-busy") && window.__rowAtLift === null && window.__busySeen) window.__rowAtLift = document.querySelectorAll(`.esp-card-actions[data-project-id="${id}"]`).length; else if (document.querySelector("#esp-busy")) window.__busySeen = true; })
+            .observe(document.body, { childList: true });
+    }, b);
     await button(page, "delete", b).click();
     const dialog = page.locator("#esp-delete-dialog");
     await dialog.waitFor();
@@ -120,9 +140,10 @@ test("delete: of two projects with the same name exactly the chosen one goes, al
     assert.match(red, /rgb\(19\d, 40, 40\)/);
     await dialog.locator(".esp-danger").click();
     await settle(page);
-    assert.deepEqual(await idsOnPage(page), [a], "the other card must be gone at once");
+    assert.equal(await page.evaluate(() => window.__rowAtLift), 0, "the row of the deleted card was still in the DOM when the busy layer went away: " + await describePage(page));
+    assert.deepEqual(await idsOnPage(page), [a], "the other card must be gone at once: " + await describePage(page));
     let db = await storedUntil(page, d => d.length === 1);
-    assert.deepEqual(db.map(p => p.id), [a]);
+    assert.deepEqual(db.map(p => p.id), [a], "expected only " + a + ": " + await describePage(page));
     assert.match(db[0].files["marker.ts"], /ALPHA/);
     // after the list refresh PXT itself shows one card
     await page.waitForTimeout(7000);

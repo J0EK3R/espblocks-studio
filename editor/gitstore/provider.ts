@@ -5,7 +5,7 @@
 // deletes passes `assertOwnPath`, which allows the prefix `espblocks/` and nothing else (the repository may be shared with other
 // applications and their files must never be touched). Pure module (no DOM, no network).
 
-import { PREFIX } from "./layout";
+import { MARKER_NAME, PREFIX, README_NAME, badProjectPath } from "./layout";
 
 /** Kinds of failure the UI reacts to differently. */
 export type ErrorKind = "network" | "auth" | "forbidden" | "notfound" | "ratelimit" | "moved" | "empty" | "invalid" | "server" | "refused" | "unsafe";
@@ -82,4 +82,16 @@ export function assertOwnPath(path: string): void {
         !path.includes("\\") && !path.includes("//") && !path.endsWith("/") &&
         path.split("/").every(s => s !== "" && s !== "." && s !== "..") && !/[\u0000-\u001f]/.test(path);
     if (!ok) throw new GitStoreError("unsafe", "Refused to change a path outside the espblocks folder.");
+}
+
+/**
+ * The extra guard of a folder delete: the path must be exactly `espblocks/<one project folder>` (a single safe segment, never
+ * the marker or the readme, never `espblocks` itself or anything deeper). Throws before any request is sent.
+ */
+export function assertOwnFolder(path: string): void {
+    assertOwnPath(path);
+    const name = path.slice(PREFIX.length);
+    if (name.includes("/") || name === MARKER_NAME || name === README_NAME || badProjectPath(name)) {
+        throw new GitStoreError("unsafe", "Refused to delete anything but one project folder of the espblocks folder.");
+    }
 }

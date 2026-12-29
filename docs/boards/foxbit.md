@@ -10,13 +10,13 @@ microphone, motion sensor, touch pad and a temperature / humidity sensor. It has
 | --- | --- | --- |
 | Chip | ESP32-D0WD-V3, 2 cores, up to 240 MHz | read from the board |
 | RAM | 520 KB SRAM | data sheet of the chip |
-| Free heap for programs | not measured | no measurement yet |
+| Free heap for programs | 126 KB with the ESPBlocks runtime loaded (161 KB without) | measured, `gc.mem_free()` after `gc.collect()` |
 | Flash | 4 MB | read from the board |
 | PSRAM | none | read from the board |
 | Wireless | WiFi 2.4 GHz, Bluetooth LE, ESP-NOW | chip data |
 | USB | CH340 USB-serial bridge (USB id 1A86:7523) | photo or board |
 | Display | 7x5 RGB LED matrix (35 WS2812), no OLED | see the pin page |
-| Speed score | not measured | no measurement yet |
+| Speed score | 100 (all 4 runs gave the same score; iot:bit = 100) | measured 2026-12-29 with MicroPython v1.29.0 (2026-08-24), Generic ESP32 module with ESP32 at 160 MHz (its default clock) |
 <!-- END specs -->
 
 ## Chip and memory
@@ -24,7 +24,8 @@ microphone, motion sensor, touch pad and a temperature / humidity sensor. It has
 * The module is an ESP32-WROOM-32E ("MGN4" on the photo); `esptool flash-id` (2026-12-29) reports an **ESP32-D0WD-V3**
   (revision v3.1), two cores up to 240 MHz, 520 KB SRAM. The vendor manual says ESP32-D0WDQ6; the board says otherwise.
 * Flash: 4 MB (read from the chip).
-* PSRAM: none (no PSRAM listed by `esptool`, and the MicroPython heap is that of a chip without PSRAM).
+* PSRAM: none (no PSRAM listed by `esptool`, and the MicroPython heap is that of a chip without PSRAM: 161 KB free after boot, 126 KB with the runtime loaded).
+* MicroPython starts the CPU at 160 MHz; the speed score is measured at that clock (same as the iot:bit within 0.3 %: same chip, same firmware).
 
 ## Wireless
 
@@ -43,7 +44,26 @@ CH340C USB-serial bridge (vendor id 0x1A86, product 0x7523); the automatic reset
 
 ## Known limits
 
-<!-- MEMORY-LIMITS -->
+**Radio and memory (measured 2026-12-29, [`runtime/bench/bench.py`](../../runtime/bench/bench.py) mode `mem_radio`, MicroPython v1.29.0, two runs).**
+The WiFi and Bluetooth drivers allocate from the ESP-IDF heap, not from MicroPython's. Free memory right after switching the interface
+on (WiFi = station interface only, no network joined; Bluetooth = `bluetooth.BLE().active(True)`; no program running, runtime not loaded):
+
+| State | Free MicroPython heap | Free IDF heap | Largest free IDF block |
+| --- | --- | --- | --- |
+| nothing active (after a reset) | 154 KB | 138 KB | 108 KB |
+| WiFi | 134 KB | 90 to 105 KB | 88 KB |
+| Bluetooth | 105 KB | 61 KB | 60 KB |
+| WiFi and Bluetooth (either order) | 101 KB | 58 KB | 56 KB |
+
+* Nothing failed: both interfaces could be switched on together, in both orders, with no `MemoryError` (also with the runtime
+  imported: 71 KB MicroPython heap left with both on, the IDF numbers are the same).
+* Bluetooth takes about 49 KB of MicroPython heap and 78 KB of IDF heap; WiFi about 20 KB and 33 to 48 KB.
+* After one switch on / off cycle the IDF heap did not return to its start value (138 KB before, 107 KB after), so a board that
+  has toggled its radios several times has less room than a freshly reset one.
+* **Not reproduced:** the failure seen in the device list work (WiFi cannot start while the board's Bluetooth upload is on, "no
+  memory for the WiFi driver") did not show here, because this test starts the interfaces by hand without the runtime's own
+  transports and without a joined network. The margin is small though: with both on, the largest free IDF block is 56 KB.
+  The MicroPython heap numbers include the benchmark script itself (about 15 KB).
 
 ## Verified on hardware
 

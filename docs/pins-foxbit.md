@@ -41,9 +41,9 @@ for it). Open: the SD example of the vendor does not match MicroPython, the curr
 
 | Item | Value | Status |
 | --- | --- | --- |
-| Chip | module ESP32-WROOM-32E, marking "MGN4" (photo); dual core, 240 MHz, 520 KB SRAM | the manual says ESP32-D0WDQ6, but a WROOM-32E carries an ESP32-D0WD-V3 family chip: conflict, `esptool flash_id` decides (F1) |
-| Flash | 4 MB | vendor; "N4" in the module marking suggests 4 MB (photo); confirm with `flash_id` (F1) |
-| PSRAM | none expected | "N4" means no PSRAM; GPIO16 / 17 are used for P9 / P8, consistent with that; confirm with `flash_id` |
+| Chip | module ESP32-WROOM-32E, marking "MGN4" (photo); the chip is an **ESP32-D0WD-V3, revision v3.1** (`esptool flash-id`, 2026-12-29); dual core, 240 MHz (MicroPython starts at 160 MHz), 520 KB SRAM | read from the board; the manual says ESP32-D0WDQ6, which is wrong for this board; F1 done |
+| Flash | 4 MB (manufacturer 0x46, device 0x4016: `esptool flash-id` reports 4 MB; `esp.flash_size()` = 4194304) | read from the board (2026-12-29) |
+| PSRAM | none | `esptool` lists no PSRAM; the MicroPython heap is 161 KB after boot, that of a chip without PSRAM (2026-12-29) |
 | USB | USB-C; serial chip CH340C (photo), two J3Y transistors next to it (typical auto-reset circuit) | function of the automatic reset still to be tested (F1) |
 | Supply | USB, PH2.0 connector (silkscreen "IN:3.6~5V", photo), or edge connector; logic 3.3 V | photo for the connector; rest vendor only |
 | Maximum current | 1000 mA with all LEDs lit | vendor only |

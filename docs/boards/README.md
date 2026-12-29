@@ -7,9 +7,9 @@ spec table of every board page are generated from [`boards.json`](boards.json) (
 <!-- BEGIN overview -->
 | Board | Chip | Cores | Flash | PSRAM | Free heap | Speed score |
 | --- | --- | --- | --- | --- | --- | --- |
-| [iot:bit](iotbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 8 MB | none | not measured | not measured |
+| [iot:bit](iotbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 8 MB | none | 126 KB | 100 |
 | [Matrix-bit](matrixbit.md) | ESP32-D0WDQ6-V3? | 2 at 240 MHz | 8 MB? | none | not measured | not measured |
-| [Fox:bit](foxbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 4 MB | none | not measured | not measured |
+| [Fox:bit](foxbit.md) | ESP32-D0WD-V3 | 2 at 240 MHz | 4 MB | none | 126 KB | 100 |
 | [Web-bit V2](webbitv2.md) | ESP32-S2FN4R2? | 1 at 240 MHz | 4 MB? | 2 MB? | not measured | not measured |
 <!-- END overview -->
 
@@ -29,7 +29,7 @@ The score is **measured on the board**, not calculated from the data sheet: core
 MicroPython runs a block program on one core only and flash, cache and memory timing differ between the ESP32 and the ESP32-S2.
 
 * The benchmark is [`runtime/bench/bench.py`](../../runtime/bench/bench.py), plain MicroPython, nothing is written to the board.
-  Four kernels: an integer loop (100000 iterations), a float loop (100000), list / dict / string work (2000 items) and method calls
+  Four kernels: an integer loop (100000 iterations), a float loop (100000), list / dict / string work (1000 items) and method calls
   with attribute access (50000 iterations).
 * Every kernel runs once to warm up and then five times; the median of the five times counts. The benchmark is run several times per
   board (see `runs` in `bench-results.json`); the median of the runs counts and the lowest and highest single-run score are shown on

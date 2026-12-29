@@ -223,7 +223,7 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
 Keyestudio Fox:bit FB0001. Every value tested here is a constant in `runtime/espbits/boards/foxbit.py` (and `sim/profiles.ts` for the
 simulator); a result that differs changes the constant, not the logic. Items are numbered F1 .. F20 so they do not collide with the numbered list above.
 
-* F1. `esptool flash_id`: chip (the manual says ESP32-D0WDQ6, the module is a WROOM-32E "MGN4", so expect an ESP32-D0WD-V3 family chip), flash size (expect 4 MB), PSRAM (expect none). In the flasher dialog the log says "ESP32" and
+* F1. (chip and flash done 2026-12-29: ESP32-D0WD-V3 revision v3.1, 4 MB, no PSRAM; the automatic reset works) `esptool flash_id`: chip (the manual says ESP32-D0WDQ6, the module is a WROOM-32E "MGN4", so expect an ESP32-D0WD-V3 family chip), flash size (expect 4 MB), PSRAM (expect none). In the flasher dialog the log says "ESP32" and
   installs `ESP32_GENERIC`. Does the automatic reset through the CH340 work? If not: hold button A, press RESET, then flash. The backup `.bin` is 4 MB.
 * F2. Install the runtime; "Hello" scrolls over the 7x5 matrix. `os.statvfs('/')` free flash is noted.
 * F3. I2C scan on SDA 21 / SCL 22: expect 0x38 and 0x6B (the photo shows the 0X6B link fitted, 0X6A empty). Report every other address.

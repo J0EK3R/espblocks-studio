@@ -1,1 +1,597 @@
-{ "benchVersion": 1, "boards": {} }
+{
+ "benchVersion": 1,
+ "reference": "iotbit",
+ "boards": {
+  "iotbit": {
+   "date": "2026-12-29",
+   "micropython": "v1.29.0 (2026-08-24), Generic ESP32 module with ESP32",
+   "firmware": "ESP32_GENERIC v1.29.0 as installed by the editor's flasher",
+   "cpuMHz": 160,
+   "flashBytes": 8388608,
+   "conditions": "bench.py version 1 (RUNS=5, WARMUP=1); main.py moved aside and the board reset so that no user program ran; WiFi, access point and Bluetooth inactive before the run (checked by the script); USB powered; one board at a time; each run is a fresh interpreter (soft reset by mpremote)",
+   "runs": [
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.6,
+       "min": 393342,
+       "max": 400031,
+       "iterations": 1000,
+       "median": 393598
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1658211,
+       "max": 1658455,
+       "iterations": 100000,
+       "median": 1658427
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811511,
+       "max": 811615,
+       "iterations": 100000,
+       "median": 811516
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192377,
+       "max": 1192411,
+       "iterations": 50000,
+       "median": 1192385
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.8,
+       "min": 393487,
+       "max": 400721,
+       "iterations": 1000,
+       "median": 399727
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1658194,
+       "max": 1658317,
+       "iterations": 100000,
+       "median": 1658203
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811514,
+       "max": 811890,
+       "iterations": 100000,
+       "median": 811531
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192372,
+       "max": 1192415,
+       "iterations": 50000,
+       "median": 1192384
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.7,
+       "min": 393481,
+       "max": 400311,
+       "iterations": 1000,
+       "median": 393792
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1658136,
+       "max": 1658258,
+       "iterations": 100000,
+       "median": 1658228
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811506,
+       "max": 811594,
+       "iterations": 100000,
+       "median": 811516
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192379,
+       "max": 1192416,
+       "iterations": 50000,
+       "median": 1192387
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.6,
+       "min": 393586,
+       "max": 400299,
+       "iterations": 1000,
+       "median": 399663
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1658131,
+       "max": 1658262,
+       "iterations": 100000,
+       "median": 1658177
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811511,
+       "max": 811604,
+       "iterations": 100000,
+       "median": 811515
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192375,
+       "max": 1192423,
+       "iterations": 50000,
+       "median": 1192380
+      }
+     }
+    }
+   ],
+   "heaps": [
+    {
+     "runtime": 129216,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    }
+   ],
+   "chipRead": "esptool flash-id 2026-12-29: ESP32-D0WD-V3 (revision v3.1), 8 MB flash; MicroPython esp.flash_size() = 8388608",
+   "memRadio": {
+    "withoutRuntime": [
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 92552
+       },
+       "py_free": 136752
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 61936
+       },
+       "py_free": 107600
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 58992
+       },
+       "py_free": 103408
+      },
+      "idle": {
+       "idf": {
+        "largest": 94208,
+        "free": 94620
+       },
+       "py_free": 141024
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59016
+       },
+       "py_free": 103344
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109168
+       },
+       "py_free": 136560
+      }
+     },
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 107380
+       },
+       "py_free": 136752
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 61912
+       },
+       "py_free": 107600
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 58984
+       },
+       "py_free": 103408
+      },
+      "idle": {
+       "idf": {
+        "largest": 90112,
+        "free": 109168
+       },
+       "py_free": 136928
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59012
+       },
+       "py_free": 103344
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109168
+       },
+       "py_free": 136560
+      }
+     }
+    ],
+    "withRuntime": null,
+    "note": "free MicroPython heap (py_free) and free ESP-IDF heap in bytes; the script itself (about 15 KB of py_free) is included; WiFi = station interface active, no network joined"
+   }
+  },
+  "foxbit": {
+   "date": "2026-12-29",
+   "micropython": "v1.29.0 (2026-08-24), Generic ESP32 module with ESP32",
+   "firmware": "ESP32_GENERIC v1.29.0 as installed by the editor's flasher",
+   "cpuMHz": 160,
+   "flashBytes": 4194304,
+   "conditions": "bench.py version 1 (RUNS=5, WARMUP=1); main.py moved aside and the board reset so that no user program ran; WiFi, access point and Bluetooth inactive before the run (checked by the script); USB powered; one board at a time; each run is a fresh interpreter (soft reset by mpremote)",
+   "runs": [
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 2.3,
+       "min": 391822,
+       "max": 401066,
+       "iterations": 1000,
+       "median": 397849
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1654092,
+       "max": 1654221,
+       "iterations": 100000,
+       "median": 1654176
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811504,
+       "max": 811622,
+       "iterations": 100000,
+       "median": 811511
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192376,
+       "max": 1192415,
+       "iterations": 50000,
+       "median": 1192393
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.5,
+       "min": 391799,
+       "max": 397911,
+       "iterations": 1000,
+       "median": 391955
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1654061,
+       "max": 1654137,
+       "iterations": 100000,
+       "median": 1654085
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811516,
+       "max": 811600,
+       "iterations": 100000,
+       "median": 811516
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192375,
+       "max": 1192406,
+       "iterations": 50000,
+       "median": 1192378
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 0.0,
+       "min": 391725,
+       "max": 392040,
+       "iterations": 1000,
+       "median": 391812
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1654027,
+       "max": 1654435,
+       "iterations": 100000,
+       "median": 1654069
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811511,
+       "max": 811586,
+       "iterations": 100000,
+       "median": 811520
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192373,
+       "max": 1192414,
+       "iterations": 50000,
+       "median": 1192385
+      }
+     }
+    },
+    {
+     "kernels": {
+      "collections": {
+       "spread_pct": 1.6,
+       "min": 391860,
+       "max": 398291,
+       "iterations": 1000,
+       "median": 397865
+      },
+      "float": {
+       "spread_pct": 0.0,
+       "min": 1654017,
+       "max": 1654071,
+       "iterations": 100000,
+       "median": 1654042
+      },
+      "int": {
+       "spread_pct": 0.0,
+       "min": 811506,
+       "max": 811583,
+       "iterations": 100000,
+       "median": 811511
+      },
+      "calls": {
+       "spread_pct": 0.0,
+       "min": 1192380,
+       "max": 1192427,
+       "iterations": 50000,
+       "median": 1192387
+      }
+     }
+    }
+   ],
+   "heaps": [
+    {
+     "runtime": 129216,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    },
+    {
+     "runtime": 129328,
+     "plain": 165056
+    }
+   ],
+   "chipRead": "esptool flash-id 2026-12-29: ESP32-D0WD-V3 (revision v3.1), 4 MB flash; MicroPython esp.flash_size() = 4194304",
+   "memRadio": {
+    "withoutRuntime": [
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 92672
+       },
+       "py_free": 136848
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 62052
+       },
+       "py_free": 107696
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 59112
+       },
+       "py_free": 103504
+      },
+      "idle": {
+       "idf": {
+        "largest": 110592,
+        "free": 141832
+       },
+       "py_free": 157504
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59136
+       },
+       "py_free": 103440
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109284
+       },
+       "py_free": 136656
+      }
+     },
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 107496
+       },
+       "py_free": 136848
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 62028
+       },
+       "py_free": 107696
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 59100
+       },
+       "py_free": 103504
+      },
+      "idle": {
+       "idf": {
+        "largest": 90112,
+        "free": 109284
+       },
+       "py_free": 137024
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59116
+       },
+       "py_free": 103440
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109284
+       },
+       "py_free": 136656
+      }
+     }
+    ],
+    "withRuntime": [
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 92672
+       },
+       "py_free": 105856
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 62052
+       },
+       "py_free": 76736
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 59112
+       },
+       "py_free": 72544
+      },
+      "idle": {
+       "idf": {
+        "largest": 110592,
+        "free": 141832
+       },
+       "py_free": 123648
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59132
+       },
+       "py_free": 72480
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109272
+       },
+       "py_free": 105696
+      }
+     },
+     {
+      "wifi": {
+       "idf": {
+        "largest": 90112,
+        "free": 107496
+       },
+       "py_free": 105856
+      },
+      "ble": {
+       "idf": {
+        "largest": 61440,
+        "free": 62028
+       },
+       "py_free": 76736
+      },
+      "wifi_then_ble": {
+       "idf": {
+        "largest": 57344,
+        "free": 59100
+       },
+       "py_free": 72544
+      },
+      "idle": {
+       "idf": {
+        "largest": 90112,
+        "free": 109284
+       },
+       "py_free": 103168
+      },
+      "ble_then_wifi": {
+       "idf": {
+        "largest": 57344,
+        "free": 59120
+       },
+       "py_free": 72480
+      },
+      "after_off": {
+       "idf": {
+        "largest": 90112,
+        "free": 109284
+       },
+       "py_free": 105696
+      }
+     }
+    ],
+    "note": "free MicroPython heap (py_free) and free ESP-IDF heap in bytes; the script itself (about 15 KB of py_free) is included; WiFi = station interface active, no network joined"
+   }
+  }
+ }
+}

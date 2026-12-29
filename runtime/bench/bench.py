@@ -7,9 +7,11 @@
 # Modes (first line of the script's `MODE`, or the argument of main()):
 #   speed      four small kernels (integer loop, float loop, list / dict / string work, function and attribute calls). Every
 #              kernel runs WARMUP + RUNS times; the median of the RUNS timings (microseconds) is the result, min and max give the
-#              spread. Also records the free heap after gc.collect() without and with the ESPBlocks runtime (espbits.api) imported.
-#   mem_radio  free heap with the WiFi station interface active, with Bluetooth active and with both (each step is guarded: a
-#              MemoryError or OSError is a result, not a crash).
+#              spread. (Free RAM is measured by heap.py: this script is large and its own code would take about 15 KB of the heap.)
+#   mem_radio  free MicroPython heap and free ESP-IDF heap (where the radio drivers allocate) with the WiFi station interface active
+#              (no network is joined), with Bluetooth active and with both in both orders (each step is guarded: a MemoryError
+#              or OSError is a result, not a crash).
+#   mem_radio_rt  the same with the ESPBlocks runtime (espbits.api) imported first.
 #
 # The score itself is computed from these numbers by scripts/boards-docs.js (reference board iot:bit = 100); the script only
 # measures. Single core only: MicroPython runs the program on one core, the kernels never start a second thread.
@@ -26,7 +28,7 @@ WARMUP = 1
 # Iteration counts per kernel (a score only compares equal counts).
 N_INT = 100000
 N_FLOAT = 100000
-N_COLLECT = 2000
+N_COLLECT = 1000
 N_CALL = 50000
 # Which mode runs when the file is executed directly.
 MODE = "speed"
@@ -222,20 +224,49 @@ def radio_off():
     return was
 
 
+def idf_heap():
+    """Free memory of the ESP-IDF heap (where the WiFi and Bluetooth drivers allocate): {'free': bytes, 'largest': bytes}.
+
+    The MicroPython heap does not show what the radio drivers take, this one does. None where the port has no esp32.idf_heap_info."""
+    try:
+        import esp32
+        regions = esp32.idf_heap_info(esp32.HEAP_DATA)
+    except (ImportError, AttributeError, OSError):
+        return None
+    return {"free": sum(r[1] for r in regions), "largest": max(r[2] for r in regions)}
+
+
+def _snapshot():
+    """Free MicroPython heap and ESP-IDF heap right now."""
+    return {"py_free": free_heap(), "idf": idf_heap()}
+
+
 def _step(label, action, out):
-    """Runs action() and stores the free heap (or the error name) under `label`; MemoryError / OSError are results."""
+    """Runs action() and stores a memory snapshot (or the error text) under `label`; MemoryError / OSError are results."""
     try:
         action()
-        out[label] = free_heap()
+        out[label] = _snapshot()
     except MemoryError:
         out[label] = "MemoryError"
     except Exception as e:  # noqa: BLE001  (any failure of a radio driver is a result of the test)
         out[label] = type(e).__name__ + ": " + str(e)
 
 
+def _off(*interfaces):
+    """Switches the given interfaces off, ignoring errors (switching off must not hide a result)."""
+    for iface in interfaces:
+        try:
+            iface.active(False)
+        except Exception:  # noqa: BLE001
+            pass
+    gc.collect()
+
+
 def run_mem_radio():
-    """Free heap with WiFi, Bluetooth and both active; every state is switched off again at the end."""
-    out = {"idle": free_heap()}
+    """Memory with WiFi (station interface only, no network is joined), Bluetooth and both active, in both orders.
+
+    Every state starts from an inactive radio and is switched off again; a failure is recorded as text instead of raising."""
+    out = {"idle": _snapshot()}
     sta = None
     ble = None
     try:
@@ -250,19 +281,16 @@ def run_mem_radio():
         out["ble"] = "unavailable"
     if sta is not None:
         _step("wifi", lambda: sta.active(True), out)
-        sta.active(False)
+        _off(sta)
     if ble is not None:
         _step("ble", lambda: ble.active(True), out)
-        ble.active(False)
+        _off(ble)
     if sta is not None and ble is not None:
-        # WiFi first, then Bluetooth (the order the runtime uses); each failure is recorded separately
         _step("wifi_then_ble", lambda: (sta.active(True), ble.active(True)), out)
-        for iface in (ble, sta):
-            try:
-                iface.active(False)
-            except Exception:  # noqa: BLE001  (switching off must not hide the result)
-                pass
-    out["after_off"] = free_heap()
+        _off(ble, sta)
+        _step("ble_then_wifi", lambda: (ble.active(True), sta.active(True)), out)
+        _off(sta, ble)
+    out["after_off"] = _snapshot()
     return out
 
 
@@ -272,10 +300,10 @@ def main(mode=MODE):
     result = {"bench_version": BENCH_VERSION, "mode": mode, "facts": machine_facts()}
     if mode == "speed":
         result["radio_before"] = radio_off()
-        result["heap_plain"] = free_heap()
         result["kernels"] = run_speed(make_clock())
-        result["heap_runtime"] = runtime_heap()
-    elif mode == "mem_radio":
+    elif mode in ("mem_radio", "mem_radio_rt"):
+        if mode == "mem_radio_rt":
+            result["heap_runtime"] = runtime_heap()      # the runtime stays imported: the numbers below are what a program gets
         result["heap"] = run_mem_radio()
     else:
         raise ValueError("unknown mode " + mode)

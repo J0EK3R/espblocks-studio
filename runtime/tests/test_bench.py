@@ -68,14 +68,21 @@ def test_run_speed_reports_every_kernel_with_iterations():
     assert all(r["median"] == 5 for r in result.values())
 
 
-def test_main_prints_one_parseable_line(capsys):
-    bench.RUNS = 1
+def no_radio(monkeypatch):
+    """Makes the radio modules unimportable (other tests install fakes of them in sys.modules)."""
+    for name in ("network", "bluetooth", "esp32"):
+        monkeypatch.setitem(sys.modules, name, None)
+
+
+def test_main_prints_one_parseable_line(capsys, monkeypatch):
+    no_radio(monkeypatch)
     bench.main("mem_radio")
     line = capsys.readouterr().out.strip().splitlines()[-1]
     assert line.startswith("BENCH_RESULT ")
     result = json.loads(line[len("BENCH_RESULT "):])
     assert result["mode"] == "mem_radio" and result["bench_version"] == bench.BENCH_VERSION
     assert result["heap"]["wifi"] == "unavailable"   # CPython has no network module
+    assert result["heap"]["idle"]["idf"] is None     # nor the esp32 module
 
 
 def test_step_records_errors_instead_of_raising():
@@ -97,3 +104,23 @@ def test_unknown_mode_is_rejected():
     except ValueError:
         return
     raise AssertionError("no error")
+
+
+def test_runtime_variant_records_the_runtime_heap(capsys, monkeypatch):
+    no_radio(monkeypatch)
+    bench.main("mem_radio_rt")
+    line = capsys.readouterr().out.strip().splitlines()[-1]
+    result = json.loads(line[len("BENCH_RESULT "):])
+    assert "heap_runtime" in result and "heap" in result      # None on CPython: espbits.api is not on the path
+
+
+def test_heap_script_prints_one_result_line(capsys, monkeypatch):
+    import gc
+    import runpy
+    monkeypatch.setattr(gc, "mem_free", lambda: 123456, raising=False)     # CPython has no MicroPython heap statistics
+    monkeypatch.setitem(sys.modules, "espbits", None)                      # the runtime counts as "not on the board"
+    runpy.run_path(os.path.join(HERE, "..", "bench", "heap.py"), run_name="__main__")
+    line = capsys.readouterr().out.strip().splitlines()[-1]
+    assert line.startswith("HEAP_RESULT ")
+    result = json.loads(line[len("HEAP_RESULT "):])
+    assert result == {"plain": 123456, "runtime": None}

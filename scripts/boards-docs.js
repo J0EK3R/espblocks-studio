@@ -68,10 +68,10 @@ function speed(id) {
     return { score: sig2(scoreOf(table, ref)), low: sig2(Math.min(...perRun)), high: sig2(Math.max(...perRun)), runs: perRun.length };
 }
 
-/** Free heap in whole KB after gc.collect(): `withRuntime` = with the ESPBlocks runtime imported. null when not measured. */
+/** Free heap in whole KB after gc.collect() (runtime/bench/heap.py): `withRuntime` = with the ESPBlocks runtime imported. null when not measured. */
 function freeKB(id, withRuntime) {
-    const runs = runsOf(id);
-    const values = runs.map(r => withRuntime ? r.heap_runtime : r.heap_plain).filter(v => typeof v === "number" && v > 0);
+    const rec = RESULTS.boards[id];
+    const values = ((rec && rec.heaps) || []).map(h => withRuntime ? h.runtime : h.plain).filter(v => typeof v === "number" && v > 0);
     return values.length ? Math.floor(median(values) / 1024) : null;
 }
 
@@ -113,7 +113,7 @@ function renderSpecTable(id) {
         ["Wireless", b.wireless.join(", "), "chip data"],
         ["USB", b.usb, "photo or board"],
         ["Display", b.display, "see the pin page"],
-        ["Speed score", s ? `${s.score} (single runs ${s.low} to ${s.high}, ${s.runs} runs; ${DATA.boards[DATA.reference].title} = 100)` : "not measured", s ? `measured, ${rec.date}, MicroPython ${rec.micropython}` : "no measurement yet"]
+        ["Speed score", s ? `${s.score} (${s.low === s.high ? `all ${s.runs} runs gave the same score` : `${s.runs} runs, single runs ${s.low} to ${s.high}`}; ${DATA.boards[DATA.reference].title} = 100)` : "not measured", s ? `measured ${rec.date} with MicroPython ${rec.micropython} at ${rec.cpuMHz} MHz (its default clock)` : "no measurement yet"]
     ];
     return ["| Item | Value | How sure |", "| --- | --- | --- |", ...rows.map(r => `| ${r.join(" | ")} |`)].join("\n");
 }

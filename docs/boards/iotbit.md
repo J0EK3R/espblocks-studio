@@ -10,13 +10,13 @@ sensor and six touch pads. It is the default board of the editor and the board t
 | --- | --- | --- |
 | Chip | ESP32-D0WD-V3, 2 cores, up to 240 MHz | read from the board |
 | RAM | 520 KB SRAM | data sheet of the chip |
-| Free heap for programs | not measured | no measurement yet |
+| Free heap for programs | 126 KB with the ESPBlocks runtime loaded (161 KB without) | measured, `gc.mem_free()` after `gc.collect()` |
 | Flash | 8 MB | read from the board |
 | PSRAM | none | read from the board |
 | Wireless | WiFi 2.4 GHz, Bluetooth LE, ESP-NOW | chip data |
 | USB | CH9102F USB-serial bridge (USB id 1A86:55D4) | photo or board |
 | Display | OLED 128x64 (SH1106) and three RGB LEDs | see the pin page |
-| Speed score | not measured | no measurement yet |
+| Speed score | 100 (all 4 runs gave the same score; iot:bit = 100) | measured 2026-12-29 with MicroPython v1.29.0 (2026-08-24), Generic ESP32 module with ESP32 at 160 MHz (its default clock) |
 <!-- END specs -->
 
 ## Chip and memory
@@ -25,7 +25,8 @@ sensor and six touch pads. It is the default board of the editor and the board t
   runs the program on one core.
 * Flash: 8 MB (read from the chip; the photo of the V1.6 back shows a Zetta 25VQ64). The Studio's MicroPython image uses the standard
   ESP32 layout; the rest of the flash is not used.
-* PSRAM: none. The MicroPython heap is about 100 KB, see the table above for the measured value.
+* PSRAM: none (the MicroPython heap is that of a chip without PSRAM: 161 KB free after boot, 126 KB with the runtime loaded).
+* MicroPython starts the CPU at 160 MHz; the speed score is measured at that clock. It equals the Fox:bit's within 0.3 %: same chip, same firmware.
 
 ## Wireless
 

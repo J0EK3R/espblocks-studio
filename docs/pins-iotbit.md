@@ -25,7 +25,8 @@ Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6
 ## Chips seen on the photo of the V1.6 back
 
 ESP32-D0WD-V3 (dual core, no PSRAM chip visible), Zetta 25VQ64 flash (8 MB), QMI8658 (marking 8658), a very small compass chip
-next to it, CH9102F USB bridge. Only seen on the photo, no readout from the running board.
+next to it, CH9102F USB bridge. Read from the running board with `esptool flash-id` on 2026-12-29: **ESP32-D0WD-V3 (revision v3.1), 8 MB flash**
+(`esp.flash_size()` = 8388608), no PSRAM (heap 161 KB after boot); the other chips are only seen on the photo.
 
 ## IMU axis mapping
 

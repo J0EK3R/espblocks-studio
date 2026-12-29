@@ -69,7 +69,7 @@ test("a measured board has at least three runs; an unmeasured board says so on i
             assert.match(card, /free RAM not measured/);
             assert.match(docs.renderSpecTable(id), /\| Speed score \| not measured \|/);
         } else {
-            assert.ok(rec.runs.length >= 3, `${id}: at least 3 runs`);
+            assert.ok(rec.runs.length >= 3 && rec.heaps.length >= 3, `${id}: at least 3 speed runs and 3 heap runs`);
             assert.match(card, /Speed \d/);
             assert.ok(rec.date && rec.micropython && rec.conditions, `${id}: date, MicroPython version and conditions are recorded`);
         }
@@ -111,4 +111,19 @@ test("the link base of the editor points at pages that exist in this repository"
     const base = /DOCS_BASE = "([^"]+)"/.exec(read("editor/board-cards.ts"))[1];
     assert.equal(base, "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/");
     for (const id of docs.boardIds()) assert.ok(exists(`docs/boards/${id}.md`));
+});
+
+// The pure helpers of editor/board-cards.ts (need `npm run build`, which compiles the editor to built/editor).
+const compiled = path.join(ROOT, "built/editor/board-cards.js");
+test("board-cards helpers: URLs, bundled names and board lookup", { skip: !fs.existsSync(compiled) && "run npm run build first" }, () => {
+    const cards = require(compiled);
+    assert.equal(cards.boardDetailsUrl("foxbit"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/boards/foxbit.md");
+    assert.equal(cards.extensionUrl("superbit"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions/superbit.md");
+    assert.equal(cards.extensionUrl("unknown"), "https://github.com/J0EK3R/espblocks-studio/blob/main/docs/extensions.md");
+    assert.equal(cards.bundledNameOf("/reference/iot"), "iot");
+    assert.equal(cards.bundledNameOf("https://github.com/x/y"), null);
+    assert.equal(cards.bundledNameOf(null), null);
+    const card = { querySelector: () => ({ textContent: "  Board for Fox:bit " }) };
+    assert.equal(cards.boardIdOfCard(card, [{ name: "hw---iotbit", card: { name: "Board for iot:bit" } }, { name: "hw---foxbit", card: { name: "Board for Fox:bit" } }]), "foxbit");
+    assert.equal(cards.boardIdOfCard(card, []), null);
 });

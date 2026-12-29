@@ -3,7 +3,7 @@
     "description": "Board for Fox:bit",
     "card": {
         "name": "Board for Fox:bit",
-        "description": "ESP32-D0WD-V3 · 2 cores · 4 MB flash · Speed not measured · free RAM not measured",
+        "description": "ESP32-D0WD-V3 · 2 cores · 4 MB flash · Speed 100 · 126 KB free RAM",
         "imageUrl": "./docs/static/boards/foxbit.jpg"
     },
     "experimentalHw": false,

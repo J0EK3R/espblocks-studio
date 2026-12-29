@@ -53,3 +53,17 @@ Different ways run side by side (WiFi boards upload while the radio boards queue
 Name, alias, board type, runtime version, last seen, per way a state and the channel / port key. **No PIN, access code, key, WiFi or broker
 password.** The public test broker stays the default; names and runtime versions of your boards are visible on it to anyone who knows
 your channel id (see `docs/mqtt-upload.md`). Clearing the browser data empties the list; it fills again on the next Refresh.
+
+## Hardware findings (bench, 2026-12-29)
+
+First real WiFi / MQTT run on Fox:bit, iot:bit and Web:Bit V2 (public HiveMQ broker, `wss` in the browser, TCP 1883 on the boards):
+
+* `machine.unique_id()` equals the station MAC on all three boards, so the id seen over WiFi (MQTT topic), over the radio (beacon) and
+  over Bluetooth (HELLO) is the same.
+* The first upload failed ("Timeout while greeting the board") because the service thread overflowed its 8 KB stack
+  (`maximum recursion depth exceeded`, never seen in the simulators). The thread now has 16 KB (`SERVICE_STACK` in `_xport.py`).
+* Upload to all three boards at the same time over WiFi: about 20 s including the runtime update of a board that had an older one.
+* **Fox:bit with Bluetooth upload switched on cannot start WiFi** (ESP32 without PSRAM: the WiFi driver finds no memory,
+  `Expected to init 10 rx buffer, actual is 0`, the WiFi service then switches itself off). Use WiFi or Bluetooth on such a board.
+* A board needs about 40 to 60 s after a restart to appear online again. A restart that is faster than the broker's last-will
+  (about 45 s) never shows as offline.

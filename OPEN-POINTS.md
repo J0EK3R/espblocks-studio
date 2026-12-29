@@ -1,5 +1,10 @@
 # Open points
 
+* Device list (task 224): hardware-checked over WiFi only (3 boards, `docs/devices.md`). Not run on real boards: Bluetooth and radio entries in the
+  list, the USB badge (a port is only tied to a board after one USB connection), multi-upload with Bluetooth / USB gestures, a board
+  unplugged mid-upload. Fox:bit with Bluetooth enabled cannot start WiFi (out of memory): needs a decision (warn in the dialogs, or
+  stop BLE while WiFi runs). The Devices panel scans WiFi and radio on Refresh only.
+
 * Hardware: nothing verified on a real board, see `docs/hardware-test.md` and `docs/pins-iotbit.md`.
 * OLED controller: the iot:bit of the test board is an SH1106 (confirmed by the board, not by the schematic, 2026-12-29); the Matrix-bit uses read-back detection (unverified on a Matrix-bit, the SSD1306 fallback is unverified because no board with that chip was at hand). IMU register init, touch thresholds are unverified. IMU axis mapping of the iot:bit V1.6 and the
   Matrix-bit V2.00 (`IMU_AXES` / `IMU_SIGN`, QMI8658 on both) is derived from the board photos (pin 1 dot, datasheet frame) and

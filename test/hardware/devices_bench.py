@@ -257,6 +257,31 @@ async def stage_panel(pw, upload=True, shots=True):
             print("ROW", hwlib.scrub(r))
         if shots:
             await page.screenshot(path=os.path.join(OUT, "shots", "panel.png"))
+        if "--actions" in sys.argv:                      # Console and Restart over WiFi on real boards
+            mac = "6825ddf242fc"
+            await page.locator("#esp-dev-console-" + mac).click()
+            try:
+                await page.wait_for_selector("#esp-console", timeout=90000)
+                await page.wait_for_timeout(5000)
+                print("CONSOLE ok:", repr(hwlib.scrub(await page.locator("#esp-console").text_content())[-160:]))
+            except Exception as e:
+                print("CONSOLE failed:", hwlib.scrub(str(e))[:200], "note=", hwlib.scrub(await page.locator("#esp-dev-note").text_content()))
+            t0 = time.time()
+            await page.locator("#esp-dev-restart-" + mac).click()
+            await page.wait_for_timeout(3000)
+            print("RESTART clicked, note=%r" % hwlib.scrub(await page.locator("#esp-dev-note").text_content()))
+            seen_off = False
+            while time.time() - t0 < 150:
+                await page.locator("#esp-dev-refresh").click()
+                await page.wait_for_timeout(6000)
+                st = await page.locator("#esp-dev-status-" + mac).text_content()
+                if "offline" in st:
+                    seen_off = True
+                if seen_off and "online" in st and "offline" not in st:
+                    break
+            print("RESTART offline seen=%s, back online after %.1f s" % (seen_off, time.time() - t0))
+            await page.screenshot(path=os.path.join(OUT, "shots", "actions.png"))
+            return
         if upload:
             only = [a[7:] for a in sys.argv if a.startswith("--only=")]
             if only:                                     # --only=<mac>[,<mac>]: select just these devices

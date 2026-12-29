@@ -10,3 +10,4 @@ test-results/
 .cache/
 editor/firmware-pin.generated.ts
 editor/version.generated.ts
+editor/gitstore/libs.generated.ts

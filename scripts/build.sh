@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 PXT="node node_modules/pxt-core/built/pxt.js"
 rm -rf built
 node scripts/build-version.js
+node scripts/build-libs-list.js
 node scripts/build-runtime-bundle.js
 node scripts/build-flasher-assets.js
 if [ -n "$1" ]; then $PXT staticpkg --route "$1"; else $PXT staticpkg; fi

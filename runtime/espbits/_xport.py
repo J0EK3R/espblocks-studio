@@ -212,6 +212,23 @@ def start_all(root="", threaded=True):
     return started
 
 
+def _hint(name, ble_json="/ble.json"):
+    """Returns (and prints) the likely reason when WiFi upload fails on a board that also has Bluetooth upload on.
+
+    Measured on a Fox:bit (ESP32 without PSRAM): with /ble.json present the WiFi driver finds no memory
+    ("Expected to init 10 rx buffer, actual is 0") and the WiFi service ends up switched off."""
+    if name != "mqtt":
+        return None
+    try:
+        import os
+        os.stat(ble_json)
+    except OSError:
+        return None
+    msg = "espbits: WiFi upload may not fit in memory together with Bluetooth upload (/ble.json): switch one of them off"
+    print(msg)
+    return msg
+
+
 class Runner:
     """The single service thread: calls step() of every transport until stopped."""
 
@@ -233,6 +250,7 @@ class Runner:
                 self.errors[t.name] = n
                 if n == 1:
                     print("espbits: %s upload error: %s" % (t.name, e))
+                    _hint(t.name)
                 if n >= MAX_STEP_ERRORS:
                     self.transports.remove(t)
                     print("espbits: %s upload switched off" % t.name)

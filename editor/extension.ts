@@ -469,6 +469,9 @@ const wifiHost: WifiHost = {
     profile,
     settings: mqttSettings,
     boardProblem: () => boardSupports(selectedBoard(), "mqtt") ? "" : `The ${boardTitle()} cannot upload over MQTT.`,
+    memoryWarning: () => boardHasBle(selectedBoard())
+        ? `Memory: a ${boardTitle()} without PSRAM may not have room for WiFi and Bluetooth upload together. If Bluetooth upload is switched on on this board, WiFi can fail to start (measured on a Fox:bit). Use one of the two.`
+        : "",
     async enableOnBoard(name, ssid, password, s): Promise<void> {
         const master = await profile.master();
         if (!master) throw new BleError("Create an access code first (Radio dialog).");
@@ -789,12 +792,17 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));
     installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", "#2e7d32", () => openRadioDialog(radioHost));
     installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));
-    const chip = installHeaderButton("esp-target-chip", "", "Click to clear the upload target", "#c0561a", () => devices.select([]), () => devices.selected().length > 0);
-    const updateChip = () => { chip.textContent = chipText(devices); markMenu(devices.selected().length ? chipText(devices).replace(/ \u2715$/, "") : null); };
-    devices.onChange(updateChip);
-    updateChip();
-    installHeaderButton("esp-devices-button", "Devices", "List of your boards: select one or several as upload target", "#37474f", () => openDevicesPanel(devicesHost));
-    watchUsbPorts();
+    try {
+        // the device list must never take the other header buttons down (a storage that rejects writes is tolerated by the store itself)
+        const chip = installHeaderButton("esp-target-chip", "", "Click to clear the upload target", "#c0561a", () => devices.select([]), () => devices.selected().length > 0);
+        const updateChip = () => { chip.textContent = chipText(devices); markMenu(devices.selected().length ? chipText(devices).replace(/ \u2715$/, "") : null); };
+        devices.onChange(updateChip);
+        updateChip();
+        installHeaderButton("esp-devices-button", "Devices", "List of your boards: select one or several as upload target", "#37474f", () => openDevicesPanel(devicesHost));
+        watchUsbPorts();
+    } catch (e) {
+        console.warn("Device list is off: " + ((e && (e as Error).name) || "error"));
+    }
     (window as any).__espExt = { devices,  downloadFlow: () => downloadFlow(opts), disconnect: () => disconnectAll(), projectView: opts.projectView };   // test hook
     return Promise.resolve({
         onDownloadButtonClick: () => downloadFlow(opts)

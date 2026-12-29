@@ -11,7 +11,7 @@ several and send the same program to all of them in one step (a school class, a 
 * **Automatic:** every board on your channel with your access code appears (WiFi: while the panel is open and on **Refresh**; radio:
   on **Refresh**, the scan takes a few seconds). Boards of other access codes never appear. Boards you used over USB or Bluetooth
   appear after the first connection (the board reports its id, so the cable and the radio entry join into one row).
-  Boards with a runtime from before 0.9.0 do not report their id over Bluetooth: they join as soon as one connection shows it
+  Boards with a runtime from before 0.10.0 do not report their id over Bluetooth: they join as soon as one connection shows it
   (or by their default name `ESPBlocks-XXXX`).
 * Per board: name, board type, online / offline, last seen, runtime version, badges. A runtime that differs from the one of the
   editor shows a warning sign: **not an error**, the next upload updates the runtime.

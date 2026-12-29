@@ -336,3 +336,13 @@ def test_park_without_a_runner_returns_at_once():
     _xport._runner = None
     _xport._sleep_ms = lambda ms: (_ for _ in ()).throw(AssertionError("must not wait"))
     _xport.park()
+
+
+def test_failing_wifi_service_names_bluetooth_as_the_likely_reason():
+    _xport, _ = _fresh()
+    ble = tmp_root() + "/ble.json"
+    assert _xport._hint("mqtt", ble) is None                   # no ble.json: no hint
+    with open(ble, "w") as f:
+        f.write("{}")
+    assert _xport._hint("espnow", ble) is None                 # only the WiFi service gets the hint
+    assert "Bluetooth upload" in _xport._hint("mqtt", ble)

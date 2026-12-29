@@ -84,3 +84,11 @@ other. WiFi costs memory (see D6 in `docs/decisions.md`); if the free heap is be
 | "... offline" | the retained presence says offline: the board lost power or WiFi |
 | "in use by another editor" | a session is open somewhere; it ends 30 s after the last message |
 | board never appears | the board could not join the WiFi (2.4 GHz only) or low memory (see the board console over USB) |
+
+## Memory: WiFi together with Bluetooth upload
+
+A board without PSRAM (Fox:bit, iot:bit) may not have room for the WiFi driver while Bluetooth upload is on (`/ble.json`): measured on a
+Fox:bit, the driver fails with `Expected to init 10 rx buffer, actual is 0` and the WiFi service switches itself off. The WiFi dialog warns
+before enabling, and the board prints `WiFi upload may not fit in memory together with Bluetooth upload` on its console. Bluetooth is never
+switched off automatically: disable one of the two over USB. (It was already so with the earlier 8 KB service thread stack; the 16 KB stack
+of this version costs 8 KB more heap, which is small against the roughly 100 KB the WiFi driver needs.)

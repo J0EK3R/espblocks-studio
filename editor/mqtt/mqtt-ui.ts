@@ -13,6 +13,8 @@ export interface WifiHost {
     settings: MqttSettingsStore;
     /** Why the selected board cannot use MQTT upload, or "". */
     boardProblem(): string;
+    /** Warning shown before enabling WiFi on a board that can also run Bluetooth upload (memory), or "". */
+    memoryWarning(): string;
     /** USB: installs the runtime and writes /mqtt.json (WiFi, broker, key from the profile); restarts the board. */
     enableOnBoard(name: string, ssid: string, password: string, s: MqttSettings): Promise<void>;
     /** USB: removes /mqtt.json (the WiFi password leaves the board). */
@@ -86,6 +88,7 @@ export function openWifiDialog(host: WifiHost): void {
         el("div", "margin:4px 0", {}, el("span", "", { textContent: "Board (plain): " }), bhost, bport),
         el("div", "display:flex;gap:6px;flex-wrap:wrap;margin:4px 0", {}, user, pass, root, channel, save),
         el("b", "", { textContent: "This board (USB)" }), el("p", "color:#7a4a00", { id: "esp-wifi-problem", textContent: problem }),
+        el("p", "color:#7a4a00", { id: "esp-wifi-memory", textContent: host.memoryWarning() }),
         el("div", "display:flex;gap:6px;flex-wrap:wrap;margin:4px 0", {}, ssid, wpass, name),
         el("div", "display:flex;gap:6px;flex-wrap:wrap;margin:4px 0", {}, enable, disable),
         status, error, el("div", "display:flex;gap:6px", {}, use, close));

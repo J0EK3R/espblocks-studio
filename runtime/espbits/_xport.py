@@ -19,6 +19,7 @@ from espbits import _bleproto, _console, _sched
 STEP_MS = 5                   # pause between two rounds of the service thread
 PARK_MS = 50                  # poll interval of park()
 STOP_WAIT_MS = 1000           # how long stop() waits for the service thread to leave its loop
+SERVICE_STACK = 16384         # stack of the service thread (bytes): the WiFi upload path is about 20 calls deep
 MAX_STEP_ERRORS = 10          # a transport whose step() raised this often in a row is switched off
 
 # indirection the tests replace (attributes of built-in modules cannot be assigned on the MicroPython unix port)
@@ -252,7 +253,18 @@ class Runner:
         import _thread
         self.running = True
         self._alive = True           # set here as well: stop() right after start() must still wait for the thread
-        _thread.start_new_thread(self.loop, ())
+        # The service loop goes deep (MQTT message -> secure channel -> protocol -> reply -> publish): the 8 KB default of
+        # _sched is too small on a real ESP32 ("maximum recursion depth exceeded" on the first WiFi upload, task 224 bench).
+        old = None
+        try:
+            old = _thread.stack_size(SERVICE_STACK)
+        except (ValueError, OSError):
+            pass                     # a port (or the CPython test harness) that rejects the size keeps the default
+        try:
+            _thread.start_new_thread(self.loop, ())
+        finally:
+            if old is not None:
+                _thread.stack_size(old)
 
     def stop(self, wait_ms=STOP_WAIT_MS):
         """Ends the loop and waits until the thread has left it (at most wait_ms).

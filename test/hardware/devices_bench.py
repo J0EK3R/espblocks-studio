@@ -62,6 +62,7 @@ class Bridge:
 
     def __init__(self, boards, loop):
         self.boards, self.loop, self.ser, self.reader = boards, loop, {}, {}
+        self.t0 = time.time()
 
     async def attach(self, page):
         import serial
@@ -89,6 +90,7 @@ class Bridge:
                 await asyncio.sleep(0.5)
         else:
             raise Exception("Failed to open serial port")
+        await asyncio.sleep(3.5)                     # opening a CH340 / CP210x port can pulse DTR / RTS: let the board finish booting
         self.reader[i] = asyncio.ensure_future(self._pump(i))
 
     async def _pump(self, i):
@@ -100,6 +102,7 @@ class Bridge:
             except Exception:
                 break
             if data:
+                self.trace("RX", data)
                 try:
                     await self.page.evaluate("([i, b]) => window['__rx' + i] && window['__rx' + i](b)", [i, list(data)])
                 except Exception:
@@ -110,10 +113,17 @@ class Bridge:
         if s and s.is_open:
             s.close()
 
+    def trace(self, kind, data):
+        """Debug trace of the first seconds of traffic (ESPB_HW_TRACE=1); never used for the WiFi stage."""
+        if os.environ.get("ESPB_HW_TRACE"):
+            print("  %6.2f %s %r" % (time.time() - self.t0, kind, hwlib.scrub(bytes(data).decode("latin1"))[:100]), flush=True)
+
     async def write(self, i, data):
+        self.trace("TX", data)
         await self.loop.run_in_executor(None, lambda: self._reopen(i).write(bytes(data)))
 
     async def signals(self, i, dtr, rts):
+        self.trace("SIG", ("dtr=%d rts=%d" % (dtr, rts)).encode())
         s = self._reopen(i)
         s.dtr, s.rts = dtr, rts
 
@@ -234,7 +244,12 @@ async def stage_panel(pw, upload=True, shots=True):
     try:
         await header(page, "#esp-devices-button")
         t0 = time.time()
-        await page.wait_for_function("() => document.querySelectorAll('[id^=esp-dev-row-]').length >= 3", timeout=120000)
+        try:
+            await page.wait_for_function("() => document.querySelectorAll('[id^=esp-dev-row-]').length >= 3", timeout=int(os.environ.get('ESPB_HW_WAIT', '120')) * 1000)
+        except Exception:
+            print("PANEL timeout; note=%r rows=%s errors=%s" % (hwlib.scrub(await page.locator("#esp-dev-note").text_content()),
+                  await page.evaluate("document.querySelectorAll('[id^=esp-dev-row-]').length"), [hwlib.scrub(e)[:200] for e in page.errors]))
+            await page.screenshot(path=os.path.join(OUT, "shots", "panel-timeout.png"))
         print("PANEL 3 rows after %.1f s" % (time.time() - t0))
         await page.wait_for_timeout(8000)
         rows = await page.evaluate("() => [...document.querySelectorAll('[id^=esp-dev-row-]')].map(r => r.id.slice(12) + ' | ' + r.innerText.replace(/\\n+/g, ' / '))")
@@ -243,14 +258,31 @@ async def stage_panel(pw, upload=True, shots=True):
         if shots:
             await page.screenshot(path=os.path.join(OUT, "shots", "panel.png"))
         if upload:
-            await page.locator("#esp-dev-all").click()
+            only = [a[7:] for a in sys.argv if a.startswith("--only=")]
+            if only:                                     # --only=<mac>[,<mac>]: select just these devices
+                for mac in only[0].split(","):
+                    await page.locator("#esp-dev-sel-" + mac).check()
+            else:
+                await page.locator("#esp-dev-all").click()
             await page.wait_for_timeout(300)
             t0 = time.time()
             await page.locator("#esp-dev-upload").click()
-            await page.wait_for_selector("#esp-up-list", timeout=20000)
+            # the boards are of three types: the editor asks once whether to upload anyway (the intended check of the device list)
+            await page.wait_for_selector("#esp-confirm-yes, #esp-up-list", timeout=180000)
+            if await page.locator("#esp-confirm-yes").count():
+                print("CONFIRM:", hwlib.scrub(await page.locator("#esp-confirm").inner_text()).replace("\n", " ")[:200])
+                await page.screenshot(path=os.path.join(OUT, "shots", "confirm.png"))
+                await page.locator("#esp-confirm-yes").click()
+            if only and len(only[0].split(",")) == 1:      # a single device: Download goes there without a dialog, the result is a notice
+                await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error|did not/i.test(n))", timeout=600000)
+                print("SINGLE after %.1f s notices=%s" % (time.time() - t0, [hwlib.scrub(n)[:200] for n in await page.evaluate("window.__espNotices")]))
+                return
+            await page.wait_for_selector("#esp-up-list", timeout=180000)
             await page.wait_for_function("() => { const s = [...document.querySelectorAll('[id^=esp-up-status-]')]; return s.length >= 3 && s.every(e => /^(done|failed)/.test(e.textContent)); }", timeout=600000)
             print("UPLOAD all finished after %.1f s" % (time.time() - t0))
             print(hwlib.scrub(await page.locator("#esp-up-list").inner_text()))
+            for pre in await page.locator("[id^=esp-up-log-]").all():
+                print("LOG", (await pre.get_attribute("id"))[11:], hwlib.scrub(await pre.text_content()).replace("\n", " | ")[:600])
             print(hwlib.scrub(await page.locator("#esp-up-summary").inner_text()))
             if shots:
                 await page.screenshot(path=os.path.join(OUT, "shots", "upload.png"))

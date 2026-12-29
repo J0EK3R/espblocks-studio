@@ -92,6 +92,11 @@ function memoryText(id) {
 /** Plural-aware core count text. */
 function coresText(id) { const n = DATA.boards[id].cores; return `${n} core${n === 1 ? "" : "s"}`; }
 
+/** Free RAM for the card: boards whose MicroPython heap lives in PSRAM say so (the number is not comparable otherwise). */
+function ramText(id, kb) {
+    return DATA.boards[id].heapInPsram ? `${(kb / 1024).toFixed(1)}${NB}MB free RAM (PSRAM)` : `${kb}${NB}KB free RAM`;
+}
+
 /**
  * The description of the board card: chip, cores, memory, measured speed and free RAM (no braces: PXT localises the text).
  * The values are the documented ones; whether the board confirmed them is shown on the details page. A board without a
@@ -100,13 +105,17 @@ function coresText(id) { const n = DATA.boards[id].cores; return `${n} core${n =
 function cardText(id) {
     const b = DATA.boards[id], s = speed(id), ram = freeKB(id, true);
     const parts = [b.chip, coresText(id), memoryText(id)];
-    if (s) parts.push(`Speed ${s.score}`, ram !== null ? `${ram}${NB}KB free RAM` : "free RAM not measured");
+    if (s) parts.push(`Speed ${s.score}`, ram !== null ? ramText(id, ram) : "free RAM not measured");
     else parts.push("Speed: not measured yet");
     return parts.join(" \u00b7 ");
 }
 
 /** Short statement of how sure a fact is, used in the spec table. */
-function status(id, fact, note) { return DATA.boards[id].verified.includes(fact) ? "read from the board" : note; }
+function status(id, fact, note) {
+    const b = DATA.boards[id];
+    if (b.verified.includes(fact)) return "read from the board";
+    return (b.notes && b.notes[fact]) || note;
+}
 
 /** The generated spec table of one board page (Markdown, no trailing newline). */
 function renderSpecTable(id) {
@@ -114,7 +123,7 @@ function renderSpecTable(id) {
     const rows = [
         ["Chip", `${b.chip}, ${coresText(id)}, up to ${b.clockMHz} MHz`, status(id, "chip", "not confirmed on the board (module marking / vendor data)")],
         ["RAM", `${b.sramKB} KB SRAM`, "data sheet of the chip"],
-        ["Free heap for programs", ram !== null ? `${ram} KB with the ESPBlocks runtime loaded (${plain} KB without)` : "not measured", ram !== null ? "measured, `gc.mem_free()` after `gc.collect()`" : "no measurement yet"],
+        ["Free heap for programs", ram !== null ? `${ram} KB with the ESPBlocks runtime loaded (${plain} KB without)${DATA.boards[id].heapInPsram ? ", the heap lives in the PSRAM" : ""}` : "not measured", ram !== null ? "measured, `gc.mem_free()` after `gc.collect()`" : "no measurement yet"],
         ["Flash", `${b.flashMB} MB`, status(id, "flash", "not confirmed on the board (chip marking / vendor data)")],
         ["PSRAM", b.psramMB ? `${b.psramMB} MB` : "none", status(id, "psram", b.psramMB ? "not confirmed on the board (vendor data)" : "not confirmed on the board (none seen on the photos)")],
         ["Wireless", b.wireless.join(", "), "chip data"],
@@ -131,7 +140,7 @@ function renderOverview() {
     const rows = boardIds().map(id => {
         const b = DATA.boards[id], s = speed(id), ram = freeKB(id, true);
         return [`[${b.title}](${id}.md)`, `${b.chip}${flag(id, "chip")}`, `${b.cores} at ${b.clockMHz} MHz`, `${b.flashMB} MB${flag(id, "flash")}`,
-            b.psramMB ? `${b.psramMB} MB${flag(id, "psram")}` : "none", ram !== null ? `${ram} KB` : "not measured", s ? String(s.score) : "not measured"];
+            b.psramMB ? `${b.psramMB} MB${flag(id, "psram")}` : "none", ram !== null ? (b.heapInPsram ? `${(ram / 1024).toFixed(1)} MB (in PSRAM)` : `${ram} KB`) : "not measured", s ? String(s.score) : "not measured"];
     });
     return [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map(r => `| ${r.join(" | ")} |`)].join("\n");
 }

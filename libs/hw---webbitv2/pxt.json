@@ -3,7 +3,7 @@
     "description": "Board for Web-bit V2",
     "card": {
         "name": "Board for Web-bit V2",
-        "description": "ESP32-S2FN4R2 · 1 core · 4 MB flash + 2 MB PSRAM · Speed: not measured yet",
+        "description": "ESP32-S2FN4R2 · 1 core · 4 MB flash + 2 MB PSRAM · Speed 89 · 1.9 MB free RAM (PSRAM)",
         "imageUrl": "./docs/static/boards/webbitv2.jpg"
     },
     "experimentalHw": false,

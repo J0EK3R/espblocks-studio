@@ -7,11 +7,11 @@
 import type { PresenceResult } from "../mqtt/mqtt-plugin";
 import type { MqttSettings } from "../mqtt/settings";
 import type { TargetEntry } from "../transport/registry";
-import { DeviceStore } from "./device-store";
+import { DeviceStore, MAX_DEVICES } from "./device-store";
 
 /** Records a presence scan of the broker: verified online boards are seen, all other WiFi boards of the list become offline. */
 export function recordMqttPresence(store: DeviceStore, r: PresenceResult, s: MqttSettings): void {
-    for (const b of r.boards) {
+    for (const b of r.boards.slice(0, MAX_DEVICES)) {          // a flood of boards cannot grow the list without limit
         store.observe({ transport: "mqtt", id: b.id, name: b.name, boardTitle: b.boardTitle, fw: b.fw, data: { channel: s.channel, root: s.root } });
     }
     store.sweep("mqtt", r.boards.map(b => b.id));
@@ -19,7 +19,7 @@ export function recordMqttPresence(store: DeviceStore, r: PresenceResult, s: Mqt
 
 /** Records a radio scan: heard boards are seen (name, type, runtime version, channel), the other radio boards become offline. */
 export function recordEspNowScan(store: DeviceStore, entries: TargetEntry[]): void {
-    for (const e of entries) {
+    for (const e of entries.slice(0, MAX_DEVICES)) {
         const d = (e.data || {}) as { channel?: number; title?: string; fw?: string };
         store.observe({ transport: "espnow", id: e.id, name: e.label, boardTitle: d.title, fw: d.fw, data: d.channel ? { channel: d.channel } : undefined });
     }

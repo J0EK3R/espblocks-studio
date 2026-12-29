@@ -1,5 +1,7 @@
 # Fox:bit pin map and verification
 
+Board overview with chip, memory and speed score: [Fox:bit](boards/foxbit.md).
+
 Keyestudio / KidsBits Fox:bit, model FB0001. **Supported by the editor (board "Fox:bit"), unverified on hardware**: nothing here has been
 checked on our own board yet, and no schematic is available. The board definition is `runtime/espbits/boards/foxbit.py` (mirrored for
 the simulator in `sim/profiles.ts`); the hardware test list is `docs/hardware-test.md`, items F1 .. F20.

@@ -23,6 +23,7 @@ import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
 import { installBoardButton } from "./board-button";
 import { addHeaderButton, markMenu } from "./header-bar";
 import { installProjectCards } from "./project-cards";
+import { installBoardCards } from "./board-cards";
 import { installGitStore } from "./gitstore/index";
 import { BleError } from "./upload/protocol-link";
 import { bleConfigJson, randomPin, randomSalt } from "./ble/protocol";
@@ -821,6 +822,7 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
     installProjectCards(opts.projectView);   // rename / delete buttons on the home page project cards
+    installBoardCards();                     // "Details" link on the board cards, working "Learn More" links of the extensions
     try {
         installGitStore(opts.projectView as any, (id, text, title, color, onClick) => { installHeaderButton(id, text, title, color, onClick); });   // store projects in a GitHub repository
     } catch (e) {

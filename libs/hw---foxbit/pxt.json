@@ -3,7 +3,7 @@
     "description": "Board for Fox:bit",
     "card": {
         "name": "Board for Fox:bit",
-        "description": "Keyestudio Fox:bit, ESP32, 7x5 LED matrix, no OLED (pin map not verified)",
+        "description": "ESP32-D0WD-V3 · 2 cores · 4 MB flash · Speed not measured · free RAM not measured",
         "imageUrl": "./docs/static/boards/foxbit.jpg"
     },
     "experimentalHw": false,

@@ -1,5 +1,7 @@
 # iot:bit pin map and verification
 
+Board overview with chip, memory and speed score: [iot:bit](boards/iotbit.md).
+
 Sources: the vendor pin map picture (not committed, 5 MB) and the schematic V1.6 (task reference material).
 "Confirmed" means: read from the pin map and the schematic. Nothing here is verified on real hardware yet
 (see `docs/hardware-test.md`).

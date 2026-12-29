@@ -7,6 +7,13 @@ The extensions are bundled with the editor but not part of a new project. Add th
 
 Nothing here has run on real hardware yet: see "Phase 2" in `docs/hardware-test.md`.
 
+## One page per extension
+
+The **Learn more** link of an extension card in the Extensions dialog opens one of these pages (what it is for, boards, blocks, an
+example, limits):
+[pins](extensions/pins.md) - [superbit](extensions/superbit.md) - [neopixel](extensions/neopixel.md) - [iot (WiFi and MQTT)](extensions/iot.md) -
+[radio](extensions/radio.md) - [led](extensions/led.md) - [oled](extensions/oled.md). This page keeps the details of the runtime behaviour.
+
 ## Pins (`pins`)
 
 `digital write/read pin`, `analog read pin`, `analog write pin` (1 kHz PWM, 0..1023) and `servo write pin`

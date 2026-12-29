@@ -1,5 +1,7 @@
 # Matrix-bit pin map and verification
 
+Board overview with chip, memory and speed score: [Matrix-bit](boards/matrixbit.md).
+
 Source: the vendor edge-connector diagram (`ref/matrixbit_edge_pins.png`) and shop pictures. The diagram prints P numbers
 only, **no GPIO numbers**. The Matrix-bit is built on the mPython ("Zhangkong") reference design (its flash dump was made with
 the mPython board profile), so the runtime assumes **the same GPIO mapping as the iot:bit** (`docs/pins-iotbit.md`). Everything

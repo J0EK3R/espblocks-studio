@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "reference": "iotbit",
+  "boards": {
+    "iotbit": {
+      "title": "iot:bit",
+      "maker": "Emakefun",
+      "chip": "ESP32-D0WD-V3",
+      "cores": 2,
+      "clockMHz": 240,
+      "sramKB": 520,
+      "flashMB": 8,
+      "psramMB": 0,
+      "verified": ["chip", "flash", "psram"],
+      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "usb": "CH9102F USB-serial bridge (USB id 1A86:55D4)",
+      "display": "OLED 128x64 (SH1106) and three RGB LEDs",
+      "card": "iot:bit"
+    },
+    "matrixbit": {
+      "title": "Matrix-bit",
+      "maker": "unknown (mPython compatible design)",
+      "chip": "ESP32-D0WDQ6-V3",
+      "cores": 2,
+      "clockMHz": 240,
+      "sramKB": 520,
+      "flashMB": 8,
+      "psramMB": 0,
+      "verified": [],
+      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "usb": "CH9102F USB-serial bridge (photo)",
+      "display": "OLED 128x64 (controller not identified) and three RGB LEDs",
+      "card": "Matrix-bit"
+    },
+    "foxbit": {
+      "title": "Fox:bit",
+      "maker": "Keyestudio",
+      "chip": "ESP32-D0WD-V3",
+      "cores": 2,
+      "clockMHz": 240,
+      "sramKB": 520,
+      "flashMB": 4,
+      "psramMB": 0,
+      "verified": ["chip", "flash", "psram"],
+      "wireless": ["WiFi 2.4 GHz", "Bluetooth LE", "ESP-NOW"],
+      "usb": "CH340 USB-serial bridge (USB id 1A86:7523)",
+      "display": "7x5 RGB LED matrix (35 WS2812), no OLED",
+      "card": "Fox:bit"
+    },
+    "webbitv2": {
+      "title": "Web-bit V2",
+      "maker": "unknown",
+      "chip": "ESP32-S2FN4R2",
+      "cores": 1,
+      "clockMHz": 240,
+      "sramKB": 320,
+      "flashMB": 4,
+      "psramMB": 2,
+      "verified": [],
+      "wireless": ["WiFi 2.4 GHz", "ESP-NOW"],
+      "usb": "native USB of the ESP32-S2 (USB id 303A:4001 with MicroPython), no USB-serial chip",
+      "display": "5x5 RGB LED matrix (25 WS2812), no OLED",
+      "card": "Web-bit V2"
+    }
+  }
+}

@@ -1,5 +1,7 @@
 # Web-bit V2 pin map and verification
 
+Board overview with chip, memory and speed score: [Web-bit V2](boards/webbitv2.md).
+
 Source: the vendor GPIO table and the feature picture (task reference material, `ref/webbit_v2_pin.png`). **Verified on a board** (PCB V2.0.1): LED matrix, buttons, touch, buzzer, light sensors (2026-12-28 / 2026-12-29, see below and `docs/hardware-test.md`, items 28-34); the rest is still from the vendor table. The chip is an **ESP32-S2** (not an ESP32): MicroPython
 `ESP32_GENERIC_S2`, native USB (no USB-serial chip), the board has a BOOT and a RST button.
 

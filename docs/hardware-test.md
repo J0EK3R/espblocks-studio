@@ -284,7 +284,7 @@ simulator); a result that differs changes the constant, not the logic. Items are
 85. Tablet with Chrome in "Desktop site" mode (default on large tablets): the flasher dialog says "USB method: WebUSB". If it says Web Serial
     and the list is empty, use "Try the other USB method" and report the user agent (`navigator.userAgent`) and the screenshot.
 
-## Round 0.8.1 findings (2026-12-29)
+## Round 0.8.2 findings (2026-12-29)
 
 * Touch baseline on the Web-bit V2: after a deep sleep (power-up like start) the first touch reading was [21191, 19146, 11401,
   19819, 19160, 18834] instead of about 11000, 30 ms later normal (reproduced 3 of 3 after `machine.deepsleep`, never after
@@ -293,14 +293,14 @@ simulator); a result that differs changes the constant, not the logic. Items are
 * ADC2 with the radio: `ADC(12/13).read_u16()` on the Web-bit V2 returned plausible values with the station interface off, with
   it active, and with ESP-NOW active and sending broadcasts; no error, noisier while sending (8 readings of GPIO12 during
   sending ranged 904 to 2720).
-* Hardware proof (measured with the build numbered 0.7.7, released as 0.8.1): touch baseline right in 24 of 24 starts (14 after `machine.deepsleep`, 10 after `machine.reset`; idle 10900
+* Hardware proof (measured with the build numbered 0.7.7, released as 0.8.2): touch baseline right in 24 of 24 starts (14 after `machine.deepsleep`, 10 after `machine.reset`; idle 10900
   to 12100, none outside); in a control run 4 of 4 first rounds after deepsleep were wrong (about 19000 to 21000) and the settled
   baseline right. OLED of the iot:bit with the real runtime: frame with corner marks and text complete on all four edges, a cleared
   display dark (no lit column, no dot; the camera resolves edges and corner marks, not single pixels); the dot at the top left of
   the earlier picture was most likely leftover RAM content (the radio stick never draws), it is gone after the init clear. USB
   uploads (Web-bit V2, one page) 3 of 3; radio uploads 3 of 3 (a first try of 3 failed only because a bench tool had left the stick
   at its REPL).
-* Round 7 follow-up (0.8.1): the baseline now follows ONE rule: readings on the idle side (below it on the S2, above it on the
+* Round 7 follow-up (0.8.2): the baseline now follows ONE rule: readings on the idle side (below it on the S2, above it on the
   ESP32) that stay within 10 % of each other for 10 polls (200 ms) become the baseline, with no factor limit (a baseline in the
   millions recovers); a single odd sample, alternating readings and a long touch never change it. Hardware: baseline right in 10 of
   10 starts (5 after deepsleep, 5 after reset), still right 600 ms later (it only follows noise by a few counts); OLED detection

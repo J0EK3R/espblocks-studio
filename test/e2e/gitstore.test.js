@@ -297,12 +297,15 @@ test("conflict: the dialog explains each choice, cancel changes nothing, every c
     await b.locator('#esp-gs-conflict [data-result="both"]').click();
     await H.settle(b);
     await H.waitState(b, bid, "uptodate");
-    console.log(fake.head, fake.history.slice(-1), JSON.stringify(fake.files()[`espblocks/${folder}/marker.ts`]), JSON.stringify(Object.keys(fake.files())), folder);
     assert.equal(fake.files()[`espblocks/${folder}/marker.ts`], "// B2\n");
     const repoCopy = (await H.projectsOf(b)).find(p => p.name === "Clash (repository)");
     assert.equal((await H.filesOf(b, repoCopy.id))["marker.ts"], "// A2\n");
     assert.equal(await H.cloud(b, repoCopy.id).getAttribute("data-state"), "notstored", "the copy is not linked");
-    // use mine: A's newer version stays in the history
+    // use mine: A's newer version stays in the history (A first takes B's upload)
+    await H.pressCloud(a, id);
+    await a.locator('#esp-gs-update [data-result="update"]').click();
+    await H.settle(a);
+    await H.waitState(a, id, "uptodate");
     await H.editProject(a, id, "marker.ts", "// A3\n");
     await H.pressCloud(a, id);
     await H.waitState(a, id, "uptodate");

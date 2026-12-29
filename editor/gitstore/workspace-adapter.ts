@@ -6,8 +6,10 @@
 //   - installAsync always creates a NEW header id (a given id is ignored); the id is in the returned header;
 //   - forceSaveAsync replaces the whole file map; getTextAsync returns the LIVE object, so every result is COPIED here;
 //   - the board is not part of a project: it is the global pxt.hwVariant;
-//   - forceSaving a project that is open in the editor leaves the editor with the old blocks (and its next save would mix old
-//     and new): such a project is first saved and left (home page), then replaced.
+//   - the editor keeps its own copy of every project it has opened in this session and saves that STALE copy over a forceSave
+//     within seconds (measured: the replaced file was back to its old content after 4 s, also on the home page). So a replace
+//     leaves any open project first, force-saves, then loads the header into the editor once (so the editor holds the NEW text)
+//     and returns to the home page; the board that the load selects is put back.
 // `selfCheck` verifies that every function used here exists; when it does not, the storage feature switches itself off.
 
 /** A local project as far as the storage feature cares. */
@@ -51,6 +53,7 @@ export interface ProjectViewPort {
     saveProjectAsync(): Promise<void>;
     openHome(): void;
     openProjectByHeaderIdAsync(id: string): Promise<void>;
+    loadHeaderAsync(header: unknown): Promise<void>;
 }
 
 /** Functions of the workspace module this file calls. */
@@ -116,13 +119,26 @@ export class PxtWorkspace implements WorkspacePort {
         const w = workspace();
         const header = w.getHeader(id);
         if (!header) throw new Error("The project no longer exists on this device.");
-        if (this.view.state.header && this.view.state.header.id === id) {
+        await this.leaveEditor();
+        const board = this.board();
+        try {
+            header.name = name;
+            await w.forceSaveAsync(header, { ...files });
+            await this.view.loadHeaderAsync(header);                       // the editor now holds the new text, not a stale copy
+            if (!await waitFor(() => !!this.view.state.header && this.view.state.header.id === id, 20000)) throw new Error("The editor did not load the project.");
             await this.view.saveProjectAsync();
-            this.view.openHome();
-            if (!await waitFor(() => !this.view.state.header, 20000)) throw new Error("The editor did not close the project.");
+        } finally {
+            if (this.view.state.header) await this.leaveEditor();
+            if (board) this.setBoard(board);
         }
-        header.name = name;
-        await w.forceSaveAsync(header, { ...files });
+    }
+
+    /** Saves and closes the project that is open in the editor (if any) and waits for the home page. */
+    private async leaveEditor(): Promise<void> {
+        if (!this.view.state.header) return;
+        await this.view.saveProjectAsync();
+        this.view.openHome();
+        if (!await waitFor(() => !this.view.state.header, 20000)) throw new Error("The editor did not close the project.");
     }
 
     board(): string {

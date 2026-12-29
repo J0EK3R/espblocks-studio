@@ -65,17 +65,18 @@ async function createProject(page, name, marker = "x", extra = {}) {
     return id;
 }
 
-/** Edits a file of a stored project through PXT's own workspace and returns home (cards refreshed). */
+/** Edits a file of a project the way a user does: open it in the editor, change the file, save, return home. */
 async function editProject(page, id, file, text) {
     await page.evaluate(async ([i, f, t]) => {
-        const w = window.E.workspace;
-        const h = w.getHeader(i);
-        const files = { ...(await w.getTextAsync(i)) };
-        files[f] = t;
-        await w.forceSaveAsync(h, files);
-        h.modificationTime = Math.floor(Date.now() / 1000) + 1;
+        const pv = window.__espExt.projectView;
+        await pv.openProjectByHeaderIdAsync(i);
+        for (let n = 0; n < 200 && !(pv.state.header && pv.state.header.id === i); n++) await new Promise(r => setTimeout(r, 50));
+        await pv.updateFileAsync(f, t);
+        await pv.saveProjectAsync();
+        pv.openHome();
+        for (let n = 0; n < 200 && pv.state.header; n++) await new Promise(r => setTimeout(r, 50));
     }, [id, file, text]);
-    await page.evaluate(() => window.__espExt.projectView.openHome());
+    await page.waitForSelector(".newprojectcard");
 }
 
 /** The files of a stored project (a copy). */
@@ -86,7 +87,10 @@ const projectsOf = page => page.evaluate(() => window.E.workspace.getHeaders().f
 
 const cloud = (page, id) => page.locator(`.esp-card-actions[data-project-id="${id}"] .esp-card-sync`);
 /** Waits until the cloud button of a card shows a state. */
-const waitState = (page, id, state, timeout = 20000) => page.waitForSelector(`.esp-card-sync[data-project-id="${id}"][data-state="${state}"]`, { timeout });
+const waitState = async (page, id, state, timeout = 20000) => {
+    try { await page.waitForSelector(`.esp-card-sync[data-project-id="${id}"][data-state="${state}"]`, { timeout }); }
+    catch (e) { throw new Error(`card ${id} did not reach "${state}", it shows "${await page.locator(`.esp-card-sync[data-project-id="${id}"]`).getAttribute("data-state").catch(() => "no button")}"`); }
+};
 const noErrors = page => assert.deepEqual(page.errors, [], "page errors: " + page.errors.join(" | "));
 /** Waits until the busy layer is gone. */
 const settle = page => page.waitForSelector("#esp-busy", { state: "detached", timeout: 40000 });

@@ -6,7 +6,8 @@
 // card (no button inside the card's own role=button element). When the cards are re-rendered the row is re-created; when the
 // id cannot be determined for certain no row is shown at all. The id (never the name or the position) names the target.
 //
-// How a project is changed: the workspace module of PXT is private, so PXT's own path for the OPEN project is used:
+// How a project is changed: PXT's workspace module is not a public API (an undocumented hook exists, its use comes with task 222),
+// so PXT's own path for the OPEN project is used:
 // open the project by its id, check that the editor really holds that id, then
 //   - delete: projectView.removeProject() (PXT's confirm question is answered by us after our own confirmation),
 //   - rename: projectView.updateHeaderNameAsync() (changes the header name AND the name in pxt.json),
@@ -170,12 +171,15 @@ function refreshListLater(): void {
  */
 async function withOpenProject(id: string, work: (name: string) => Promise<void>): Promise<void> {
     const board = pxt.hwVariant;
+    const opening = projectView.openProjectByHeaderIdAsync(id);
     try {
-        await projectView.openProjectByHeaderIdAsync(id);
+        await Promise.race([opening, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The project could not be opened.")), STEP_TIMEOUT))]);
         const header = await until(() => (projectView.state.header && projectView.state.header.id === id) ? projectView.state.header : null,
             "The project could not be opened.");
         await work(header.name);
     } catch (e) {
+        // an open that finishes late must not leave the user in the editor
+        opening.then(() => { if (projectView.state.header) projectView.openHome(); }, () => undefined);
         if (projectView.state.header) projectView.openHome();
         await until(homeShown, "Could not return to the project list.").catch(() => undefined);
         throw e;
@@ -186,13 +190,18 @@ async function withOpenProject(id: string, work: (name: string) => Promise<void>
 
 /** Deletes the project `id` through PXT's removeProject(); answers PXT's own question (we asked already). */
 async function deleteProject(id: string): Promise<void> {
-    await withOpenProject(id, async () => {
+    await withOpenProject(id, async name => {
         const hide = document.createElement("style");
         hide.textContent = ".coredialog,.ReactModal__Overlay{visibility:hidden!important}";   // PXT's question stays invisible
         document.head.appendChild(hide);
         try {
             projectView.removeProject();
-            const ok = await until(() => document.querySelector<HTMLButtonElement>(".coredialog button.red"), "PXT did not ask to delete the project.");
+            await until(() => document.querySelector(".coredialog"), "PXT did not ask to delete the project.");
+            // click only when there is exactly one dialog and it is PXT's "delete this project" question for this very project
+            const dialogs = document.querySelectorAll(".coredialog");
+            const title = dialogs.length === 1 ? dialogs[0].querySelector(".header-title")?.textContent : null;
+            const ok = dialogs.length === 1 && title === `Would you like to delete '${name}'?` ? dialogs[0].querySelector<HTMLButtonElement>("button.red") : null;
+            if (!ok) throw new Error("PXT showed an unexpected dialog; nothing was deleted.");
             ok.click();
             await until(homeShown, "Could not return to the project list.");
         } finally {
@@ -298,8 +307,13 @@ function syncItem(item: HTMLElement): void {
     fresh.dataset.projectName = info.name;
     const edit = actionButton("edit", `Rename project ${label}`, info.id);
     const del = actionButton("delete", `Delete project ${label}`, info.id);
-    edit.addEventListener("click", () => { void onRename(info); });
-    del.addEventListener("click", () => { void onDelete(info); });
+    // the id is read from the card again at click time; a mismatch (re-used DOM node) does nothing
+    const live = (): CardInfo | null => {
+        const now = cardInfo(card!);
+        return now && now.id === info.id && item.contains(card) ? now : null;
+    };
+    edit.addEventListener("click", () => { const now = live(); if (now) void onRename(now); });
+    del.addEventListener("click", () => { const now = live(); if (now) void onDelete(now); });
     fresh.append(edit, del);
     item.setAttribute("data-esp-actions", "");
     item.appendChild(fresh);

@@ -83,6 +83,13 @@ async function stored(page) {
     });
 }
 
+/** Polls the database until `ok(projects)` holds (up to 5 s) and returns the last read: the write of PXT's save is not observable synchronously. */
+async function storedUntil(page, ok) {
+    let db = await stored(page);
+    for (let i = 0; i < 50 && !ok(db); i++) { await page.waitForTimeout(100); db = await stored(page); }
+    return db;
+}
+
 /** Ids shown by the button rows on the page. */
 const idsOnPage = page => page.evaluate(() => Array.from(document.querySelectorAll(".esp-card-actions")).map(r => r.dataset.projectId));
 const button = (page, kind, id) => page.locator(`.esp-card-actions[data-project-id="${id}"] .esp-card-${kind}`);
@@ -114,7 +121,7 @@ test("delete: of two projects with the same name exactly the chosen one goes, al
     await dialog.locator(".esp-danger").click();
     await settle(page);
     assert.deepEqual(await idsOnPage(page), [a], "the other card must be gone at once");
-    let db = await stored(page);
+    let db = await storedUntil(page, d => d.length === 1);
     assert.deepEqual(db.map(p => p.id), [a]);
     assert.match(db[0].files["marker.ts"], /ALPHA/);
     // after the list refresh PXT itself shows one card
@@ -123,7 +130,7 @@ test("delete: of two projects with the same name exactly the chosen one goes, al
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForSelector(".esp-card-actions");
     assert.deepEqual(await idsOnPage(page), [a]);
-    db = await stored(page);
+    db = await storedUntil(page, d => d.length === 1);
     assert.deepEqual(db.map(p => p.id), [a]);
     assert.match(db[0].files["marker.ts"], /ALPHA/);
     noErrors(page);
@@ -175,7 +182,7 @@ test("delete: the last project can be deleted", { timeout: 180000 }, async () =>
     await page.locator("#esp-delete-dialog .esp-danger").click();
     await settle(page);
     assert.deepEqual(await idsOnPage(page), []);
-    assert.equal((await stored(page)).length, 0);
+    assert.equal((await storedUntil(page, d => d.length === 0)).length, 0);
     assert.ok(await page.locator(".newprojectcard").isVisible());
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForSelector(".newprojectcard");
@@ -209,7 +216,7 @@ test("keyboard: labels, focus order, Enter on the trash and on Delete", { timeou
     await page.locator("#esp-delete-dialog .esp-danger").focus();
     await page.keyboard.press("Enter");
     await settle(page);
-    assert.equal((await stored(page)).length, 0);
+    assert.equal((await storedUntil(page, d => d.length === 0)).length, 0);
     noErrors(page);
     await page.context().close();
 });
@@ -231,7 +238,7 @@ test("touch: the buttons work with taps and are at least 40x40 px", { timeout: 1
     await button(page, "delete", a).tap();
     await page.locator("#esp-delete-dialog .esp-danger").tap();
     await settle(page);
-    assert.equal((await stored(page)).length, 0);
+    assert.equal((await storedUntil(page, d => d.length === 0)).length, 0);
     noErrors(page);
     await page.context().close();
 });

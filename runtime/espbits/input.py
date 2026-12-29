@@ -43,6 +43,26 @@ def _ensure_buttons():
     return _pins
 
 
+# Idle level of the touch pads (hardware finding 2026-12-29, Web-bit V2): the first reading after a power-up or deep sleep can be
+# far off (20000 .. 4000000 instead of about 11000) because the touch unit has not settled; 30 ms later it is normal. The baseline
+# is therefore taken from readings that agree with the previous ones (within 10 %), within BASE_TRIES * BASE_STEP_MS = 300 ms.
+_sleep_ms = time.sleep_ms     # a module attribute so the tests can replace it (MicroPython modules are read-only)
+BASE_TRIES = 12
+BASE_STEP_MS = 25
+
+
+def _idle_levels(pads):
+    """Reads all pads until two consecutive rounds agree (or the bound is reached) and returns the last round."""
+    prev = [t.read() for t in pads]
+    for _ in range(BASE_TRIES):
+        _sleep_ms(BASE_STEP_MS)
+        cur = [t.read() for t in pads]
+        if all(abs(c - p) * 10 <= p for c, p in zip(cur, prev)):
+            return cur
+        prev = cur
+    return cur
+
+
 def _ensure_pads():
     """Creates the touch pads and records their idle level."""
     global _pad_objs, _pad_base
@@ -50,7 +70,7 @@ def _ensure_pads():
         with _sched.init_lock:
             if _pad_objs is None:
                 pads = [machine.TouchPad(machine.Pin(p)) for p in _board.cfg().TOUCH_PINS]
-                _pad_base = [t.read() for t in pads]
+                _pad_base = _idle_levels(pads)
                 _sched.add_poller(poll)
                 _pad_objs = pads
     return _pad_objs
@@ -158,7 +178,16 @@ def _poll_pads():
     """Touch pads: touched when the reading moves 30% away from the idle level (down on the ESP32, up on the S2)."""
     rises = _board.cfg().TOUCH_RISES
     for i, t in enumerate(_pad_objs):
-        touched = t.read() > _pad_base[i] * 13 // 10 if rises else t.read() < _pad_base[i] * 7 // 10
+        v = t.read()
+        base = _pad_base[i]
+        touched = v > base * 13 // 10 if rises else v < base * 7 // 10
+        if not touched:
+            # a finger that rested on the pad at start made the baseline too far towards "touched": follow the idle reading
+            # back (down on the S2, up on the ESP32), but never by more than half, so a glitch cannot ruin the baseline
+            if rises and base // 2 < v < base:
+                _pad_base[i] = v
+            elif not rises and base < v < base * 2:
+                _pad_base[i] = v
         if touched and not _pad_state[i]:
             _sched.fire(("pad", i))
         _pad_state[i] = touched

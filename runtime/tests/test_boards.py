@@ -8,6 +8,22 @@ REQUIRED = ("NAME", "TITLE", "HAS_OLED", "HAS_SOUND", "HAS_BLE", "TRANSPORTS", "
             "TOUCH_PINS", "TOUCH_RISES", "EDGE", "INPUT_ONLY", "STRAPPING", "ADC_PINS", "RESERVED", "SUPERBIT_ADDR")
 
 
+class _sleep_patched:
+    """Context manager: replaces input._sleep_ms for one test and always puts the original back."""
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __enter__(self):
+        from espbits import input
+        self.saved = input._sleep_ms
+        input._sleep_ms = self.fn
+
+    def __exit__(self, *exc):
+        from espbits import input
+        input._sleep_ms = self.saved
+
+
 def _use(board):
     """Fresh runtime with the given board selected; returns the machine fake."""
     support.fresh()
@@ -313,3 +329,66 @@ def test_font_tables_of_runtime_and_simulator_match():
     assert len(py) > 40 and py == _font5.GLYPHS
     assert _glyph_lines("sim/font5.ts") == py
     assert 'UNKNOWN5 = "%s"' % _font5.UNKNOWN in open("sim/font5.ts").read()
+
+
+def test_touch_baseline_waits_for_settled_readings():
+    """The S2's first touch readings after a power-up are far off (hardware finding): the baseline uses settled ones."""
+    machine = _use("webbitv2")
+    from espbits import input, api
+    machine.TouchPad.values.update({p: 21000 for p in range(1, 7)})      # wrong first reading
+    rounds = []
+
+    def settle(ms):
+        rounds.append(ms)
+        machine.TouchPad.values.update({p: 11000 for p in range(1, 7)})   # normal from the second reading on
+    with _sleep_patched(settle):
+        input.pad_is_touched(api.TouchPad.P)
+    assert input._pad_base == [11000] * 6
+    assert len(rounds) == 2                                              # one round to see the change, one to confirm it
+    machine.TouchPad.values[1] = 15000                                   # a real touch (> 130 %) is still detected
+    input.poll()
+    assert input.pad_is_touched(api.TouchPad.P) is True
+
+
+def test_touch_baseline_search_is_bounded():
+    machine = _use("webbitv2")
+    from espbits import input, api
+    machine.TouchPad.values.update({p: 1000 for p in range(1, 7)})
+    n = [0]
+
+    def drifting(ms):
+        n[0] += 1
+        machine.TouchPad.values.update({p: (1000 * 3 ** n[0]) % 997000 + 1 for p in range(1, 7)})   # never settles
+    with _sleep_patched(drifting):
+        input.pad_is_touched(api.TouchPad.P)
+    assert n[0] == input.BASE_TRIES
+
+
+def test_a_finger_resting_at_start_is_forgotten_when_it_lifts():
+    machine = _use("webbitv2")
+    from espbits import input, api
+    machine.TouchPad.values.update({p: 14000 for p in range(1, 7)})      # finger on all pads at start: baseline too high
+    with _sleep_patched(lambda ms: None):
+        input.pad_is_touched(api.TouchPad.P)
+    machine.TouchPad.values.update({p: 11000 for p in range(1, 7)})      # lifted
+    input.poll()
+    assert input._pad_base[0] == 11000
+    machine.TouchPad.values[1] = 15000
+    time.sleep_ms(25)                                                    # the pad poll runs every 20 ms
+    input.poll()
+    assert input.pad_is_touched(api.TouchPad.P) is True
+    machine.TouchPad.values[1] = 1000                                    # a glitch far below does not drag the baseline
+    time.sleep_ms(25)
+    input.poll()
+    assert input._pad_base[0] == 11000
+
+
+def test_esp32_baseline_follows_upwards():
+    machine = _use("iotbit")
+    from espbits import input, api
+    machine.TouchPad.values.update({p: 400 for p in (27, 14, 12, 13, 15, 4)})   # finger at start (reading low on the ESP32)
+    with _sleep_patched(lambda ms: None):
+        input.pad_is_touched(api.TouchPad.P)
+    machine.TouchPad.values.update({p: 700 for p in (27, 14, 12, 13, 15, 4)})
+    input.poll()
+    assert input._pad_base[0] == 700

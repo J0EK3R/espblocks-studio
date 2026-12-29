@@ -254,7 +254,11 @@ function cancelRestore(): void {
 function onUsbLost(t: SerialTransport): void {
     if (transport !== t) return;                    // closed on purpose or already replaced
     transport = null;
-    const mine = restoreUsb();
+    const mine: Promise<void> = restoreUsb().catch(() => {
+        // an unexpected failure must not leave a rejected promise behind (connect() awaits it): ask for a port next time
+        usbPort = null;
+        consolePanel?.setStatus("Board console (USB device not found)");
+    });
     restoring = mine.finally(() => { if (restoring === mine) restoring = null; });
 }
 

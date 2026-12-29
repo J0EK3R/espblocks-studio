@@ -47,14 +47,16 @@ class SimBoard {
         return new Promise((resolve, reject) => {
             if (this.exited || this.proc.stdin.destroyed) return reject(Object.assign(new Error("GATT Server is disconnected."), { name: "NetworkError" }));
             this.pending.push({ resolve, reject });
-            this.proc.stdin.write(Buffer.from(bytes), () => { });
+            const head = Buffer.alloc(2);
+            head.writeUInt16LE(bytes.length);                      // one length prefixed record per write: the board answers every record
+            this.proc.stdin.write(Buffer.concat([head, Buffer.from(bytes)]), () => { });
         });
     }
     kill() { try { this.proc.kill(); } catch (e) { /* gone */ } }
 }
 
 /**
- * Fake navigator.bluetooth. opts: salt, pin, board, mtu, notifySize (bytes per notification, default 20),
+ * Fake navigator.bluetooth. opts: salt, pin, board, mtu, connectFails (+ connectFailName), notifySize (bytes per notification, default 20),
  * mutateWrite(n, bytes) -> bytes | null | undefined (null = drop the write), notFound (requestDevice rejects).
  * Returns { bluetooth, state } where state.board is the current SimBoard and state.writes counts writes.
  */
@@ -69,7 +71,7 @@ function fakeBluetooth(flash, opts = {}) {
             connected: false,
             async connect() {
                 state.connects++;
-                if (state.connects <= (opts.connectFails || 0)) throw new Error("GATT Server is disconnected.");
+                if (state.connects <= (opts.connectFails || 0)) throw Object.assign(new Error("GATT Server is disconnected."), opts.connectFailName ? { name: opts.connectFailName } : {});
                 rxListeners = [];                       // a new connection has fresh characteristic objects
                 if (!state.board || state.board.exited) {
                     state.board = new SimBoard(flash, opts);
@@ -89,7 +91,7 @@ function fakeBluetooth(flash, opts = {}) {
                 device.gatt.connected = true;
                 return device.gatt;
             },
-            disconnect() { device.gatt.connected = false; },
+            disconnect() { device.gatt.connected = false; state.disconnects = (state.disconnects || 0) + 1; },
             async getPrimaryService() {
                 return {
                     async getCharacteristic(uuid) {

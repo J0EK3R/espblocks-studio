@@ -50,11 +50,16 @@ _reset_at = None              # ticks_ms() at which the service thread resets th
 
 def request_reset(delay_ms=RESET_DELAY_MS):
     """Asks the service thread to reset the board `delay_ms` from now. Returns False when no service thread is running
-    (the caller then resets itself). The reset itself is done by Runner.step_all(), never inside a radio's event handler."""
+    (the caller then resets itself). The reset itself is done by Runner.step_all(), never inside a radio's event handler.
+
+    A request that is already pending is NOT moved (a repeated FINISH must not postpone the reset). An accepted request is
+    always honoured: when the service thread ends first (Stop over USB, park interrupted, the last transport switched off)
+    the thread, or whoever stops it, performs the reset (see honour_reset)."""
     global _reset_at
     if _runner is None or not _runner.running:
         return False
-    _reset_at = _ticks_add(ticks_ms(), delay_ms)
+    if _reset_at is None:
+        _reset_at = _ticks_add(ticks_ms(), delay_ms)
     return True
 
 
@@ -64,6 +69,25 @@ def _reset_if_due(now):
     if _reset_at is not None and _ticks_diff(now, _reset_at) >= 0:
         _reset_at = None
         machine.reset()
+
+
+def honour_reset():
+    """Performs a pending reset NOW (waiting only for the rest of its delay, at most RESET_DELAY_MS). Returns True when one was pending.
+
+    Called when the service thread ends or is stopped: the editor was told the board restarts, so the reset must not be lost with the
+    thread. The wait is short and bounded, so a board never hangs here."""
+    global _reset_at
+    if _reset_at is None:
+        return False
+    left = _ticks_diff(_reset_at, ticks_ms())
+    if left > 0:
+        try:
+            _sleep_ms(min(left, RESET_DELAY_MS))
+        except KeyboardInterrupt:
+            pass                     # Ctrl-C while waiting: the reset is still due, do it now
+    _reset_at = None                 # cleared only now: an interruption above must not lose the request
+    machine.reset()
+    return True
 
 
 class Transport:
@@ -304,8 +328,11 @@ class Runner:
                 self.step_all()
                 _sleep_ms(STEP_MS)
         finally:
-            self._alive = False
             self.running = False     # also when the loop ended by itself (no transport left): park() must not wait for it
+            try:
+                honour_reset()       # a reset requested by FINISH is not lost with the thread
+            finally:
+                self._alive = False
 
     def start(self):
         """Starts the thread; raises (with running / _alive cleared) when no thread can be started.
@@ -357,6 +384,7 @@ class Runner:
             except KeyboardInterrupt:
                 pass                 # a second Ctrl-C while waiting: the thread must still be gone before the REPL appears
             waited += 5
+        honour_reset()               # the thread may not have got to it (still sleeping, or never started): nobody else will
 
 
 _runner = None
@@ -365,6 +393,8 @@ _runner = None
 def start_runner(transports):
     """Starts the service thread for the given transports (once)."""
     global _runner
+    global _reset_at
+    _reset_at = None                 # a request left over from an earlier runner must never reset the board for this one
     r = Runner(transports)
     r.start()                        # raises when no thread can be started: _runner then stays None (park() returns at once)
     _runner = r

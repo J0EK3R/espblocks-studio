@@ -2,7 +2,7 @@
 #
 # Runs the REAL runtime/espbits/_bleproto.py Session on a directory that plays the board's flash, with the REAL
 # _xport.Hooks (so FINISH takes the same reset path as on a board: a service thread resets the chip, never the write handler).
-# stdin = bytes the host wrote to the RX characteristic, stdout = bytes the board notifies.
+# stdin = one record (u16 length + bytes) per write to the RX characteristic, stdout = bytes the board notifies.
 # Like the ESP32 Bluetooth stack the simulation answers a write ("ACK" line on stderr) only AFTER the handler returned
 # (task 232: the old simulation answered at once and so hid that a handler which resets the chip never answers its write).
 # Hook calls go to stderr as "HOOK <name>" lines; the reset ends the process like a hard reset would.
@@ -76,10 +76,24 @@ def send(data):
 _xport.start_runner([IdleTransport()])
 session = bp.Session(send, bp.OsFs(flash), Hooks(board, flash), bytes.fromhex(pin_hash), salt)
 session.set_mtu(int(os.environ.get("SIM_MTU", "185")))
+
+
+def read_exactly(n):
+    """n bytes from stdin (b"" at the end of the stream)."""
+    out = b""
+    while len(out) < n:
+        chunk = os.read(0, n - len(out))
+        if not chunk:
+            return b""
+        out += chunk
+    return out
+
+
 while True:
-    data = os.read(0, 4096)
-    if not data:
+    head = read_exactly(2)                  # stdin = records: u16 length + the bytes of ONE write to the RX characteristic
+    if not head:
         break
+    data = read_exactly(head[0] | (head[1] << 8))
     session.feed(data)
-    os.write(2, b"ACK\n")                  # the ATT write response: only now, the handler has returned
+    os.write(2, b"ACK\n")                  # the ATT write response of exactly this write: only now, the handler has returned
 session.disconnect()

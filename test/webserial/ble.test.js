@@ -166,6 +166,46 @@ test("a FINISH write that fails without any reply stays an error", async () => {
     r.dispose();
 });
 
+test("connect: one automatic new attempt after a NetworkError, with a disconnect and a pause, nothing shown", async () => {
+    const r = rig({ connectFails: 1, connectFailName: "NetworkError" });
+    const started = Date.now();
+    const link = await r.make();                                     // must succeed although the first gatt.connect() was rejected
+    assert.ok(link.connected);
+    assert.equal(r.state.connects, 2);
+    assert.ok(r.state.disconnects >= 1, "disconnected before the second attempt");
+    assert.ok(Date.now() - started >= 450, "a pause of about 500 ms");
+    await link.sayHello();                                           // and the link works
+    link.disconnect();
+    r.dispose();
+});
+
+test("connect: exactly ONE new attempt (a second NetworkError is reported), no retry for other errors", async () => {
+    const r = rig({ connectFails: 5, connectFailName: "NetworkError" });
+    await assert.rejects(r.make(), e => e.name === "NetworkError");
+    assert.equal(r.state.connects, 2);
+    r.dispose();
+    const r2 = rig({ connectFails: 5 });                             // an error without the NetworkError name
+    await assert.rejects(r2.make());
+    assert.equal(r2.state.connects, 1);
+    r2.dispose();
+});
+
+test("connect: the user cancelling during the pause stops the retry; the reconnect after FINISH adds no retry of its own", async () => {
+    const flash = tmp();
+    const { bluetooth, state } = fakeBluetooth(flash, { connectFails: 1, connectFailName: "NetworkError" });
+    const link = new BleLink(await requestBoard(bluetooth), 8000);
+    const pending = link.connect();
+    setTimeout(() => link.disconnect(), 100);                        // cancelled while the 500 ms pause runs
+    await assert.rejects(pending, e => e.name === "NetworkError");
+    assert.equal(state.connects, 1);
+    state.dispose();
+    const f2 = fakeBluetooth(tmp(), { connectFails: 1, connectFailName: "NetworkError" });
+    const link2 = new BleLink(await requestBoard(f2.bluetooth), 8000);
+    await assert.rejects(link2.reconnect(100), e => e.name === "NetworkError");      // one attempt, the loop itself is the retry
+    assert.equal(f2.state.connects, 1);
+    f2.state.dispose();
+});
+
 test("second upload skips the runtime and only rewrites a changed program", async () => {
     const r = rig();
     const bundle = buildBundle();

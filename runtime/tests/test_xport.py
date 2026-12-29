@@ -416,3 +416,85 @@ def test_service_thread_falls_back_to_the_default_stack_for_bluetooth_and_radio(
     assert r.running is True
     r.running = False
     _xport._runner = None
+
+
+# ---- a reset requested by FINISH is never lost, never stale, never postponed (task 232 review) ----
+def _pending_reset_rig(delay_left=300):
+    """A Runner that counts as running (no thread), a frozen clock and a recording sleep; FINISH has just asked for a reset."""
+    import fake_machine
+    _xport, _ = _fresh()
+    runner = _xport.Runner([Fake("a")])
+    runner.running = True
+    _xport._runner = runner
+    _xport.ticks_ms = lambda: 5000
+    slept = []
+    _xport._sleep_ms = slept.append
+    assert _xport.request_reset(delay_left) is True
+    return _xport, runner, slept, fake_machine
+
+
+def test_a_second_request_does_not_postpone_the_reset():
+    _xport, runner, slept, machine = _pending_reset_rig()
+    due = _xport._reset_at
+    _xport.ticks_ms = lambda: 5200
+    assert _xport.request_reset() is True and _xport._reset_at == due
+
+
+def test_stop_between_request_and_due_time_still_resets_the_board():
+    _xport, runner, slept, machine = _pending_reset_rig()
+    runner.stop()                                         # Stop over USB / park interrupted: the thread is not alive here
+    assert machine._resets == [1] and sum(slept) <= _xport.RESET_DELAY_MS and _xport._reset_at is None
+
+
+def test_park_interrupted_still_resets_the_board():
+    _xport, runner, slept, machine = _pending_reset_rig()
+    _xport.park(interrupted=True)
+    assert machine._resets == [1] and _xport._runner is None
+
+
+def test_ctrl_c_while_the_reset_waits_does_not_lose_it():
+    _xport, runner, slept, machine = _pending_reset_rig()
+
+    def ctrl_c(ms):
+        raise KeyboardInterrupt
+    _xport._sleep_ms = ctrl_c
+    runner.stop()
+    assert machine._resets == [1]
+
+
+def test_last_transport_switched_off_within_the_delay_still_resets_the_board():
+    _xport, runner, slept, machine = _pending_reset_rig()
+    runner.transports[0].fail = RuntimeError("radio broke")
+    runner.loop()                                         # steps until the transport is switched off, then the loop ends
+    assert runner.transports == [] and machine._resets == [1] and runner.running is False and runner._alive is False
+
+
+def test_the_reset_is_done_once_when_the_thread_and_stop_both_get_to_it():
+    _xport, runner, slept, machine = _pending_reset_rig()
+    runner.running = False
+    runner.loop()                                         # the thread leaves its loop and honours the request
+    runner.stop()
+    assert machine._resets == [1]
+
+
+def test_a_stale_request_never_resets_a_new_runner():
+    import fake_machine
+    _xport, _ = _fresh()
+    _xport._reset_at = 1                                  # left over from a runner of an earlier session
+    t = Fake("a")
+    r = _xport.start_runner([t])
+    assert _xport._reset_at is None
+    assert support.wait_for(lambda: t.steps > 3)
+    _xport.stop_runner()
+    assert fake_machine._resets == []
+
+
+def test_without_a_request_nothing_resets():
+    import fake_machine
+    _xport, _ = _fresh()
+    r = _xport.Runner([Fake("a")])
+    r.running = True
+    _xport._runner = r
+    r.step_all()
+    r.stop()
+    assert fake_machine._resets == []

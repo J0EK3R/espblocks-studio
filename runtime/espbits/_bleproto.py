@@ -194,6 +194,7 @@ class Session:
         self._pos = 0
         self._frames = 0
         self._resync = False
+        self._finishing = False      # FINISH was answered: the board is about to reset (see _finish)
         self._seen = self._clock()
 
     def disconnect(self):
@@ -254,6 +255,8 @@ class Session:
             return self._auth(p)
         if not self.authed:
             return self._error(E_AUTH)
+        if self._finishing and ftype != FINISH:
+            return self._error(E_STATE)          # the board is about to reset: no further writes, no half-written .part files
         handler = {BEGIN: self._begin, MKDIR: self._mkdir, FILE_BEGIN: self._file_begin, DATA: self._data,
                    FILE_END: self._file_end, READ: self._read, STAT: self._stat, FINISH: self._finish,
                    STOP: self._stop}.get(ftype)
@@ -382,7 +385,10 @@ class Session:
         self._reply(STAT + OK, bytes([1]) + struct.pack("<I", size) + digest)
 
     def _finish(self, p):
+        if self._finishing:                      # a repeated FINISH (lossy link): same reply, the pending reset is not postponed
+            return self._reply(FINISH + OK)
         self._abort_file()
+        self._finishing = True                   # from now on only FINISH is accepted until the board has reset
         self._reply(FINISH + OK)
         self.hooks.reset()
 

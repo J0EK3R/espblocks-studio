@@ -98,3 +98,9 @@ reply of a command is notified from inside the handler, the write response comes
   can still be updated over Bluetooth; the runtime update itself brings the fix. Without a reply the error stands.
 * Consequence for other handlers: everything a handler does delays the write response of that very write. That is the pacing of
   the upload (one write with response per connection interval, about 100 ms on the bench adapter), not a fault.
+* A requested reset is always carried out: when the service thread ends within the 300 ms (Stop over USB, the console park is interrupted,
+  the last transport is switched off) the thread or whoever stops it resets the board at once (`honour_reset`, waits at most 300 ms). A
+  second `FINISH` does not postpone it and gets the same reply `0xA0`; until the board has reset every other write command is answered
+  with `E_STATE`, so no half-written `.part` file can appear.
+* Editor: a rejected `gatt.connect()` (`NetworkError`, before any byte was sent) is repeated once after a disconnect and about 500 ms
+  (not the "connecting" timeout, not the reconnect after the restart, not after the user cancelled).

@@ -442,3 +442,26 @@ def test_poll_aborts_a_silent_transfer_without_a_next_frame():
     r.now[0] += bp.TIMEOUT_MS + 1
     r.s.poll()
     assert "/program.py.part" not in r.fs.files
+
+
+def test_after_finish_no_further_writes_are_accepted_and_a_second_finish_gets_the_same_reply():
+    r = Rig()
+    r.login()
+    r.send(bp.BEGIN)
+    assert r.send(bp.FINISH) == [(0xA0, b"")]
+    for ftype, payload in ((bp.BEGIN, b""), (bp.MKDIR, b"/lib/espbits/x"), (bp.FILE_BEGIN, struct.pack("<I", 1) + b"\x00" * 32 + b"/program.py"),
+                           (bp.DATA, _data(0, b"x")), (bp.FILE_END, b"")):
+        assert r.send(ftype, payload) == [(0xFF, bytes([bp.E_STATE]))]
+    assert r.fs.files == {} and not any(p.endswith(".part") for p in r.fs.files)
+    assert r.send(bp.FINISH) == [(0xA0, b"")]                       # the repeat of a lossy link
+    assert r.hooks.calls.count("reset") == 1                        # the reset was asked for once
+    assert r.send(bp.PING) == [(0xB0, b"")]                         # harmless commands still work
+
+
+def test_a_new_connection_accepts_writes_again():
+    r = Rig()
+    r.login()
+    r.send(bp.FINISH)
+    r.s.connect()
+    r.login()
+    assert r.send(bp.BEGIN) == [(0x90, b"")]

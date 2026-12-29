@@ -169,6 +169,10 @@ async def upload_once(pw, program, storage_pin=None, interrupt_after=None, pin_d
                 BluetoothRemoteGATTCharacteristic.prototype.writeValueWithResponse = function (v) {
                   if (v.byteLength >= 100 && ++window.__cut === n) { setTimeout(() => window.__gatt.disconnect(), 0); }
                   return w.call(this, v); }; }""", interrupt_after)
+        # count the browser's connect attempts: the editor repeats a rejected gatt.connect() once by itself, which must be visible
+        await page.evaluate("""() => { window.__conn = { tries: 0, fails: 0 }; const c = BluetoothRemoteGATTServer.prototype.connect;
+            BluetoothRemoteGATTServer.prototype.connect = async function () { window.__conn.tries++;
+              try { return await c.call(this); } catch (e) { window.__conn.fails++; throw e; } }; }""")
         await page.evaluate("window.__espNotices = []")
         t0 = time.time()
         await page.locator(".download-button:visible").first.click()
@@ -181,6 +185,7 @@ async def upload_once(pw, program, storage_pin=None, interrupt_after=None, pin_d
         await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error|lost/i.test(n))", timeout=240000)
         secs = time.time() - t0
         notices = [db.hwlib.scrub(n)[:200] for n in await page.evaluate("window.__espNotices")]
+        flags.update(await page.evaluate("window.__conn"))
         return secs, notices, flags
     finally:
         await browser.close()
@@ -240,15 +245,18 @@ async def stage_uploads(pw, n):
             continue
         prog = large_program(k) if large else small_program(k)
         try:
-            secs, notices, _ = await upload_retry(pw, prog)
+            secs, notices, fl = await upload_retry(pw, prog, tries=1)
         except Exception as e:                                          # a browser or board problem is a recorded failure
             secs, notices = -1, ["EXCEPTION %r" % e]
         ok = any("uploaded over Bluetooth" in x for x in notices)
-        res = {"k": k, "full_runtime": full, "large": large, "seconds": round(secs, 1), "uploaded": ok, "notices": notices[:3]}
+        res = {"k": k, "full_runtime": full, "large": large, "seconds": round(secs, 1), "uploaded": ok, "notices": notices[:3],
+               "connect_tries": fl.get("tries"), "connect_fails": fl.get("fails")}
         res.update(settle_and_check(k, k))
         results.append(res)
         print(json.dumps(res), flush=True)
-    print("connect failures retried:", len(CONNECT_FAILS), flush=True)
+    first_failed = sum(1 for r in results if (r.get("connect_fails") or 0) >= 1)
+    auto_ok = sum(1 for r in results if (r.get("connect_fails") or 0) >= 1 and r.get("uploaded"))
+    print("first-attempt connect failures: %d, automatic second attempts that worked: %d, final failures: %d" % (first_failed, auto_ok, sum(1 for r in results if not r.get("uploaded"))), flush=True)
     good = sum(1 for r in results if r.get("uploaded") and r.get("program_has_marker") and r.get("runtime_equals_bundle") and r.get("started_marker") and not r.get("part_files"))
     print("RESULT uploads=%d good=%d failed=%d" % (len(results), good, len(results) - good), flush=True)
 

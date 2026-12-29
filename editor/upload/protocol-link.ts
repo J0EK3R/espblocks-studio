@@ -216,12 +216,20 @@ export abstract class ProtocolLink {
         this.disconnect();
     }
 
+    /** True while reconnect() loops: a transport must not add retries of its own then (the loop is the retry). */
+    protected reconnecting = false;
+
     /** Re-opens the connection after the board restarted; retries until `ms` have passed. */
     async reconnect(ms: number): Promise<void> {
         const end = Date.now() + ms;
         let last: unknown = null;
-        while (Date.now() < end) {
-            try { await this.connect(); return; } catch (e) { last = e; await new Promise(r => setTimeout(r, 700)); }
+        this.reconnecting = true;
+        try {
+            while (Date.now() < end) {
+                try { await this.connect(); return; } catch (e) { last = e; await new Promise(r => setTimeout(r, 700)); }
+            }
+        } finally {
+            this.reconnecting = false;
         }
         throw last instanceof Error ? last : new BleError("The board did not come back.");
     }

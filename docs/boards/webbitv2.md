@@ -30,7 +30,7 @@ two buttons, buzzer, two light sensors and touch pads. No OLED, no motion sensor
 ### The free RAM is not comparable with the ESP32 boards
 
 On the iot:bit and the Fox:bit the MicroPython heap is internal RAM (161 KB free after boot, 126 KB with the runtime). On this board the heap lives in
-the **2 MB PSRAM**: 2013 KB free after boot, 1977 KB (1.9 MB) with the runtime loaded (`runtime/bench/heap.py`). It is 15 times more room,
+the **2 MB PSRAM**: 2013 KB free after boot, 1977 KB (1.9 MB) with the runtime loaded (`runtime/bench/heap.py`). It is about 16 times more room,
 but PSRAM is slower than internal RAM. The speed score of this board (**89**, iot:bit = 100) includes that effect. Compared with the iot:bit
 the integer kernel needs 4 % less time and the method-call kernel 8 % less, the float kernel 6 % more, and the list / dict / string kernel, which
 moves the most data, 1.7 times as long. The geometric mean of the four is 89.

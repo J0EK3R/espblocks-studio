@@ -20,6 +20,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const MICROPYTHON = process.env.MICROPYTHON || path.join(os.homedir(), "tools/micropython-v1.29.0/bin/micropython");
 const PROGRAM = 'basic.showString("Hi")\n';
 const IGNORED = [/Permissions policy violation: unload/];
+const SHOTS = process.env.ESP_SHOTS;                                 // directory for screenshots (optional)
+const HC = JSON.stringify({ espblocks: "pxt-high-contrast" });          // stored theme preference of PXT: high contrast
 const MAC_A = "a1b2c3d4e5f6", MAC_B = "a1b2c3d4e5f7", MAC_C = "a1b2c3d4e5f8";
 const base = mac => "espblocks/1a2b3c4d/" + mac;
 
@@ -49,9 +51,9 @@ const SERIAL_FAKE = () => {
     Object.defineProperty(navigator, "serial", { value: { getPorts: async () => [port], requestPort: async () => port }, configurable: true });
 };
 
-/** Opens the editor. opts: storage (localStorage presets), usbRoot (attach a MicroPython REPL). */
+/** Opens the editor. opts: storage (localStorage presets), usbRoot (attach a MicroPython REPL), viewport. */
 async function openEditor(opts = {}) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const page = await browser.newPage({ viewport: opts.viewport || { width: 1280, height: 800 } });
     page.errors = [];
     page.on("console", m => { if (m.type() === "error" && !IGNORED.some(r => r.test(m.text()))) page.errors.push(m.text()); });
     page.on("pageerror", e => { if (!/reading 'config'/.test(e.message)) page.errors.push("pageerror: " + e.message); });
@@ -177,4 +179,41 @@ test("several selected devices: one dialog with a state per device, the same pro
     assert.match(await page.locator("#esp-up-summary").textContent(), /2 of 3 uploaded, 1 failed/);
     assert.deepEqual(page.errors, []);
     await page.close();
+});
+
+test("the panel and the multi-upload dialog fit and are touch sized at 1000x475 and 390x844 in both themes", { timeout: 400000 }, async () => {
+    const sim = await boards([{ mac: MAC_A, name: "Desk 1" }, { mac: MAC_B, name: "Desk 2" }, { mac: MAC_C, name: "Desk 3" }]);
+    for (const [w, h] of [[1000, 475], [390, 844]]) {
+        for (const [theme, extra] of [["default", {}], ["contrast", { "espblocks/user-pref:colorThemeIds": HC }]]) {
+            const page = await openEditor({ storage: storageFor(sim, extra), viewport: { width: w, height: h } });
+            await clickHeader(page, "#esp-devices-button");
+            await page.waitForFunction(() => document.querySelectorAll("[id^=esp-dev-row-]").length === 3);
+            await page.locator("#esp-dev-sel-" + MAC_A).check();
+            await page.locator("#esp-dev-sel-" + MAC_B).check();
+            await page.waitForTimeout(300);
+            // nothing sticks out of the window and every button / checkbox is big enough for a finger (>= 36 px high)
+            const bad = await page.evaluate(() => {
+                const out = [];
+                const box = document.querySelector("#esp-dev-panel > div").getBoundingClientRect();
+                if (box.left < 0 || box.right > innerWidth) out.push("panel outside the window " + JSON.stringify(box));
+                for (const e of document.querySelectorAll("#esp-dev-panel button, #esp-dev-panel select, #esp-dev-panel input")) {
+                    const r = e.getBoundingClientRect();
+                    if (r.height < 24 || (e.tagName !== "INPUT" && r.height < 36)) out.push(`${e.id} is ${Math.round(r.height)} px high`);
+                    if (r.right > box.right + 1 || r.left < box.left - 1) out.push(e.id + " sticks out of the panel");
+                }
+                return out;
+            });
+            assert.deepEqual(bad, [], `${w}x${h} ${theme}`);
+            if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `devices-${w}x${h}-${theme}.png`) });
+            await page.locator("#esp-dev-upload").click();
+            await page.waitForSelector("#esp-up-list");
+            await page.waitForFunction(() => document.querySelectorAll("[id^=esp-up-status-]").length === 2);
+            await page.waitForFunction(() => [...document.querySelectorAll("[id^=esp-up-status-]")].every(e => /^done|^failed/.test(e.textContent)), null, { timeout: 200000 });
+            if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `upload-${w}x${h}-${theme}.png`) });
+            const wide = await page.evaluate(() => { const r = document.querySelector("#esp-up > div").getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; });
+            assert.equal(wide, false, `upload dialog fits at ${w}x${h}`);
+            assert.deepEqual(page.errors, []);
+            await page.close();
+        }
+    }
 });

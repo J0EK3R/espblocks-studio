@@ -100,7 +100,8 @@ export class DeviceStore {
 
     /** All devices, newest sighting first. */
     list(): Device[] {
-        return [...this.devices].sort((a, b) => b.lastSeen - a.lastSeen || a.id.localeCompare(b.id));
+        // by name, not by last seen: rows must not jump under a finger while the list refreshes
+        return [...this.devices].sort((a, b) => this.displayName(a).localeCompare(this.displayName(b), undefined, { numeric: true }) || a.id.localeCompare(b.id));
     }
 
     /** The device with this id. */

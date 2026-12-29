@@ -69,12 +69,12 @@ export function openDevicesPanel(host: DevicesHost): void {
     if (panelOpen) return;
     panelOpen = true;
     const note = el("p", "color:#7a4a00;min-height:1.3em;margin:6px 0", { id: "esp-dev-note" });
-    const table = el("div", "overflow:auto;max-height:55vh", { id: "esp-dev-table" });
-    const refresh = el("button", BTN_CSS, { id: "esp-dev-refresh", textContent: "Refresh" });
-    const all = el("button", BTN_CSS + ";background:#555", { id: "esp-dev-all", textContent: "Select all online" });
-    const upload = el("button", BTN_CSS + ";background:#c0561a", { id: "esp-dev-upload", textContent: "Upload to selected" });
-    const close = el("button", BTN_CSS + ";background:#777", { id: "esp-dev-close", textContent: "Close" });
-    const box = el("div", BOX_CSS + ";width:880px", {}, el("h3", "margin:0 0 6px", { textContent: "Devices" }), table, note,
+    const table = el("div", "overflow:auto;flex:1 1 auto;min-height:0", { id: "esp-dev-table" });
+    const refresh = el("button", BTN_CSS + ";min-height:40px", { id: "esp-dev-refresh", textContent: "Refresh" });
+    const all = el("button", BTN_CSS + ";background:#555;min-height:40px", { id: "esp-dev-all", textContent: "Select all online" });
+    const upload = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-dev-upload", textContent: "Upload to selected" });
+    const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-dev-close", textContent: "Close" });
+    const box = el("div", BOX_CSS + ";width:880px;box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {}, el("h3", "margin:0 0 6px", { textContent: "Devices" }), table, note,
         el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px", {}, refresh, all, upload, close));
     const remove = modal("esp-dev-panel", box);
     const unsubscribe = host.store.onChange(draw);
@@ -95,16 +95,16 @@ export function openDevicesPanel(host: DevicesHost): void {
     /** One row of the table. */
     function row(d: Device): HTMLElement {
         const store = host.store;
-        const sel = el("input", "", { id: "esp-dev-sel-" + d.id, type: "checkbox", checked: store.selected().includes(d.id) });
+        const sel = el("input", "width:24px;height:24px;flex:none", { id: "esp-dev-sel-" + d.id, type: "checkbox", checked: store.selected().includes(d.id) });
         sel.addEventListener("change", () => store.toggle(d.id, (sel as HTMLInputElement).checked));
         const differs = !!d.fw && !!host.runtimeVersion && d.fw !== host.runtimeVersion;
         const fw = el("span", differs ? "color:#a05a00" : "", { id: "esp-dev-fw-" + d.id, textContent: d.fw ? d.fw.slice(0, 8) + (differs ? " \u26A0" : "") : "?",
             title: differs ? "The runtime on this board differs from the editor's: the next upload updates it." : d.fw ? "runtime is current" : "runtime version not reported" });
-        const rename = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-rename-" + d.id, textContent: "Rename" });
-        const consoleBtn = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-console-" + d.id, textContent: "Console" });
-        const restartBtn = el("button", BTN_CSS + ";background:#555;padding:2px 8px", { id: "esp-dev-restart-" + d.id, textContent: "Restart" });
-        const removeBtn = el("button", BTN_CSS + ";background:#a02020;padding:2px 8px", { id: "esp-dev-remove-" + d.id, textContent: "Remove" });
-        const pin = el("select", "font-size:12px", { id: "esp-dev-pin-" + d.id, title: "Transport for uploads" },
+        const rename = el("button", BTN_CSS + ";background:#555;padding:8px 12px;min-height:38px", { id: "esp-dev-rename-" + d.id, textContent: "Rename" });
+        const consoleBtn = el("button", BTN_CSS + ";background:#555;padding:8px 12px;min-height:38px", { id: "esp-dev-console-" + d.id, textContent: "Console" });
+        const restartBtn = el("button", BTN_CSS + ";background:#555;padding:8px 12px;min-height:38px", { id: "esp-dev-restart-" + d.id, textContent: "Restart" });
+        const removeBtn = el("button", BTN_CSS + ";background:#a02020;padding:8px 12px;min-height:38px", { id: "esp-dev-remove-" + d.id, textContent: "Remove" });
+        const pin = el("select", "font-size:14px;min-height:36px", { id: "esp-dev-pin-" + d.id, title: "Transport for uploads" },
             el("option", "", { value: "", textContent: "auto" }),
             ...TRANSPORT_ORDER.filter(t => d.transports[t]).map(t => el("option", "", { value: t, textContent: TRANSPORT_NAMES[t], selected: d.preferred === t })));
         pin.addEventListener("change", () => store.prefer(d.id, ((pin as HTMLSelectElement).value || null) as TransportId | null));
@@ -115,11 +115,13 @@ export function openDevicesPanel(host: DevicesHost): void {
         consoleBtn.addEventListener("click", () => { note.textContent = ""; host.openConsole(d).catch(e => { note.textContent = host.explain(e); }); });
         restartBtn.addEventListener("click", () => { note.textContent = ""; host.restart(d).catch(e => { note.textContent = host.explain(e); }); });
         removeBtn.addEventListener("click", async () => { if (await host.confirm(`Remove ${store.displayName(d)} from the list? It reappears when it is seen again.`)) store.remove(d.id); });
-        const cells = [sel, el("span", "font-weight:bold", { id: "esp-dev-name-" + d.id, textContent: store.displayName(d) }), d.boardTitle || "?", statusCell(host, d),
-            el("span", "", { id: "esp-dev-seen-" + d.id, textContent: ago(d.lastSeen, Date.now()) }), fw, badges(d), pin];
-        const r = el("div", "display:grid;grid-template-columns:24px 1.4fr 1fr 90px 90px 90px 1.4fr 70px auto;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid #ddd", { id: "esp-dev-row-" + d.id });
-        for (const c of cells) r.append(typeof c === "string" ? el("span", "", { textContent: c }) : c);
-        r.append(el("span", "display:flex;gap:3px", {}, rename, consoleBtn, restartBtn, removeBtn));
+        // a card per device that wraps: a line of identity and state, a line of details and the actions (works from 390 px wide)
+        const head = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px", {}, sel,
+            el("span", "font-weight:bold;font-size:15px", { id: "esp-dev-name-" + d.id, textContent: store.displayName(d) }), statusCell(host, d));
+        const details = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;color:#444", {},
+            el("span", "", { textContent: d.boardTitle || "?" }), el("span", "", { id: "esp-dev-seen-" + d.id, textContent: ago(d.lastSeen, Date.now()) }), fw, badges(d), pin);
+        const actions = el("div", "display:flex;flex-wrap:wrap;gap:6px", {}, rename, consoleBtn, restartBtn, removeBtn);
+        const r = el("div", "display:flex;flex-direction:column;gap:6px;padding:8px 0;border-bottom:1px solid #ddd", { id: "esp-dev-row-" + d.id }, head, details, actions);
         return r;
     }
 
@@ -166,10 +168,10 @@ export interface UploadDialog {
 export function openUploadDialog(title: string, initial: UploadState[]): UploadDialog {
     const rows = new Map<string, HTMLElement>();
     const summary = el("p", "font-weight:bold;min-height:1.3em", { id: "esp-up-summary" });
-    const list = el("div", "max-height:55vh;overflow:auto", { id: "esp-up-list" });
-    const retry = el("button", BTN_CSS + ";background:#c0561a", { id: "esp-up-retry", textContent: "Retry failed", hidden: true });
-    const close = el("button", BTN_CSS + ";background:#777", { id: "esp-up-close", textContent: "Close" });
-    const box = el("div", BOX_CSS + ";width:760px", {}, el("h3", "margin:0 0 6px", { textContent: title }), summary, list,
+    const list = el("div", "overflow:auto;flex:1 1 auto;min-height:0", { id: "esp-up-list" });
+    const retry = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-up-retry", textContent: "Retry failed", hidden: true });
+    const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-up-close", textContent: "Close" });
+    const box = el("div", BOX_CSS + ";width:760px;box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {}, el("h3", "margin:0 0 6px", { textContent: title }), summary, list,
         el("div", "display:flex;gap:8px;margin-top:8px", {}, retry, close));
     const remove = modal("esp-up", box);
     let retryFn: (() => void) | null = null;
@@ -186,7 +188,7 @@ export function openUploadDialog(title: string, initial: UploadState[]): UploadD
                 list.append(r);
             }
             const logBox = el("pre", "display:none;max-height:140px;overflow:auto;background:#10181c;color:#cfe8e4;font:11px monospace;margin:4px 0 0;padding:4px", { id: "esp-up-log-" + s.deviceId, textContent: s.log.join("\n") });
-            const logBtn = el("button", BTN_CSS + ";background:#555;padding:1px 6px;margin-left:6px", { textContent: "log" });
+            const logBtn = el("button", BTN_CSS + ";background:#555;padding:6px 10px;margin-left:6px", { textContent: "log" });
             logBtn.addEventListener("click", () => { logBox.style.display = logBox.style.display === "none" ? "block" : "none"; });
             const wasOpen = (r.querySelector("pre") as HTMLElement | null)?.style.display === "block";
             if (wasOpen) logBox.style.display = "block";
@@ -207,7 +209,7 @@ export function openUploadDialog(title: string, initial: UploadState[]): UploadD
         close: () => remove(),
         waitClick(deviceId, label) {
             return new Promise<void>(resolve => {
-                const b = el("button", BTN_CSS + ";margin-left:8px", { id: "esp-up-choose-" + deviceId, textContent: label });
+                const b = el("button", BTN_CSS + ";margin-left:8px;min-height:40px", { id: "esp-up-choose-" + deviceId, textContent: label });
                 b.addEventListener("click", () => { b.remove(); resolve(); });
                 rows.get(deviceId)?.append(b);
             });

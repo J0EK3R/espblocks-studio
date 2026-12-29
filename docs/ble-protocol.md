@@ -29,7 +29,7 @@ Host writes are at most `maxFrame` bytes (= ATT MTU - 3, reported in the HELLO r
 
 | Command | Payload | Reply | Needs auth |
 | --- | --- | --- | --- |
-| `0x01 HELLO` | - | `0x81` proto u8 (=1), maxFrame u16, nonce 16 bytes, authRequired u8, freeMem u32, then three strings (u8 length + UTF-8): runtime version, board id, salt | no |
+| `0x01 HELLO` | - | `0x81` proto u8 (=1), maxFrame u16, nonce 16 bytes, authRequired u8, freeMem u32, then four strings (u8 length + UTF-8): runtime version, board table name, salt, factory id (12 hex digits of the chip's MAC, task 224; a runtime without the field ends after the salt, the editor then reads an empty id) | no |
 | `0x02 AUTH` | HMAC-SHA256(key = pinKey, message = nonce), 32 bytes | `0x82` status u8 (1 ok, 0 wrong), attemptsLeft u8 | no |
 | `0x10 BEGIN` | - | `0x90`; stops the running program | yes |
 | `0x11 MKDIR` | path | `0x91`; creates the directory and its parents | yes |

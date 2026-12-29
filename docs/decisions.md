@@ -138,3 +138,19 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
   chooser into a message about data cable, OTG adapter / OTG setting and other apps holding the board.
 * **Header.** The header buttons are laid out by `editor/header-bar.ts` (task 212: free gaps around PXT's toggle, "Device" menu on small
   screens); this task only keeps its 40 px touch targets for the editor's own dialogs on touch screens (`installTouchStyles`).
+
+## D10 Device list and upload to several boards (task 224)
+
+* **Identity = factory MAC.** A board is one list entry whatever transport sees it: 12 lower case hex digits of `machine.unique_id()`.
+  WiFi presence and radio beacons already carried it; Bluetooth reports it as a fourth string of the HELLO reply (older runtimes:
+  matched by the default name `ESPBlocks-XXXX` = last four digits until a connection reveals the id); USB reads it once when the raw
+  REPL is entered and ties it to the port (vendor / product id + position among equal ports).
+* **Registry** in `localStorage` `espblocks.devices.v1` (`editor/devices/device-store.ts`): name, alias, board type, runtime version,
+  last seen, per-transport state, selection. No PIN, access code, key or broker password is ever stored there; those stay in their own stores.
+* **Rename is a local alias** (this browser only); the board keeps its own name.
+* **Listing is automatic:** every board of the user's channel and access code appears (foreign boards never pass the authentication).
+* **Transport order** for uploads: WiFi, radio, Bluetooth, USB; the user can pin one per device. A single Download never falls back silently;
+  the multi-upload tries the next transport once.
+* **Concurrency** (`TRANSPORT_LIMITS`): WiFi up to 4 uploads at once; radio, Bluetooth and USB one after the other (one stick; the browser
+  asks for each Bluetooth device / USB port). Lanes of different transports run at the same time. A failure is isolated per device.
+* **An outdated runtime is a hint, not an error:** the uploader updates it with the next upload.

@@ -21,7 +21,8 @@ Works on iot:bit, Matrix-bit, Web-bit V2 and Fox:bit. Chrome, Edge or Firefox (n
    board over USB, enter the WiFi name and password and press **Enable WiFi upload on this board (USB)**. The board stores the
    WiFi password and the master key (never the access code) in `/mqtt.json`. The password can only be written and removed over USB.
 4. The board joins the WiFi and shows up on the broker. Press **Download**, choose *WiFi (MQTT broker)*. With one board online it
-   is taken at once, with several you pick one.
+   is taken at once, with several you pick one. The **Devices** list (`docs/devices.md`) lists all your boards and lets you
+   choose one or several as the upload target.
 
 ## What happens
 

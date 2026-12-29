@@ -70,7 +70,7 @@ function injectStyle(): void {
     const css = `
 #esp-header-bar{position:fixed;z-index:1000;display:flex;align-items:center;gap:${SPACING}px;box-sizing:border-box;white-space:nowrap}
 #esp-header-items{display:flex;align-items:center;gap:${SPACING}px}
-.esp-hb-item,#esp-header-menu-button{padding:6px 10px;border-radius:4px;border:0;color:#fff;font:bold 12px sans-serif;cursor:pointer;white-space:nowrap}
+.esp-hb-item,#esp-header-menu-button{padding:6px 8px;border-radius:4px;border:0;color:#fff;font:bold 12px sans-serif;cursor:pointer;white-space:nowrap}
 .esp-hb-item[hidden]{display:none!important}
 #esp-header-menu-button.esp-hb-marked{box-shadow:inset 0 -4px 0 #ff8a3d}
 #esp-header-menu-button{display:none;background:#37474f;min-width:36px;min-height:32px}

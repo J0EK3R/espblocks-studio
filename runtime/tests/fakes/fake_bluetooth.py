@@ -24,6 +24,7 @@ class BLE:
         self.notifications = []       # (conn, handle, bytes)
         self.advertising = []         # (interval_us, adv_data, resp_data)
         self.notify_failures = 0      # next N gatts_notify calls raise OSError
+        self.unanswered_writes = 0    # writes whose handler reset the chip before the write response
         BLE.instances.append(self)
 
     def active(self, on=None):
@@ -66,6 +67,16 @@ class BLE:
         self.handler(event, data)
 
     def write(self, handle, data):
-        """Simulates the central writing `data` to a characteristic (append mode buffer)."""
+        """Simulates the central writing `data` to a characteristic (append mode buffer).
+
+        Like the real ESP32 stack the IRQ handler runs synchronously and the ATT write response is sent only after it returned.
+        Returns True when the write was answered, False when the chip was reset inside the handler (the link died first: a
+        browser then fails the write with "NetworkError", task 232). Unanswered writes are counted in `unanswered_writes`."""
+        import fake_machine
+        resets_before = len(fake_machine._resets)
         self.read_buffer[handle] = self.read_buffer.get(handle, b"") + bytes(data)
         self.fire(3, (1, handle))
+        answered = len(fake_machine._resets) == resets_before
+        if not answered:
+            self.unanswered_writes += 1
+        return answered

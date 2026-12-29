@@ -31,3 +31,9 @@ Only runs when both `ESPB_HW_MOTOR` (M1..M4) and `ESPB_HW_SERVO` (S1..S8) are se
 timestamps next to the step markers in `results.jsonl` (INFO, judged by a person; the camera lags 2-3 s). The sequence ends with all 16 PCA9685
 channels written to (0, 0) over raw I2C, also after an error. Example:
 `ESPB_HW_MOTOR=M1 ESPB_HW_SERVO=S1 ESPB_HW_MOTOR_CAMERA_URL=http://<camera>/snapshot.jpg test/hardware/run.sh motors`
+
+## Bluetooth campaign (task 232)
+`ble_campaign.py` (stages `uploads N`, `wrongpin`, `interrupt`, `status`) drives the real editor in Chromium with the browser's own Web Bluetooth
+(chooser answered over CDP, `devices_bench.py blereal` is the single-shot variant) against a board that has Bluetooth upload on with a bench PIN.
+After every upload it reads the board over USB (mpremote `resume`, never a soft reset) and compares program and runtime with the build. Needs the
+site and `runtime-bundle.json` next to it (`ESPB_HW_SITE`), `ESPB_HW_BLEPIN`, and `ESPB_HW_BLENAME` when several boards are in range.

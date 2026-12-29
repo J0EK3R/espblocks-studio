@@ -131,7 +131,14 @@ class BleBridge:
         """The link is a byte stream: writes are cut to the ATT payload (BlueZ here does not negotiate a bigger MTU like Chrome)."""
         step = 20
         for i in range(0, len(data), step):
-            await self.client.write_gatt_char("e5b10001-5b1e-4b6b-9a52-6573706c6f61", bytes(data[i:i + step]), response=True)
+            self.nwrites = getattr(self, "nwrites", 0) + 1
+            if os.environ.get("ESPB_HW_BLETRACE"):
+                print("%.3f write #%d frame=%d piece=%d type=%02x" % (time.time() % 1000, self.nwrites, len(data), len(data[i:i + step]), data[2] if len(data) > 2 else 0), flush=True)
+            try:
+                await self.client.write_gatt_char("e5b10001-5b1e-4b6b-9a52-6573706c6f61", bytes(data[i:i + step]), response=True)
+            except Exception as e:
+                print("WRITE FAILED #%d (frame of %d bytes, offset %d, type %02x): %r" % (self.nwrites, len(data), i, data[2] if len(data) > 2 else 0, e), flush=True)
+                raise
 
     async def notify(self):
         async def cb(_c, data):
@@ -215,9 +222,33 @@ class Bridge:
                 s.close()
 
 
-async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800), ble=False):
+async def auto_choose_ble(ctx, page):
+    """Answers the browser's Bluetooth chooser over the DevTools protocol: the first device named ESPBlocks-* is selected.
+
+    The chooser lists devices while the scan runs, so the prompt event arrives several times; it is answered as soon as a board is in it."""
+    cdp = await ctx.new_cdp_session(page)
+    await cdp.send("DeviceAccess.enable")
+
+    chosen = set()
+
+    async def choose(prompt_id, device_id):
+        # a board selected the instant it appears fails to connect (the browser's scan has not settled): wait, like a person would
+        await asyncio.sleep(3)
+        await cdp.send("DeviceAccess.selectPrompt", {"id": prompt_id, "deviceId": device_id})
+
+    def on_prompt(ev):
+        for d in ev["devices"]:
+            if d["name"].startswith(os.environ.get("ESPB_HW_BLENAME") or "ESPBlocks-") and ev["id"] not in chosen:
+                chosen.add(ev["id"])
+                asyncio.ensure_future(choose(ev["id"], d["id"]))
+                return
+    cdp.on("DeviceAccess.deviceRequestPrompted", on_prompt)
+
+
+async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800), ble=False, program='basic.showString("224")\n'):
     """A page with the editor, a new project and the serial bridge (None = no ports)."""
-    browser = await pw.chromium.launch(channel="chromium")
+    # ble == "real": the browser's own Web Bluetooth (BlueZ), the chooser is answered over CDP; ble == True: the bleak bridge
+    browser = await pw.chromium.launch(channel="chromium", args=["--enable-web-bluetooth", "--enable-experimental-web-platform-features"] if ble == "real" else [])
     ctx = await browser.new_context(viewport={"width": viewport[0], "height": viewport[1]})
     page = await ctx.new_page()
     page.errors = []
@@ -227,7 +258,16 @@ async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800)
     if bridge_boards:
         bridge = Bridge(bridge_boards, asyncio.get_event_loop())
         await bridge.attach(page)
-    if ble:
+    if ble == "real":
+        await auto_choose_ble(ctx, page)
+        if os.environ.get("ESPB_HW_BLETRACE"):       # shows why a GATT call fails (the editor only prints a friendly text)
+            await page.add_init_script("""(() => { const t0 = performance.now(); const wrap = (cls, names) => { if (!window[cls]) return; for (const n of names) {
+                const f = window[cls].prototype[n]; window[cls].prototype[n] = async function (...a) { const len = a[0] && a[0].byteLength;
+                  try { const r = await f.apply(this, a); console.error('BLE ' + cls + '.' + n + ' ok ' + (len === undefined ? '' : len + 'B ') + Math.round(performance.now() - t0) + 'ms'); return r; }
+                  catch (e) { console.error('BLE ' + cls + '.' + n + ' FAILED ' + (len === undefined ? '' : len + 'B ') + Math.round(performance.now() - t0) + 'ms ' + e.name + ': ' + e.message); throw e; } }; } };
+              wrap('BluetoothRemoteGATTServer', ['connect']); wrap('BluetoothRemoteGATTService', ['getCharacteristic']);
+              wrap('BluetoothRemoteGATTCharacteristic', ['startNotifications', 'writeValueWithResponse']); })();""")
+    elif ble:
         await BleBridge(asyncio.get_event_loop()).attach(page)
     storage = dict(storage, **{"espblocks.board": board_id})
     await page.add_init_script("try { const s = %s; for (const k in s) localStorage.setItem(k, s[k]); } catch (e) {}" % json.dumps(storage))
@@ -238,7 +278,7 @@ async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800)
     await page.wait_for_timeout(2500)
     await page.locator(".javascript-menuitem").first.click()
     await page.wait_for_function("window.monaco && monaco.editor.getModels().some(m => /main\\.ts/.test(m.uri.toString()))")
-    await page.evaluate("c => monaco.editor.getModels().find(m => /main\\.ts/.test(m.uri.toString())).setValue(c)", 'basic.showString("224")\n')
+    await page.evaluate("c => monaco.editor.getModels().find(m => /main\\.ts/.test(m.uri.toString())).setValue(c)", program)
     await page.wait_for_timeout(4000)
     return browser, page, bridge
 
@@ -396,7 +436,7 @@ async def stage_panel(pw, upload=True, shots=True):
             print(hwlib.scrub(await page.locator("#esp-up-summary").inner_text()))
             if shots:
                 await page.screenshot(path=os.path.join(OUT, "shots", "upload.png"))
-        print("page errors:", page.errors[:5])
+        print("page log:\n" + "\n".join(e for e in page.errors if e.startswith("BLE")))
     finally:
         bridge.shutdown()
         await browser.close()
@@ -486,10 +526,10 @@ async def stage_ble(pw):
         await browser.close()
 
 
-async def stage_bleup(pw):
+async def stage_bleup(pw, real=False):
     """Bluetooth upload to an already BLE-enabled Fox:bit with the PIN in $ESPB_HW_BLEPIN (bench PIN, never printed)."""
     storage = {"espblocks.ble.pending": os.environ["ESPB_HW_BLEPIN"], "espblocks.connection": "ble", "espblocks.ble.ESPBlocks-119C": os.environ["ESPB_HW_BLEPIN"]}
-    browser, page, bridge = await open_editor(pw, None, "foxbit", storage, ble=True)
+    browser, page, bridge = await open_editor(pw, None, "foxbit", storage, ble="real" if real else True)
     try:
         for round_ in (1, 2):
             await page.evaluate("window.__espNotices = []")
@@ -497,6 +537,8 @@ async def stage_bleup(pw):
             await page.locator(".download-button:visible").first.click()
             await page.wait_for_function("() => (window.__espNotices || []).some(n => /uploaded|fail|could not|error/i.test(n))", timeout=400000)
             print("BLE upload %d after %.1f s: %s" % (round_, time.time() - t0, [hwlib.scrub(n)[:200] for n in await page.evaluate("window.__espNotices")]))
+        if page.errors and os.environ.get("ESPB_HW_BLETRACE"):
+            print("page log:\n" + "\n".join(e for e in page.errors if e.startswith("BLE")))
     finally:
         await browser.close()
 
@@ -510,6 +552,8 @@ async def main():
                 await stage_enable(pw, sys.argv[2:] or None)
             elif stage == "bleup":
                 await stage_bleup(pw)
+            elif stage == "blereal":
+                await stage_bleup(pw, real=True)
             elif stage == "ble":
                 await stage_ble(pw)
             elif stage == "usbmismatch":

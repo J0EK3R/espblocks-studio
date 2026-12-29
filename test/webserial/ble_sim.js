@@ -3,6 +3,8 @@
 // SimBoard spawns test/webserial/ble_board_sim.py on a temp directory (the "flash"). fakeBluetooth()
 // returns a navigator.bluetooth look-alike for BleLink; the board "resets" (process exit) after FINISH
 // and is restarted with the same flash on the next gatt.connect(). Faults can be injected on writes.
+// A write settles only when the board answered it (after its handler returned) or fails when the board died first, as on a
+// real Bluetooth stack. opts.legacyReset starts boards that reset inside the write handler (runtimes before 0.13.1).
 "use strict";
 const { spawn } = require("child_process");
 const path = require("path");
@@ -16,23 +18,38 @@ function pinHash(salt, pin) { return crypto.createHash("sha256").update(salt + p
 
 /** One running board process. */
 class SimBoard {
-    constructor(flash, { salt = "0a0b", pin = "123456", board = "iotbit", mtu = 185 } = {}) {
+    constructor(flash, { salt = "0a0b", pin = "123456", board = "iotbit", mtu = 185, legacyReset = false } = {}) {
         this.flash = flash;
-        this.proc = spawn("python3", ["-I", SIM, RUNTIME, flash, pinHash(salt, pin), salt, board], { env: { ...process.env, SIM_MTU: String(mtu) } });
+        this.proc = spawn("python3", ["-I", SIM, RUNTIME, flash, pinHash(salt, pin), salt, board], { env: { ...process.env, SIM_MTU: String(mtu), ...(legacyReset ? { SIM_LEGACY_RESET: "1" } : {}) } });
         this.hooks = [];
         this.exited = false;
         this.onData = null;
         this.onExit = null;
         this.proc.stdout.on("data", d => this.onData && this.onData(new Uint8Array(d)));
+        this.pending = [];                  // writes the board has not answered yet (resolve / reject), oldest first
         this.proc.stderr.on("data", d => {
             for (const line of String(d).split("\n")) {
-                if (line.startsWith("HOOK ")) this.hooks.push(line.slice(5)); else if (line.trim()) process.stderr.write("[sim] " + line + "\n");
+                if (line.startsWith("HOOK ")) this.hooks.push(line.slice(5));
+                else if (line === "ACK") { const w = this.pending.shift(); if (w) w.resolve(); }
+                else if (line.trim()) process.stderr.write("[sim] " + line + "\n");
             }
         });
         this.proc.stdin.on("error", () => { /* the board was killed while a write was in flight */ });
-        this.proc.on("exit", () => { this.exited = true; if (this.onExit) this.onExit(); });
+        this.proc.on("exit", () => {
+            this.exited = true;
+            // like a real stack: a write that was not answered before the link dropped fails (Web Bluetooth: NetworkError)
+            for (const w of this.pending.splice(0)) w.reject(Object.assign(new Error("GATT Server is disconnected. Cannot perform GATT operations."), { name: "NetworkError" }));
+            if (this.onExit) this.onExit();
+        });
     }
-    write(bytes) { if (!this.exited && !this.proc.stdin.destroyed) this.proc.stdin.write(Buffer.from(bytes), () => { }); }
+    /** Writes to the RX characteristic; the promise settles like writeValueWithResponse: when the board answered, or rejects when it died first. */
+    write(bytes) {
+        return new Promise((resolve, reject) => {
+            if (this.exited || this.proc.stdin.destroyed) return reject(Object.assign(new Error("GATT Server is disconnected."), { name: "NetworkError" }));
+            this.pending.push({ resolve, reject });
+            this.proc.stdin.write(Buffer.from(bytes), () => { });
+        });
+    }
     kill() { try { this.proc.kill(); } catch (e) { /* gone */ } }
 }
 
@@ -82,7 +99,7 @@ function fakeBluetooth(flash, opts = {}) {
                                     const n = state.writes++;
                                     let bytes = new Uint8Array(data.buffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data);
                                     if (opts.mutateWrite) { const m = opts.mutateWrite(n, bytes); if (m === null) return; if (m) bytes = m; }
-                                    state.board.write(bytes);
+                                    await state.board.write(bytes);
                                 }
                             };
                         }

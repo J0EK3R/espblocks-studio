@@ -123,6 +123,49 @@ test("upload over Bluetooth: runtime + program arrive intact, board stops the pr
     r.dispose();
 });
 
+test("FINISH: the board answers the write BEFORE it resets, so the browser sees a successful write (task 232)", async () => {
+    // Regression: a board that reset the chip inside the write handler never answered the write; real Web Bluetooth then rejected
+    // it with "NetworkError" and every Bluetooth upload ended as "failed" although the files were on the board.
+    const r = rig();
+    const link = await r.make();
+    const store = new BleFileStore(link, r.getPin);
+    await store.begin();
+    await link.send(P.T.FINISH);                                         // must resolve: the write was answered
+    const reply = await link.take(f => f.type === P.replyOf(P.T.FINISH), "the FINISH reply");
+    assert.equal(reply.payload.length, 0);
+    assert.ok(await link.waitForDisconnect(5000), "the board resets a little later");
+    assert.deepEqual(r.state.boards[0].hooks, ["stop_program", "reset"]);
+    r.dispose();
+});
+
+test("a board with the old reset (inside the write handler) still finishes an upload: the reply is the proof", async () => {
+    const r = rig({ legacyReset: true });
+    const link = await r.make();
+    const store = new BleFileStore(link, r.getPin);
+    await store.begin();
+    // what the old runtime did to the browser: the write of FINISH fails with the link, after the reply was notified
+    await assert.rejects(link.send(P.T.FINISH), e => e.name === "NetworkError");
+    r.dispose();
+    const r2 = rig({ legacyReset: true });
+    const bundle = buildBundle();
+    const { logs, link: link2 } = await upload(r2, "basic.show_string('old')\n", bundle);
+    assert.ok(!link2.connected);
+    assert.match(fs.readFileSync(path.join(r2.flash, "program.py"), "utf8"), /old/);
+    assert.deepEqual(r2.state.boards[0].hooks, ["stop_program", "reset"]);
+    assert.ok(logs.includes("installing runtime library ..."));
+    r2.dispose();
+});
+
+test("a FINISH write that fails without any reply stays an error", async () => {
+    const r = rig({ mutateWrite: (n, bytes) => (bytes.length === 3 && bytes[2] === 0x20 ? null : undefined) });     // FINISH never reaches the board
+    const link = await r.make();
+    const store = new BleFileStore(link, r.getPin);
+    await store.begin();
+    link.timeoutMs = 500;
+    await assert.rejects(store.finish(), /Timeout/);
+    r.dispose();
+});
+
 test("second upload skips the runtime and only rewrites a changed program", async () => {
     const r = rig();
     const bundle = buildBundle();

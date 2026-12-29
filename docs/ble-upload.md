@@ -54,6 +54,13 @@ stays USB-only, and Bluetooth upload is switched on over USB once. The protocol 
 | Too many wrong PINs | Wait 60 seconds; or connect USB and enable again (new PIN) |
 | Firefox / Safari / Linux hints | see Requirements |
 | Upload failed ... connection was lost | The old program stays; just press Download again |
+| Upload failed at the very end ("NetworkError") with an editor before 0.13.1 | The files were on the board and it restarted; update the editor (0.13.1 and later also finish an upload with an old board) |
 
 BLE and WiFi share the ESP32 radio and about 40 KB of RAM; programs with many parallel tasks or MQTT may run out of
 memory with Bluetooth on. Switch it off if the console shows `MemoryError` (see `OPEN-POINTS.md`).
+
+## Measured on real boards (task 232, Raspberry Pi with Chromium and the Pi's Bluetooth adapter)
+
+The ATT round trip of one write with response is about 100 ms (connection interval of the bench adapter), so the time is set by the
+number of writes: a program upload with the runtime up to date takes about 13 s, a full runtime update (42 files) about 3 minutes.
+See `tasks/232-espblocks-ble-upload-fix/dev-notes.md` for the evidence and the campaign (`test/hardware/ble_campaign.py`).

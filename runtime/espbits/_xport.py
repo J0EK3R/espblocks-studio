@@ -22,15 +22,48 @@ STOP_WAIT_MS = 1000           # how long stop() waits for the service thread to 
 SERVICE_STACK = 16384         # stack of the service thread (bytes): the WiFi upload path is about 20 calls deep
 MAX_STEP_ERRORS = 10          # a transport whose step() raised this often in a row is switched off
 
+RESET_DELAY_MS = 300          # time between the FINISH reply and the hard reset (the reply must leave the radio first)
+
 # indirection the tests replace (attributes of built-in modules cannot be assigned on the MicroPython unix port)
 _sleep_ms = time.sleep_ms
 
 try:
     ticks_ms = time.ticks_ms
+    _ticks_diff = time.ticks_diff
+    _ticks_add = time.ticks_add
 except AttributeError:  # CPython
     def ticks_ms():
         """Milliseconds from a monotonic clock."""
         return int(time.monotonic() * 1000)
+
+    def _ticks_diff(a, b):
+        """a - b (CPython clocks do not wrap)."""
+        return a - b
+
+    def _ticks_add(a, b):
+        """a + b (CPython clocks do not wrap)."""
+        return a + b
+
+
+_reset_at = None              # ticks_ms() at which the service thread resets the board (None = no reset requested)
+
+
+def request_reset(delay_ms=RESET_DELAY_MS):
+    """Asks the service thread to reset the board `delay_ms` from now. Returns False when no service thread is running
+    (the caller then resets itself). The reset itself is done by Runner.step_all(), never inside a radio's event handler."""
+    global _reset_at
+    if _runner is None or not _runner.running:
+        return False
+    _reset_at = _ticks_add(ticks_ms(), delay_ms)
+    return True
+
+
+def _reset_if_due(now):
+    """Resets the board when a requested reset is due (a reset that was never requested never happens)."""
+    global _reset_at
+    if _reset_at is not None and _ticks_diff(now, _reset_at) >= 0:
+        _reset_at = None
+        machine.reset()
 
 
 class Transport:
@@ -78,9 +111,16 @@ class Hooks:
         _sched.request_stop()
 
     def reset(self):
-        """FINISH: hard reset shortly after the reply left the radio."""
-        _sleep_ms(300)
-        machine.reset()
+        """FINISH: hard reset shortly after the reply left the radio.
+
+        With the service thread running the reset is only SCHEDULED (see request_reset) and the caller returns at once. The
+        Bluetooth stack of the ESP32 runs the GATT write handler synchronously and sends the ATT write response only when the
+        handler has returned: a handler that sleeps and then resets the chip never answers the write, the central sees a
+        failed write (Web Bluetooth "NetworkError", task 232) although the upload worked. Without a service thread (unit
+        tests, direct use) the old blocking path is kept."""
+        if not request_reset():
+            _sleep_ms(RESET_DELAY_MS)
+            machine.reset()
 
     def free_mem(self):
         """Free heap in bytes."""
@@ -241,6 +281,7 @@ class Runner:
     def step_all(self):
         """One round over all transports (also used directly by the tests)."""
         now = ticks_ms()
+        _reset_if_due(now)           # requested by FINISH; here, outside any event handler, so the write was answered long ago
         for t in list(self.transports):
             try:
                 t.step(now)

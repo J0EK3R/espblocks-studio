@@ -250,3 +250,49 @@ def test_a_failing_transport_does_not_stop_the_others():
         f.write('{"enabled": true, "board": "iotbit"}')
     started = _xport.start_all(root, threaded=False)
     assert [t.name for t in started] == ["ble"]
+
+
+def _rig_with_service_thread(root):
+    """The BLE service plus a Runner that counts as running but has no thread: the test calls step_all() itself."""
+    from espbits import _xport
+    svc = _start(root)
+    ble = fake_bluetooth.BLE.instances[0]
+    _xport._runner = _xport.Runner([svc])
+    _xport._runner.running = True
+    return _xport, svc, ble
+
+
+def test_finish_is_answered_before_the_chip_resets():
+    """Task 232 regression: the real stack answers a write only after its handler returned, so the handler must not reset the
+    chip. FINISH therefore only schedules the reset; the service thread does it 300 ms later."""
+    import fake_machine
+    _ble, root = _setup({})
+    _xport, svc, ble = _rig_with_service_thread(root)
+    ble.fire(1, (1, 0, b"\x00" * 6))
+    _login(ble, svc.rx)
+    assert ble.write(svc.rx, _frame(0x20)) is True                 # the write response was sent
+    assert _stream(ble) == _frame(0xA0) and fake_machine._resets == []
+    now = _xport.ticks_ms()
+    _xport.ticks_ms = lambda: now + 100
+    _xport._runner.step_all()
+    assert fake_machine._resets == []                              # not yet: the reply needs time to leave the radio
+    _xport.ticks_ms = lambda: now + _xport.RESET_DELAY_MS + 50
+    _xport._runner.step_all()
+    assert fake_machine._resets == [1] and ble.unanswered_writes == 0
+    _xport._runner.step_all()
+    assert fake_machine._resets == [1]                             # only once
+
+
+def test_finish_without_a_service_thread_resets_in_place():
+    """No thread (direct use): the old blocking path stays, nothing is lost."""
+    import fake_machine
+    _ble, root = _setup({})
+    svc = _start(root)
+    ble = fake_bluetooth.BLE.instances[0]
+    from espbits import _xport
+    slept = []
+    _xport._sleep_ms = slept.append
+    ble.fire(1, (1, 0, b"\x00" * 6))
+    _login(ble, svc.rx)
+    assert ble.write(svc.rx, _frame(0x20)) is False                # reset inside the handler = unanswered write on a real stack
+    assert slept == [_xport.RESET_DELAY_MS] and fake_machine._resets == [1]

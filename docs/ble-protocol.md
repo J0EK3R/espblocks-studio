@@ -38,7 +38,7 @@ Host writes are at most `maxFrame` bytes (= ATT MTU - 3, reported in the HELLO r
 | `0x14 FILE_END` | - | `0x94`; size and SHA-256 are checked, `.part` is renamed to the final path | yes |
 | `0x15 READ` | path | `0x95` up to 256 bytes of the file | yes |
 | `0x16 STAT` | path | `0x96` exists u8, size u32, sha256 32 bytes (zeros when missing) | yes |
-| `0x20 FINISH` | - | `0xA0`; the board resets about 300 ms later | yes |
+| `0x20 FINISH` | - | `0xA0`; the board resets about 300 ms later (see Restart) | yes |
 | `0x21 STOP` | - | `0xA1`; asks the program to stop (Ctrl-C) | yes |
 | `0x30 PING` | - | `0xB0` | no |
 
@@ -82,3 +82,19 @@ and everything below `/lib/espbits/`. `/ble.json` can never be written or read o
 Every file is written to `<path>.part` and renamed after the size and SHA-256 check; the `VERSION` file of the runtime
 is written last. A disconnect (or 30 s without a frame during a transfer, checked on the next frame) deletes the open
 `.part` file. A cut link therefore leaves the old consistent state, and the next upload simply repeats.
+
+## Restart (FINISH) and the ATT write response
+
+On the ESP32 the Bluetooth stack calls the GATT write handler of the board synchronously and sends the ATT **write response only
+after the handler returned** (measured on a Fox:bit, task 232: a handler that sleeps 500 ms makes the write take 585 ms). The
+reply of a command is notified from inside the handler, the write response comes after it.
+
+* Runtime 0.13.1 and later: `FINISH` only *schedules* the reset (`_xport.request_reset`); the service thread resets the chip
+  300 ms later, outside the handler. The write is answered at once and the reply `0xA0` follows. Transports without a service
+  thread (unit tests) keep the blocking reset.
+* Older runtimes slept 300 ms and reset inside the handler. The reply `0xA0` was notified, but the link died before the write was
+  answered, so a browser rejected the write of `FINISH` (Web Bluetooth `NetworkError: GATT Server is disconnected`) although the
+  upload was complete. Editor 0.13.1 treats that as success when the `0xA0` reply arrived (`LinkFileStore.finish`), so an old board
+  can still be updated over Bluetooth; the runtime update itself brings the fix. Without a reply the error stands.
+* Consequence for other handlers: everything a handler does delays the write response of that very write. That is the pacing of
+  the upload (one write with response per connection interval, about 100 ms on the bench adapter), not a fault.

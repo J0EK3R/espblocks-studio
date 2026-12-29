@@ -17,6 +17,8 @@ const MAX_RETRIES = 3;
 const MAX_ACK_ASKS = 4;
 /** How long confirmRestart() keeps trying to reach the board again (it boots in about 5 s). */
 const RECONNECT_MS = 20000;
+/** After a failed FINISH write: how long the reply may still be on its way (it is sent before the link drops). */
+const FINISH_REPLY_GRACE_MS = 1500;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -144,6 +146,14 @@ export class LinkFileStore implements FileStore {
         try {
             await this.link.request(T.FINISH, new Uint8Array(0), "restarting the board");
         } catch (e) {
+            // A board with a runtime before 0.13.1 resets the chip INSIDE the Bluetooth write handler: it sends its reply, but the
+            // link is gone before the write is answered, so the browser rejects the write ("NetworkError", task 232) although the
+            // board did what it was told. The reply is the proof: with it the upload is done, without it the error stands.
+            const refusedOrSilent = e instanceof BleError && (e.frame !== undefined || e.code === TIMEOUT_CODE);   // an ERROR frame or plain silence: no reply to wait for
+            if (!refusedOrSilent && await this.finishReplyArrived()) {
+                await this.link.finishRestart();
+                return;
+            }
             // On a lossy transport the reply may be lost while the board did restart (it resets 300 ms after answering, so it
             // cannot answer our repeats): that is not yet a failure, find out.
             if (!(e instanceof BleError) || e.code !== TIMEOUT_CODE || !this.link.lossy) throw e;
@@ -151,6 +161,16 @@ export class LinkFileStore implements FileStore {
             return;
         }
         await this.link.finishRestart();                        // the board resets about 300 ms later
+    }
+
+    /** True when the board's FINISH reply is (or shortly becomes) available although writing the request reported an error. */
+    private async finishReplyArrived(): Promise<boolean> {
+        try {
+            await this.link.take(x => x.type === replyOf(T.FINISH), "waiting for the restart reply", FINISH_REPLY_GRACE_MS);
+            return true;
+        } catch (e) {
+            return false;
+        }
     }
 
     /**

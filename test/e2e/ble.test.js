@@ -108,7 +108,7 @@ async function openEditor(opts = {}) {
         const n = s.writes++;
         let data = Uint8Array.from(bytes);
         if (opts.mutateWrite) { const m = opts.mutateWrite(n, data, s); if (m === null) return; if (m) data = m; }
-        s.board.write(data);
+        await s.board.write(data);               // settles when the board answered the write (or fails when it died first)
     });
     let proc = null;
     if (opts.usbRoot) {

@@ -50,6 +50,15 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
     /** The service when the feature can work and is connected. */
     const active = (): GitService | null => service && work.selfCheck() === null ? service : null;
 
+    /** Tells the user (once per page) when the browser refused to store the link of a project. */
+    let warnedStorage = false;
+    const warnStorage = async (): Promise<void> => {
+        if (!map.failed || warnedStorage) return;
+        warnedStorage = true;
+        await showInfo("esp-gs-storage", "The link could not be saved", ["This browser did not allow saving the connection of your project to the repository (storage full or blocked). The upload itself worked.",
+            "Until the page is closed everything works; afterwards the project may look \u201cnot stored\u201d and the next upload would create a second folder. Free some browser storage and try again."]);
+    };
+
     /** Builds the service for a saved connection. */
     const build = (c: Connection, token: string): void => {
         conn = c;
@@ -75,6 +84,7 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
                 if (out.message) toast(out.message);
                 if (out.dropped && out.dropped.length) await showInfo("esp-gs-dropped", "Extensions left out", ["These extensions are not allowed and were left out: " + out.dropped.join(", ") + "."]);
             }
+            await warnStorage();
             return !!out;
         } finally {
             working = false;
@@ -91,6 +101,7 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
             const out = await busy("Opening the project\u2026", "The project could not be opened", () => s.openRemote(folder));
             if (!out || !out.headerId) return true;
             if (out.dropped && out.dropped.length) await showInfo("esp-gs-dropped", "Extensions left out", ["This project asked for extensions that are not allowed. They were left out: " + out.dropped.join(", ") + "."]);
+            await warnStorage();
             await work.open(out.headerId);
             return false;
         } finally {
@@ -135,7 +146,7 @@ export function installGitStore(view: ProjectViewPort, addButton: (id: string, t
         if (!await busy("Reading the repository\u2026", "The repository could not be read", () => s.refresh())) { /* the dialog opens anyway with the last known list */ }
         invalidateCardStates();
         await openRepositoryDialog({
-            repoName: () => conn!.repo, isPrivate: () => conn!.private, branch: () => conn!.branch, rows,
+            repoName: () => conn!.repo, isPrivate: () => s.info ? s.info.private : conn!.private, branch: () => conn!.branch, rows,
             checkedAt: () => s.listing ? s.listing.checkedAt : Date.now(),
             refresh: async () => { await s.refresh(); invalidateCardStates(); },
             disconnect: async () => { store.clear(); service = null; conn = null; invalidateCardStates(); toast("Disconnected. The token was removed from this browser."); }

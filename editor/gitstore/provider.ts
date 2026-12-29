@@ -34,6 +34,8 @@ export interface RemoteNode {
     type: "blob" | "tree";
     mode: string;
     sha: string;
+    /** Size in bytes (files only; the tree listing carries it, so size limits apply before anything is downloaded). */
+    size?: number;
 }
 
 /** The state of the repository at one moment. */

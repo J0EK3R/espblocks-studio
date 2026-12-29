@@ -647,7 +647,12 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installFlasherButton(flasherHost);
     installBoardButton(opts.projectView as unknown as { showChooseHwDialog(skipDownload?: boolean): void });
     installProjectCards(opts.projectView);   // rename / delete buttons on the home page project cards
-    installGitStore(opts.projectView as any, (id, text, title, color, onClick) => { installHeaderButton(id, text, title, color, onClick); });   // store projects in a GitHub repository
+    try {
+        installGitStore(opts.projectView as any, (id, text, title, color, onClick) => { installHeaderButton(id, text, title, color, onClick); });   // store projects in a GitHub repository
+    } catch (e) {
+        // the storage feature must never take the rest of the studio down (the message never contains stored values)
+        console.warn("Repository storage is off: " + ((e && (e as Error).name) || "error"));
+    }
     installHeaderButton("esp-ble-button", "Bluetooth", "Upload programs over Bluetooth (set up once over USB)", "#6a3d9a", () => openBluetoothDialog(bleHost));
     installHeaderButton("esp-radio-button", "Radio", "Upload programs over ESP-NOW through a radio stick (set up once over USB)", "#2e7d32", () => openRadioDialog(radioHost));
     installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));

@@ -97,8 +97,12 @@ const settle = page => page.waitForSelector("#esp-busy", { state: "detached", ti
 
 /** Presses the Repository header button; on a narrow window it sits in the Device menu, which is opened first. */
 async function clickRepoButton(page) {
-    if (!await page.locator("#esp-repo-button").isVisible()) await page.locator("#esp-header-menu-button").click();
-    await page.locator("#esp-repo-button").click();
+    const item = page.locator("#esp-repo-button");
+    // the header bar is redrawn while the editor opens, which can close the menu again: open it and click, a few times
+    for (let i = 0; ; i++) {
+        if (!await item.isVisible() && await page.locator("#esp-header-menu-button").isVisible()) await page.locator("#esp-header-menu-button").click();
+        try { await item.click({ timeout: 3000 }); return; } catch (e) { if (i >= 5) throw e; }
+    }
 }
 
 /** Drives the connect wizard through the UI up to and including the final button; leaves the Repository dialog open. */

@@ -13,8 +13,8 @@
 
 import { blobSha, folderTreeSha } from "./gitobjects";
 import { MARKER_NAME, MARKER_TEXT, PREFIX, PROJECT_FILE, README_NAME, README_TEXT, ProjectMeta, badProjectPath, checkLocalFiles, checkRemoteFiles,
-    canonicalFiles, cleanName, folderName, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
-import { Change, GitStoreError, RemoteNode, RepoProvider, Snapshot } from "./provider";
+    canonicalFiles, MAX_META_BYTES, cleanName, folderName, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
+import { Change, GitStoreError, RemoteNode, RepoInfo, RepoProvider, Snapshot } from "./provider";
 import { sanitizeProject } from "./sanitize";
 import { SecretHit, describeHits, scanSecrets } from "./secrets";
 import { SyncState, deriveState } from "./state";
@@ -26,7 +26,7 @@ export interface Prompts {
     /** A password-like text was found: continue (and maybe never ask again for this project) or cancel. */
     confirmSecrets(name: string, hits: SecretHit[]): Promise<{ go: boolean; skipAsk: boolean }>;
     /** The project changed here and in the repository. */
-    chooseConflict(name: string): Promise<"both" | "local" | "remote" | "cancel">;
+    chooseConflict(name: string, onlyRemote: string[]): Promise<"both" | "local" | "remote" | "cancel">;
     /** The project's folder is gone from the repository. */
     chooseRemoved(name: string): Promise<"again" | "forget" | "cancel">;
     /** Replace this device's (unchanged) copy by the repository version. */
@@ -81,8 +81,8 @@ function messageName(name: string): string {
 export class GitService {
     /** The last read of the repository (null until refresh succeeded). */
     listing: Listing | null = null;
-    /** Folder tree shas of the last read (folder -> sha), kept current after our own commits. */
-    private remoteTrees = new Map<string, string>();
+    /** The repository facts of the last read (the live public/private flag among them). */
+    info: RepoInfo | null = null;
     private lock: Promise<unknown> = Promise.resolve();
 
     constructor(readonly work: WorkspacePort, readonly provider: RepoProvider, readonly map: SyncMap, private prompts: Prompts, private clock: () => number = Date.now) { }
@@ -102,13 +102,13 @@ export class GitService {
     }
 
     private async readRepository(): Promise<Listing> {
+        this.info = await this.provider.repoInfo();
         const snap = await this.provider.snapshot();
         return this.adopt(snap, await this.projectsOf(snap));
     }
 
     /** Stores a read as the current listing. */
     private adopt(snap: Snapshot, projects: RemoteProject[]): Listing {
-        this.remoteTrees = new Map(projects.map(p => [p.folder, p.treeSha] as [string, string]));
         const here = this.work.list().map(p => p.id);
         // a list that is empty may just mean "not loaded yet": links are then kept (openRemote checks again before it trusts one)
         if (here.length) for (const id of this.map.ids()) if (!here.includes(id)) this.map.remove(id);
@@ -125,6 +125,7 @@ export class GitService {
             const folderProblem = badProjectPath(f.path) || checkRemoteFiles(nodes);
             const metaNode = nodes.find(n => n.path === PROJECT_FILE && n.type === "blob");
             if (folderProblem) rp.problem = folderProblem;
+            else if (metaNode && metaNode.size !== undefined && metaNode.size > MAX_META_BYTES) rp.problem = "The project description is too large.";
             else if (metaNode) {
                 try {
                     const m = parseMeta(await this.provider.readBlob(metaNode.sha));
@@ -143,10 +144,17 @@ export class GitService {
         return out;
     }
 
-    /** The remote project linked to a local one (by folder), if the listing has it. */
+    /** The remote project linked to a local one: its folder, and the metadata in it must carry the linked id (else it is another project). */
     remoteOf(headerId: string): RemoteProject | undefined {
         const link = this.map.get(headerId);
-        return link && this.listing ? this.listing.projects.find(p => p.folder === link.folder) : undefined;
+        const p = link && this.listing ? this.listing.projects.find(q => q.folder === link.folder) : undefined;
+        return p && p.repoId === link!.repoId ? p : undefined;
+    }
+
+    /** The folder tree sha of a link in the last read; null = gone, also when the folder now holds another project. */
+    private remoteTreeOf(link: Link): string | null {
+        const p = this.listing ? this.listing.projects.find(q => q.folder === link.folder) : undefined;
+        return p && p.repoId === link.repoId ? p.treeSha : null;
     }
 
     // ---- state ---------------------------------------------------------------------------------------------------------
@@ -170,7 +178,7 @@ export class GitService {
         if (!data) return "unknown";
         return deriveState({
             mapped: true, localTree: await this.localTree(data, link.repoId, link.board), baseTree: link.baseTree,
-            remoteTree: this.remoteTrees.get(link.folder) ?? null, remoteKnown: this.listing !== null
+            remoteTree: this.remoteTreeOf(link), remoteKnown: this.listing !== null
         });
     }
 
@@ -213,7 +221,7 @@ export class GitService {
 
     /** Records that local and remote became equal without anyone changing a file. */
     private moveBase(headerId: string, link: Link | undefined, snap: Snapshot): void {
-        const remote = link ? this.remoteTrees.get(link.folder) : undefined;
+        const remote = link ? this.remoteTreeOf(link) : null;
         if (link && remote && link.baseTree !== remote) this.map.set(headerId, { ...link, baseTree: remote, baseCommit: snap.head || "", syncedAt: this.clock() });
     }
 
@@ -222,7 +230,10 @@ export class GitService {
         const choice = await this.prompts.chooseRemoved(cleanName(data.name));
         if (choice === "forget") { this.map.remove(headerId); return { kind: "unlinked", message: "The link to the repository was removed. The project stays on this device." }; }
         if (choice === "cancel") return { kind: "cancelled", message: "Nothing was changed." };
-        const r = await this.upload(headerId, data, snap, link);
+        // the folder may exist but belong to ANOTHER project now: never write into it, store this project as a new one instead
+        const foreign = !!this.listing && this.listing.projects.some(p => p.folder === link.folder);
+        if (foreign) this.map.remove(headerId);
+        const r = await this.upload(headerId, data, snap, foreign ? null : link);
         if (!r) throw new GitStoreError("moved", "The repository changed meanwhile. Try again.");
         return r;
     }
@@ -230,9 +241,12 @@ export class GitService {
     /** Changed here and in the repository: ask, then do what was chosen. */
     private async whenConflict(headerId: string, link: Link, data: ProjectData, snap: Snapshot): Promise<Outcome> {
         const name = cleanName(data.name);
-        const choice = await this.prompts.chooseConflict(name);
-        if (choice === "cancel") return { kind: "cancelled", message: "Nothing was changed." };
         const remote = this.listing!.projects.find(p => p.folder === link.folder)!;
+        const known = new Set([...Object.keys(data.files), PROJECT_FILE]);
+        // files that exist only in the repository's folder would disappear from it when this device's version is uploaded
+        const onlyRemote = remote.nodes.filter(n => n.type === "blob" && !known.has(n.path)).map(n => n.path).sort();
+        const choice = await this.prompts.chooseConflict(name, onlyRemote);
+        if (choice === "cancel") return { kind: "cancelled", message: "Nothing was changed." };
         if (choice === "remote") {
             await this.work.install(`${name} (before update)`, data.editor, data.files);            // the local version is kept as a copy FIRST
             const r = await this.pull(headerId, link, data, snap, false);
@@ -259,6 +273,7 @@ export class GitService {
         const tooBig = checkLocalFiles(data.files);
         if (tooBig) throw new GitStoreError("refused", tooBig);
         const info = await this.provider.repoInfo();
+        this.info = info;
         if (info.archived) throw new GitStoreError("refused", "The repository is archived and cannot be changed.");
         if (info.canPush === false) throw new GitStoreError("forbidden", "The token cannot write to this repository. Needed: Contents - Read and write.");
         const hits = scanSecrets(data.files);
@@ -276,7 +291,7 @@ export class GitService {
         let folder = link ? link.folder : folderName(data.name, repoId);
         const board = link ? this.currentBoardFor(link) : this.work.board();
         let snap = snap0;
-        const expected = link ? this.remoteTrees.get(folder) ?? null : null;
+        const expected = link ? this.remoteTreeOf(link) : null;
         if (!link && snap.nodes.some(n => n.path === folder)) { repoId = newRepoId(); folder = folderName(data.name, repoId); }
         const meta = makeMeta(repoId, data.name, board, data.editor);
         const entries = projectEntries(data.files, meta);
@@ -298,7 +313,7 @@ export class GitService {
         }
         // nothing to write: the repository already holds exactly this
         this.map.set(headerId, { repoId, folder, board: meta.board, baseTree: localTree, baseCommit: snap.head || "", syncedAt: this.clock(), skipSecretAsk: skipAsk });
-        this.remoteTrees.set(folder, localTree);
+        this.patchListing(folder, repoId, localTree, data.name, meta.board, data.editor);
         return { kind: "uptodate", message: `"${cleanName(data.name)}" is up to date.` };
     }
 
@@ -307,10 +322,18 @@ export class GitService {
         return BOARDS.includes(link.board) ? link.board : this.work.board();
     }
 
+    /** Brings the last read up to date with our own commit (the next read must not be needed to show "up to date"). */
+    private patchListing(folder: string, repoId: string, treeSha: string, name: string, board: string, editor: string): void {
+        if (!this.listing) return;
+        const p = this.listing.projects.find(q => q.folder === folder);
+        if (p) { p.treeSha = treeSha; p.repoId = repoId; p.problem = undefined; }
+        else this.listing.projects.push({ folder, treeSha, repoId, name: cleanName(name), board, editor, nodes: [] });
+    }
+
     /** Records a successful commit. */
     private uploaded(headerId: string, link: Link, name: string, head: string, created: boolean): Outcome {
         this.map.set(headerId, link);
-        this.remoteTrees.set(link.folder, link.baseTree!);
+        this.patchListing(link.folder, link.repoId, link.baseTree!, name, link.board, "blocksprj");
         return { kind: "uploaded", commit: head, message: `${created ? "Uploaded" : "Updated"} "${cleanName(name)}" in the repository (commit ${shortSha(head)}).` };
     }
 
@@ -379,7 +402,7 @@ export class GitService {
      * recorded base (it was checked as "up to date with the base"); returns null when it does not (re-evaluate).
      */
     private async pull(headerId: string, link: Link, data: ProjectData, snap: Snapshot, onlyIfUnchanged: boolean): Promise<Outcome | null> {
-        const remote = this.listing!.projects.find(p => p.folder === link.folder);
+        const remote = this.remoteOf(headerId);                                                     // null when the folder holds another project
         if (!remote) return null;
         const got = await this.readRemote(remote);
         if (onlyIfUnchanged) {

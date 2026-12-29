@@ -43,9 +43,13 @@ export class GitHubProvider implements RepoProvider {
         if (body !== undefined) headers["Content-Type"] = "application/json";
         let res: Response;
         try {
-            res = await fetch(this.base + path, { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
+            // redirect "manual": the endpoints used here never redirect; a redirect means the repository was renamed or moved
+            res = await fetch(this.base + path, { method, headers, cache: "no-store", redirect: "manual", body: body === undefined ? undefined : JSON.stringify(body) });
         } catch (e) {
             throw new GitStoreError("network", "No connection to GitHub. Nothing was changed.");
+        }
+        if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+            throw new GitStoreError("notfound", "The repository was renamed or moved. Connect again with its new name (Repository, Disconnect, then connect).", 301);
         }
         let parsed: any = null;
         try { parsed = await res.json(); } catch (e) { /* no JSON body */ }
@@ -116,7 +120,7 @@ export class GitHubProvider implements RepoProvider {
         if (entry.type !== "tree") throw new GitStoreError("invalid", "The repository has a file named espblocks. The studio needs a folder of that name.");
         const sub = await this.get(`/repos/${this.repo}/git/trees/${entry.sha}?recursive=1`);
         if (sub.truncated) throw new GitStoreError("invalid", "The espblocks folder is too large to read.");
-        const nodes: RemoteNode[] = (sub.tree as any[]).map(e => ({ path: String(e.path), type: e.type === "tree" ? "tree" : "blob", mode: String(e.mode), sha: String(e.sha) }));
+        const nodes: RemoteNode[] = (sub.tree as any[]).map(e => ({ path: String(e.path), type: e.type === "tree" ? "tree" : "blob", mode: String(e.mode), sha: String(e.sha), size: typeof e.size === "number" ? e.size : undefined }));
         return { head, rootTree, nodes };
     }
 
@@ -129,7 +133,7 @@ export class GitHubProvider implements RepoProvider {
         const bin = atob(String(b.content).replace(/\s/g, ""));
         const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
         let text: string;
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch (e) { throw new GitStoreError("invalid", "A file is not valid UTF-8 text."); }
+        try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch (e) { throw new GitStoreError("invalid", "A file is not valid UTF-8 text."); }
         if (text.indexOf("\u0000") >= 0) throw new GitStoreError("invalid", "A file is not a text file.");
         this.blobCache.set(sha, text);
         return text;

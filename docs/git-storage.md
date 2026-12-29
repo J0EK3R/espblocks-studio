@@ -107,6 +107,7 @@ PXT's display preference `preferredEditor` in `pxt.json` is left out so that mer
 
 - github.com only (not GitHub Enterprise, GitLab, ...); the default branch of the repository is used.
 - No automatic upload, no deleting or renaming in the repository from the studio, no merging of two versions.
+- The secret scan (Wi-Fi passwords, tokens) is a heuristic: it finds typical patterns, not every secret. Do not rely on it for public repositories.
 - The expiry date of the token cannot be read from a web page; GitHub answers "wrong, expired or revoked" with the same message.
 - The feature uses PXT's internal project store (`window.E.workspace`) through one adapter file. If a future PXT version does not provide
   it, the studio says so when you press **Repository** and everything else keeps working.

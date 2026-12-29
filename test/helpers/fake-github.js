@@ -248,7 +248,7 @@ class FakeGitHub {
             const out = [];
             const walk = (sha, prefix) => {
                 for (const e of this.trees.get(sha)) {
-                    out.push({ path: prefix + e.name, mode: e.type === "tree" ? "040000" : e.mode, type: e.type, sha: e.sha });
+                    out.push({ path: prefix + e.name, mode: e.type === "tree" ? "040000" : e.mode, type: e.type, sha: e.sha, ...(e.type === "tree" ? {} : { size: this.blobs.get(e.sha).length }) });
                     if (e.type === "tree" && recursive) walk(e.sha, prefix + e.name + "/");
                 }
             };

@@ -622,6 +622,8 @@ for (const [w, h, hc, touch, label] of [[1000, 475, false, true, "tablet"], [100
         await H.editProject(page, b, "marker.ts", "// B2\n");
         await H.waitState(page, b, "local");
         await H.waitState(page, c, "notstored");
+        await page.mouse.move(1, 1);   // no card under the pointer: nothing is scaled while measuring
+        await page.waitForTimeout(400);
         for (const id of [a, b, c]) {
             const r = await rects(page, id);
             for (const x of r) assert.ok(x.w >= 40 && x.h >= 40, `${label} ${x.k}: ${x.w}x${x.h}`);
@@ -637,8 +639,8 @@ for (const [w, h, hc, touch, label] of [[1000, 475, false, true, "tablet"], [100
         const overlap = await page.evaluate(i => {
             const item = document.querySelector(`.carouselitem:has(.esp-card-actions[data-project-id="${i}"])`);
             const name = item.querySelector(".ui.card .header").getBoundingClientRect();
-            const row = item.querySelector(".esp-card-actions").getBoundingClientRect();
-            return name.right > row.left && name.bottom > row.top && name.top < row.bottom;
+            // the row is an overlay of the whole card, so the buttons themselves are compared
+            return [...item.querySelectorAll(".esp-card-actions button")].some(b => { const r = b.getBoundingClientRect(); return name.right > r.left && name.bottom > r.top && name.top < r.bottom; });
         }, a);
         assert.equal(overlap, false, `${label}: the project name overlaps the buttons`);
         // the cloud button must not cover the time label either
@@ -659,3 +661,161 @@ for (const [w, h, hc, touch, label] of [[1000, 475, false, true, "tablet"], [100
         H.noErrors(page);
     }));
 }
+
+/** Installs a project through PXT's workspace without ever opening it in the editor (so the editor holds no stale copy of it). */
+const installPlain = (page, name, files) => page.evaluate(async ([n, f]) => {
+    const h = await window.E.workspace.installAsync({ target: pxt.appTarget.id, targetVersion: pxt.appTarget.versions.target, editor: "blocksprj", name: n, meta: {}, pubId: "", pubCurrent: false }, f);
+    return h.id;
+}, [name, files]);
+const PLAIN = { "main.ts": "\n", "main.blocks": "<xml xmlns=\"https://developers.google.com/blockly/xml\"></xml>", "pxt.json": '{"name":"P","dependencies":{"core":"*","hw":"*"},"files":["main.ts","main.blocks"]}\n', "README.md": "" };
+
+test("an edit in the same second as the last check still shows 'changed here' (the cache looks at content, not at the time stamp)", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    const page = await open();
+    const id = await installPlain(page, "Same second", PLAIN);
+    await page.waitForSelector(`.esp-card-actions[data-project-id="${id}"]`);
+    await H.connect(page, "owner/store", TOKEN);
+    await H.closeRepo(page);
+    await H.pressCloud(page, id);
+    await H.waitState(page, id, "uptodate");
+    // change the file but give the project the SAME modification time as before
+    await page.evaluate(async i => {
+        const w = window.E.workspace, h = w.getHeader(i), t = h.modificationTime;
+        await w.forceSaveAsync(h, { ...(await w.getTextAsync(i)), "main.ts": "// same second\n" });
+        h.modificationTime = t;
+        document.body.appendChild(document.createElement("i")).remove();
+    }, id);
+    await H.waitState(page, id, "local", 8000);
+    H.noErrors(page);
+}));
+
+test("a browser that refuses to store the links: the upload works, the user is told, the other header buttons are all there", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    const page = await open();
+    await page.evaluate(() => { const orig = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === "espblocks.git.map") throw new DOMException("quota", "QuotaExceededError"); return orig.call(this, k, v); }; });
+    const id = await H.createProject(page, "Quota", "Q");
+    await H.connect(page, "owner/store", TOKEN);
+    await H.closeRepo(page);
+    await H.pressCloud(page, id);
+    const box = page.locator("#esp-gs-storage");
+    await box.waitFor({ timeout: 20000 });
+    assert.match(await box.innerText(), /could not be saved/);
+    assert.match(await box.innerText(), /upload itself worked/);
+    await box.locator("button.esp-dlg-btn").click();
+    await H.waitState(page, id, "uptodate");
+    assert.ok(fake.files()[`espblocks/${Object.keys(fake.files()).find(p => p.endsWith("marker.ts")).split("/")[1]}/marker.ts`]);
+    // and after a reload with such a storage the studio starts anyway, with every header button
+    await page.addInitScript(() => { const orig = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === "espblocks.git.map") throw new DOMException("quota", "QuotaExceededError"); return orig.call(this, k, v); }; });
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForSelector(".newprojectcard");
+    for (const b of ["esp-ble-button", "esp-radio-button", "esp-wifi-button", "esp-repo-button"]) assert.equal(await page.locator("#" + b).count(), 1, b);
+    H.noErrors(page);
+}));
+
+test("update while the project is open in the editor: the new text stays (also after the editor's own saves), the editor closes, nothing is reverted", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    const a = await open(), b = await open();
+    const id = await H.createProject(a, "Open one", "V1");
+    await H.connect(a, "owner/store", TOKEN);
+    await H.closeRepo(a);
+    await H.pressCloud(a, id);
+    await H.waitState(a, id, "uptodate");
+    await H.connect(b, "owner/store", TOKEN);
+    await b.locator('#esp-gs-repo .esp-gs-row button', { hasText: "Open" }).click();
+    await b.waitForSelector("#editortools", { timeout: 30000 });
+    const bid = await b.evaluate(() => window.__espExt.projectView.state.header.id);
+    await b.evaluate(() => window.__espExt.projectView.openHome());
+    await H.waitState(b, bid, "uptodate");
+    await H.editProject(b, bid, "marker.ts", "// V2 from B\n");
+    await H.pressCloud(b, bid);
+    await H.waitState(b, bid, "uptodate");
+    const head = fake.head;
+    // A opens the project in the editor and updates it through the Repository dialog while it is open
+    await a.locator(`.carouselitem:has(.esp-card-actions[data-project-id="${id}"]) .ui.card`).click({ position: { x: 20, y: 100 } });
+    await a.waitForSelector("#editortools", { timeout: 30000 });
+    await H.clickRepoButton(a);
+    await a.locator("#esp-gs-repo").waitFor({ timeout: 20000 });
+    const update = a.locator("#esp-gs-repo .esp-gs-row button", { hasText: "Update" });
+    await update.waitFor();
+    await update.click();
+    await a.locator('#esp-gs-update [data-result="update"]').click();
+    await H.settle(a);
+    for (const wait of [0, 3000, 4000]) {
+        await a.waitForTimeout(wait);
+        assert.equal((await H.filesOf(a, id))["marker.ts"], "// V2 from B\n", `after ${wait} ms`);
+    }
+    assert.equal(await a.evaluate(() => !!window.__espExt.projectView.state.header), false, "the editor was closed");
+    await a.locator('#esp-gs-repo [data-result="close"]').click().catch(() => undefined);
+    await H.waitState(a, id, "uptodate");
+    assert.equal(fake.head, head, "the repository was not changed");
+    H.noErrors(a);
+}));
+
+for (const hc of [false, true]) {
+    test(`hover and keyboard focus keep the cloud button visible and clickable, its dialog opens (${hc ? "high contrast" : "default"} theme, real mouse)`, { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+        const page = await open({ hc });
+        const id = await H.createProject(page, "Hovered", "H", { "secret.ts": 'wifi.connect("Home", "hunter2")\n' });
+        await H.connect(page, "owner/store", TOKEN);
+        await H.closeRepo(page);
+        await H.waitState(page, id, "notstored");
+        const card = await page.locator(`.carouselitem:has(.esp-card-actions[data-project-id="${id}"]) .ui.card`).boundingBox();
+        await page.mouse.move(card.x + 60, card.y + 100);
+        await page.waitForTimeout(400);
+        const geometry = () => page.evaluate(i => {
+            const b = document.querySelector(`.esp-card-actions[data-project-id="${i}"] .esp-card-sync`);
+            const c = b.closest(".carouselitem").querySelector(".ui.card").getBoundingClientRect(), r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5 && r.top >= c.top - 0.5 && r.bottom <= c.bottom + 0.5, top: !!hit && b.contains(hit), w: r.width, h: r.height };
+        }, id);
+        const g = await geometry();
+        assert.deepEqual([g.inside, g.top], [true, true], "hovered: the cloud button is inside the card and on top");
+        assert.ok(g.w >= 40 && g.h >= 40);
+        await shot(page, `hover-cloud-${hc ? "hc" : "default"}`);
+        const r = await H.cloud(page, id).boundingBox();
+        await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 8 });
+        assert.equal((await geometry()).top, true, "pointer on the cloud button: still on top");
+        await page.mouse.down(); await page.mouse.up();
+        await page.locator("#esp-gs-secrets").waitFor({ timeout: 20000 });
+        assert.equal(await page.locator("#editortools").count(), 0, "the click must not open the project");
+        await page.keyboard.press("Escape");
+        await H.settle(page);
+        await page.mouse.move(5, 460);
+        // keyboard: card, pencil, trash, cloud
+        await page.locator(`.carouselitem:has(.esp-card-actions[data-project-id="${id}"]) .ui.card`).focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => document.activeElement.className), "esp-card-sync");
+        assert.deepEqual([(await geometry()).inside, (await geometry()).top], [true, true], "focused: inside and on top");
+        await page.keyboard.press("Enter");
+        await page.locator("#esp-gs-secrets").waitFor();
+        H.noErrors(page);
+    }));
+}
+
+test("a status toast never covers a dialog and the token page fits 1000x475 with the remember box fully visible", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    const page = await open();
+    await H.clickRepoButton(page);
+    const dlg = page.locator("#esp-gs-connect");
+    await dlg.locator("input").fill("owner/store");
+    await dlg.locator('[data-result="next"]').click();
+    await page.waitForFunction(() => /\(2\/3\)/.test(document.querySelector("#esp-gs-connect-title")?.textContent || ""));
+    const ok = await page.evaluate(() => {
+        const box = document.querySelector("#esp-gs-remember").getBoundingClientRect();
+        const actions = document.querySelector("#esp-gs-connect .esp-dlg-actions").getBoundingClientRect();
+        const body = document.querySelector("#esp-gs-connect .esp-dlg-body");
+        return { boxBottom: box.bottom, actionsTop: actions.top, scrolls: body.scrollHeight > body.clientHeight, top: box.top };
+    });
+    assert.ok(ok.top >= 0 && ok.boxBottom <= ok.actionsTop, `remember box ${ok.top}..${ok.boxBottom} must end above the buttons at ${ok.actionsTop}`);
+    await shot(page, "wizard-2-token-fits");
+    await page.keyboard.press("Escape");
+    // a toast under a dialog: the dialog's buttons stay clickable and on top
+    await page.evaluate(() => { const t = document.createElement("div"); t.className = "esp-gs-toast"; t.textContent = "toast"; document.body.appendChild(t); });
+    await H.clickRepoButton(page);
+    await page.locator("#esp-gs-connect").waitFor();
+    const covered = await page.evaluate(() => {
+        const t = document.querySelector(".esp-gs-toast").getBoundingClientRect();
+        const b = document.querySelector('#esp-gs-connect [data-result="next"]').getBoundingClientRect();
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        const z = getComputedStyle(document.querySelector(".esp-gs-toast")).zIndex, zd = getComputedStyle(document.querySelector("#esp-gs-connect-backdrop")).zIndex;
+        return { hitIsDialog: !!hit && !!hit.closest("#esp-gs-connect"), z: Number(z), zd: Number(zd), overlap: t.right > b.left && t.left < b.right && t.bottom > b.top && t.top < b.bottom };
+    });
+    assert.equal(covered.hitIsDialog, true);
+    assert.ok(covered.z < covered.zd, "toast below dialogs");
+}));

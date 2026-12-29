@@ -25,6 +25,8 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_PROJECT_BYTES = 5 * 1024 * 1024;
 export const MAX_FILES = 200;
 const MAX_NAME_LENGTH = 100;
+/** Longest metadata file that is read at all (the real one is about 150 bytes). */
+export const MAX_META_BYTES = 16 * 1024;
 /** Longest project name that is shown or stored (longer ones are cut). */
 export const MAX_DISPLAY_NAME = 80;
 
@@ -163,6 +165,8 @@ export interface RemoteEntry {
     path: string;
     mode: string;
     type: string;
+    /** Size in bytes as the tree listing reports it. */
+    size?: number;
 }
 
 /**
@@ -172,6 +176,14 @@ export interface RemoteEntry {
 export function checkRemoteFiles(entries: RemoteEntry[]): string | null {
     const files = entries.filter(e => e.type !== "tree");
     if (files.length > MAX_FILES) return "Too many files.";
+    let total = 0;
+    for (const e of entries) {
+        if (e.type === "blob" && typeof e.size === "number") {
+            if (e.size > MAX_FILE_BYTES) return "A file is larger than 1 MB.";
+            total += e.size;
+        }
+    }
+    if (total > MAX_PROJECT_BYTES) return "The project is larger than 5 MB.";
     for (const e of entries) {
         if (e.type === "tree") { if (badProjectPath(e.path)) return "Unsupported folder name."; continue; }
         if (e.type !== "blob" || (e.mode !== "100644" && e.mode !== "100755")) return "Contains a link or a submodule.";

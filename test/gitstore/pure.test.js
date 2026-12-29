@@ -154,17 +154,26 @@ test("state table: every row", () => {
     for (const s of ["notstored", "uptodate", "local", "remote", "conflict", "removed", "unknown"]) { assert.ok(ST.stateText(s)); assert.ok(ST.stateAction(s)); }
 });
 
-test("secret scan: finds WiFi passwords and friends by place, never returns the value, no false alarm on empty strings", () => {
-    const files = {
-        "main.ts": 'basic.forever(() => {\n    wifi.connect("HomeNet", "hunter2-secret")\n})\nlet password = "abc123"\nlet apiKey = \'k-999\'\n',
-        "main.blocks": '<xml><block type="wifi_connect"><value name="ssid"><field name="password">hunter2-secret</field></value></block></xml>',
-        "notes.md": "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
-    };
-    const hits = SE.scanSecrets(files);
-    assert.deepEqual(hits.map(h => `${h.file}:${h.line}:${h.kind}`), ["main.blocks:1:WiFi password", "main.ts:2:WiFi password", "main.ts:4:password", "main.ts:5:key", "notes.md:1:token"]);
+test("secret scan: the real blocks XML and the TS the editor wrote are found by place, never by value; usual variants too", () => {
+    const real = { "main.blocks": fs.readFileSync(path.join(__dirname, "fixtures/wifi.main.blocks"), "utf8"), "main.ts": fs.readFileSync(path.join(__dirname, "fixtures/wifi.main.ts"), "utf8") };
+    const hits = SE.scanSecrets(real);
+    assert.deepEqual(hits.map(h => `${h.file}:${h.kind}`), ["main.blocks:WiFi password", "main.ts:WiFi password"]);
+    // only the blocks file: the password input of the WiFi block alone is enough
+    assert.equal(SE.scanSecrets({ "main.blocks": real["main.blocks"] }).length, 1);
     const text = JSON.stringify(hits) + SE.describeHits(hits);
-    for (const secret of ["hunter2", "abc123", "k-999", "ghp_abc"]) assert.equal(text.includes(secret), false, secret);
-    assert.deepEqual(SE.scanSecrets({ "main.ts": 'wifi.connect("Open", "")\nlet password = ""\nlet passed = "yes"\nmqtt.connect("192.168.0.2", 1883, "id")\n' }), []);
+    for (const secret of ["hunter2"]) assert.equal(text.includes(secret), false, secret);
+    const found = src => SE.scanSecrets({ "main.ts": src }).length;
+    for (const src of [
+        'wifi.connect("Home", "hunter2")', "wifi.connect('Home','x1')", "wifi.connect(`Home`, `pw ${a}`)", 'wifi.connect(ssid, "hunter2")',
+        'wifi.connect(\n    "Home",\n    "hunter2"\n)', 'wifi.connect("a", "hun" + "ter2")',
+        'let wifiPassword = "x"', 'const WIFI_PASSWORD = "x"', "let wifi_password = 'x'", "let myToken = \"abc\"", "let MQTT_SECRET = `abc`", 'let apiKey = "k"', "let pw = \"x\"", "let psk = 'x'", 'password: "x"',
+        "wifi_password = 'x'", 'token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"'
+    ]) assert.equal(found(src) > 0, true, src);
+    // no false alarm: empty strings, a variable as password, words that only contain "pass", numbers, MQTT without credentials
+    for (const src of ['wifi.connect("Open", "")', "wifi.connect(ssid, pw)", 'let password = ""', 'let passed = "yes"', 'let bypass = "x"', "let token = 5", 'let compass = "N"',
+        'mqtt.connect("192.168.0.2", 1883, "id")', "let ssid = \"Home\"", "basic.showString(\"password\")", "let message = \"hello\""]) assert.equal(found(src), 0, src);
+    // each place is reported once, the line is right
+    assert.deepEqual(SE.scanSecrets({ "main.ts": 'let a = 1\n\nlet wifiPassword = "x"\n' }), [{ file: "main.ts", line: 3, kind: "password" }]);
     assert.match(SE.describeHits(SE.scanSecrets({ "main.ts": 'let secret = "x"' })), /main.ts line 1/);
 });
 
@@ -232,4 +241,27 @@ test("canonical files: PXT's preferredEditor key is ignored, everything else sta
     assert.deepEqual(JSON.parse(c["pxt.json"]), { name: "x", files: ["main.ts"] });
     assert.equal(c["main.ts"], "a");
     assert.equal(L.canonicalFiles({ "pxt.json": "{ not json preferredEditor" })["pxt.json"], "{ not json preferredEditor");
+});
+
+test("sync map: two tabs merge per entry, a storage that refuses writes keeps the links in memory and reports the failure", () => {
+    const shared = new Map();
+    const mem = () => ({ getItem: k => shared.has(k) ? shared.get(k) : null, setItem: (k, v) => shared.set(k, String(v)), removeItem: k => shared.delete(k) });
+    const tabA = new M.SyncMap(mem()), tabB = new M.SyncMap(mem());
+    tabA.load("o/r");
+    tabB.load("o/r");
+    tabA.set("h1", { repoId: "r1", folder: "f1", board: "", baseTree: "t", baseCommit: "c", syncedAt: 1 });
+    tabB.set("h2", { repoId: "r2", folder: "f2", board: "", baseTree: "t", baseCommit: "c", syncedAt: 1 });
+    assert.deepEqual(tabA.ids().sort(), ["h1", "h2"], "tab A sees tab B's link at once");
+    tabB.remove("h2");
+    assert.deepEqual(tabA.ids(), ["h1"], "and tab B's removal touched only its own entry");
+    // a failing setItem
+    let ok = true;
+    const flaky = new M.SyncMap({ getItem: k => shared.get(k) ?? null, setItem: () => { if (!ok) throw new Error("quota"); }, removeItem: () => { } });
+    ok = false;
+    flaky.load("o/x");
+    flaky.set("h9", { repoId: "r9", folder: "f9", board: "", baseTree: null, baseCommit: "", syncedAt: 1 });
+    assert.equal(flaky.failed, true);
+    assert.equal(flaky.get("h9").folder, "f9", "kept in memory");
+    flaky.clearFailure();
+    assert.equal(flaky.failed, false);
 });

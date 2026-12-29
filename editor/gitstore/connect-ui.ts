@@ -142,9 +142,9 @@ async function pageToken(current: string, rememberNow: boolean): Promise<{ actio
     const steps = el("ol", "esp-gs-steps");
     for (const text of [
         "Name: ESPBlocks Studio. Expiration: 90 days.",
-        "Repository access: choose \u201cOnly select repositories\u201d and pick exactly this repository.",
-        "Repository permissions: Contents = Read and write. Leave everything else on \u201cNo access\u201d (Metadata: Read-only is added by GitHub).",
-        "Press \u201cGenerate token\u201d, copy the token and paste it below."
+        "Repository access: \u201cOnly select repositories\u201d, then exactly this repository.",
+        "Permissions: Contents = Read and write, all others \u201cNo access\u201d.",
+        "Generate token, copy it and paste it below."
     ]) steps.appendChild(el("li", "", text));
     const input = el("input");
     input.type = "password";
@@ -159,9 +159,8 @@ async function pageToken(current: string, rememberNow: boolean): Promise<{ actio
     box.id = "esp-gs-remember";
     const label = el("label", "esp-gs-label");
     label.htmlFor = box.id;
-    label.append(box, el("span", "", "Remember on this device (otherwise only until this tab is closed)"));
+    label.append(box, el("span", "", "Remember on this device (else until the tab closes)"));
     const body = [
-        para("Create a token that only works for this repository:"),
         linkButton("Open the token page on github.com", "https://github.com/settings/personal-access-tokens/new"),
         steps, input, label,
         para("The token is kept in this browser's storage, which every page of this web site can read, and it gives access to the whole repository, not only to the folder espblocks. \u201cDisconnect\u201d removes it again.", "esp-gs-note")

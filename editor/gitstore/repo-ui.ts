@@ -116,7 +116,7 @@ export const dialogPrompts: Prompts = {
         return { go: r === "go", skipAsk: box.checked };
     },
 
-    async chooseConflict(name: string): Promise<"both" | "local" | "remote" | "cancel"> {
+    async chooseConflict(name: string, onlyRemote: string[]): Promise<"both" | "local" | "remote" | "cancel"> {
         addGitStyle();
         const n = cleanName(name);
         const body = [
@@ -126,6 +126,11 @@ export const dialogPrompts: Prompts = {
             strongPara("", "Use the repository's", `: your version is kept here as \u201c${n} (before update)\u201d, then this project is replaced.`)
         ];
         body.slice(1).forEach(p => p.classList.add("esp-gs-choice"));
+        if (onlyRemote.length) {
+            // files someone else added to the project's folder: uploading this device's version removes them from the folder
+            const shown = onlyRemote.slice(0, 5).map(f => f.slice(0, 60)).join(", ") + (onlyRemote.length > 5 ? `, and ${onlyRemote.length - 5} more` : "");
+            body.push(el("div", "esp-gs-warn", `The repository folder also holds files this device does not have: ${shown}. "Keep both" and "Use mine" remove them from the folder (they stay in the git history); "Use the repository's" keeps them.`));
+        }
         const buttons: DialogButton[] = [
             { label: "Cancel", kind: "plain", result: "cancel" },
             { label: "Use the repository's", kind: "plain", result: "remote" },

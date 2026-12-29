@@ -39,7 +39,7 @@ function makePrompts() {
         removed: "cancel",
         update: true,
         async confirmSecrets(name, hits) { p.asked.push(["secrets", name, hits.length]); return p.secrets; },
-        async chooseConflict(name) { p.asked.push(["conflict", name]); return p.conflict; },
+        async chooseConflict(name, onlyRemote) { p.asked.push(["conflict", name]); p.onlyRemote = onlyRemote; return p.conflict; },
         async chooseRemoved(name) { p.asked.push(["removed", name]); return p.removed; },
         async confirmUpdate(name) { p.asked.push(["update", name]); return p.update; }
     };

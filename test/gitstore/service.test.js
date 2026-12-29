@@ -422,3 +422,72 @@ test("connect checks: public flag, archived flag, permissions field, token reach
     const ro = device("github_pat_RO");
     assert.equal((await ro.provider.repoInfo()).canPush, false);
 }));
+
+test("size caps come from the tree listing: an oversized file or project is refused before any blob is downloaded", withServer({}, async ({ fake, device }) => {
+    const meta = { "espblocks-project.json": JSON.stringify({ format: 1, id: "11111111-1111-4111-8111-111111111111", name: "Big", board: "iotbit", target: "espblocks", editor: "blocksprj" }), "pxt.json": "{}" };
+    for (const [p, c] of Object.entries({ ...meta, "huge.ts": "x".repeat(1024 * 1024 + 1) })) fake.commitFiles({ [`espblocks/big-11111111/${p}`]: c }, "seed");
+    for (const [p, c] of Object.entries({ "espblocks-project.json": "x".repeat(20000) })) fake.commitFiles({ [`espblocks/meta-22222222/${p}`]: c }, "seed");
+    const d = device();
+    const n = fake.log.length;
+    const list = await d.service.refresh();
+    assert.match(list.projects.find(p => p.folder === "big-11111111").problem, /larger than 1 MB/);
+    assert.match(list.projects.find(p => p.folder === "meta-22222222").problem, /too large/);
+    assert.equal(fake.log.slice(n).filter(r => r.path.includes("/git/blobs/")).length, 0, "no blob was read");
+    await assert.rejects(d.service.openRemote("big-11111111"), GitStoreError);
+}));
+
+test("a BOM at the start of a file survives the download byte-exact", withServer({}, async ({ fake, device }) => {
+    const a = device();
+    const id = a.work.add("Bom", { "main.ts": "\ufeff// with bom\r\n" });
+    await a.service.sync(id);
+    const b = device();
+    const list = await b.service.refresh();
+    const out = await b.service.openRemote(list.projects[0].folder);
+    assert.equal(b.work.projects.get(out.headerId).files["main.ts"], "\ufeff// with bom\r\n");
+    assert.equal(await b.service.stateOf(out.headerId), "uptodate");
+}));
+
+test("a renamed or moved repository (redirect) is explained, the redirect is not followed", withServer({}, async ({ fake, device }) => {
+    fake.failOnce(() => true, 301, { message: "Moved Permanently" }, { location: "https://api.github.com/repositories/1" });
+    await assert.rejects(device().service.refresh(), e => e.kind === "notfound" && /renamed or moved/.test(e.message));
+}));
+
+test("the live public flag is kept after every read", withServer({}, async ({ fake, device }) => {
+    const d = device();
+    await d.service.refresh();
+    assert.equal(d.service.info.private, true);
+    fake.isPrivate = false;
+    await d.service.refresh();
+    assert.equal(d.service.info.private, false);
+}));
+
+test("the conflict question names files that exist only in the repository folder", withServer({}, async ({ fake, device }) => {
+    const a = device(), b = device();
+    const id = a.work.add("Notes");
+    await a.service.sync(id);
+    const folder = a.map.get(id).folder;
+    const bid = (await b.service.openRemote(folder)).headerId;
+    fake.commitFiles({ [`espblocks/${folder}/NOTES.md`]: "added by someone", [`espblocks/${folder}/main.ts`]: "// theirs\n" }, "extra file");
+    b.work.edit(bid, "main.ts", "// mine\n");
+    await b.service.sync(bid);
+    assert.deepEqual(b.prompts.onlyRemote, ["NOTES.md"]);
+}));
+
+test("a folder that now holds ANOTHER project is never written into: treated as removed, stored again as a new project", withServer({}, async ({ fake, device }) => {
+    const a = device();
+    const id = a.work.add("Mine");
+    await a.service.sync(id);
+    const link = a.map.get(id);
+    // someone replaces the metadata of the folder: it carries another id now
+    fake.commitFiles({ [`espblocks/${link.folder}/espblocks-project.json`]: JSON.stringify({ format: 1, id: "99999999-9999-4999-8999-999999999999", name: "Other", board: "iotbit", target: "espblocks", editor: "blocksprj" }, null, 2) + "\n" }, "other project");
+    await a.service.refresh();
+    assert.equal(await a.service.stateOf(id), "removed");
+    a.work.edit(id, "main.ts", "// changed\n");
+    a.prompts.removed = "again";
+    const before = fake.files()[`espblocks/${link.folder}/main.ts`];
+    const out = await a.service.sync(id);
+    assert.equal(out.kind, "uploaded");
+    assert.equal(fake.files()[`espblocks/${link.folder}/main.ts`], before, "the other project's folder was not touched");
+    assert.notEqual(a.map.get(id).folder, link.folder);
+    assert.notEqual(a.map.get(id).repoId, link.repoId);
+}));

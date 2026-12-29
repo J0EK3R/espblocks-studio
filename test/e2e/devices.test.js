@@ -109,8 +109,8 @@ test("Devices panel: boards on the channel appear once each with status, type an
     await clickHeader(page, "#esp-devices-button");
     await page.waitForSelector("#esp-dev-row-" + MAC_A + ", #esp-dev-row-" + MAC_B);
     await page.waitForFunction(() => document.querySelectorAll("[id^=esp-dev-row-]").length === 2);
-    assert.match(await rowText(page, MAC_A), /Desk 3.*iot:bit.*online/);
-    assert.match(await rowText(page, MAC_B), /Desk 4.*iot:bit.*online/);
+    assert.match(await rowText(page, MAC_A), /Desk 3.*online.*iot:bit/);
+    assert.match(await rowText(page, MAC_B), /Desk 4.*online.*iot:bit/);
     assert.ok(await page.locator(`#esp-dev-badge-mqtt-${MAC_A}`).isVisible(), "WiFi badge");
     assert.match(await page.locator("#esp-dev-fw-" + MAC_A).textContent(), /\u26A0/, "an old runtime is flagged");
     // rename (local alias only)
@@ -215,5 +215,30 @@ test("the panel and the multi-upload dialog fit and are touch sized at 1000x475 
             assert.deepEqual(page.errors, []);
             await page.close();
         }
+    }
+});
+
+test("the target chip stays inside the window and clickable next to the other header controls at 1000x475 and 390x844", { timeout: 200000 }, async () => {
+    const sim = await boards([{ mac: MAC_A, name: "Desk 1" }]);
+    for (const [w, h] of [[1000, 475], [390, 844]]) {
+        const page = await openEditor({ storage: storageFor(sim), viewport: { width: w, height: h } });
+        await clickHeader(page, "#esp-devices-button");
+        await page.waitForSelector("#esp-dev-row-" + MAC_A);
+        await page.locator("#esp-dev-sel-" + MAC_A).check();
+        await page.locator("#esp-dev-close").click();
+        await page.waitForFunction(() => /Target: Desk 1/.test(document.querySelector("#esp-target-chip").textContent));
+        await page.waitForTimeout(500);
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `chip-${w}x${h}.png`) });
+        const inMenu = await page.locator("#esp-header-menu-button").isVisible();
+        if (inMenu) {                                                               // folded into the Device menu: the button carries the mark
+            assert.match(await page.locator("#esp-header-menu-button").getAttribute("title"), /Target: Desk 1/);
+            assert.match(await page.locator("#esp-header-menu-button").getAttribute("class"), /esp-hb-marked/);
+            await page.locator("#esp-header-menu-button").click();
+        }
+        const r = await page.locator("#esp-target-chip").boundingBox();
+        assert.ok(r && r.x >= 0 && r.x + r.width <= w && r.height >= 30, `chip box ${JSON.stringify(r)}`);
+        await page.locator("#esp-target-chip").click();                             // clears the target, which hides the chip
+        await page.waitForFunction(() => document.querySelector("#esp-target-chip").hidden || document.querySelector("#esp-target-chip").offsetParent === null);
+        await page.close();
     }
 });

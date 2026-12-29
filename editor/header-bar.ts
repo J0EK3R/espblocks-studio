@@ -72,6 +72,7 @@ function injectStyle(): void {
 #esp-header-items{display:flex;align-items:center;gap:${SPACING}px}
 .esp-hb-item,#esp-header-menu-button{padding:6px 10px;border-radius:4px;border:0;color:#fff;font:bold 12px sans-serif;cursor:pointer;white-space:nowrap}
 .esp-hb-item[hidden]{display:none!important}
+#esp-header-menu-button.esp-hb-marked{box-shadow:inset 0 -4px 0 #ff8a3d}
 #esp-header-menu-button{display:none;background:#37474f;min-width:36px;min-height:32px}
 #esp-header-bar.esp-hb-menu #esp-header-menu-button{display:inline-block}
 #esp-header-bar.esp-hb-menu #esp-header-items{display:none;position:fixed;flex-direction:column;align-items:stretch;gap:6px;padding:8px;
@@ -110,7 +111,7 @@ function buildBar(): void {
     menuButton.setAttribute("aria-expanded", "false");
     menuButton.setAttribute("aria-controls", items.id);
     menuButton.setAttribute("aria-label", "Device menu");
-    menuButton.title = "Flash firmware, board and wireless upload";
+    applyMenuMark();
     menuButton.addEventListener("click", () => setMenuOpen(!menuOpen, true));
     const versionRow = make("div", "esp-header-versionrow", "esp-hb-versionrow", versionText());
     versionRow.setAttribute("role", "none");
@@ -132,6 +133,22 @@ function buildBar(): void {
     document.body.append(bar, versionButton, versionInfo);
     installEvents();
     scheduleLayout();
+}
+
+/** Marks the menu button while an upload target is selected (the chip itself is inside the menu on small screens); null removes the mark. */
+export function markMenu(text: string | null): void {
+    menuMark = text;
+    applyMenuMark();
+}
+
+/** Text of the mark (kept here because the menu button is created after the first call). */
+let menuMark: string | null = null;
+
+/** Puts the mark on the menu button when it exists. */
+function applyMenuMark(): void {
+    if (!menuButton) return;
+    menuButton.classList.toggle("esp-hb-marked", !!menuMark);
+    menuButton.title = menuMark ? menuMark : "Flash firmware, board and wireless upload";
 }
 
 /** Registers a header control. The button keeps its id; `visible` is asked on every layout pass. */

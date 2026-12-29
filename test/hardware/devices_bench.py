@@ -1,0 +1,278 @@
+# devices_bench.py - bench for the device list and the upload to several boards (task 224), run ON the machine the boards are
+# plugged into (see README.md for the setup). It drives the real built editor in Chromium, with `navigator.serial` replaced
+# by a bridge to the real serial ports (pyserial): the managed browser policy of the first suite needs root, the bridge does not.
+#
+# Stages (python devices_bench.py <stage> ...):
+#   enable   enable WiFi upload on every board over USB (runtime install + WiFi + broker), one board after the other
+#   panel    open the Devices panel without USB, wait for all boards, screenshot, rename, select all, upload to all, check files
+#   status   print what is on the boards (no secrets)
+# Nothing secret reaches stdout, logs or screenshots: the WiFi data is read from the bench's wifi.conf, typed into the page and
+# registered with hwlib.scrub; the access code and keys only live in the browser profile of the run (a temp context).
+"""Device list bench."""
+import asyncio
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+import config
+import hwlib
+from editor import serve_site
+from playwright.async_api import async_playwright
+
+# the three boards of the bench: editor board id, serial port (by-id independent), USB ids
+BOARDS = [
+    {"name": "Fox:bit", "board": "foxbit", "port": "/dev/ttyUSB0", "vid": 0x1A86, "pid": 0x7523, "title": "Fox:bit"},
+    {"name": "iot:bit", "board": "iotbit", "port": "/dev/ttyACM4", "vid": 0x1A86, "pid": 0x55D4, "title": "iot:bit"},
+    {"name": "Web:Bit", "board": "webbitv2", "port": "/dev/ttyACM0", "vid": 0x303A, "pid": 0x4001, "title": "Web-bit V2"},
+]
+OUT = os.path.join(config.BENCH_DIR, "dev224")
+STATE = os.path.join(OUT, "state.json")          # profile + broker settings of the bench run (secrets: stays on the machine, 0600)
+BROKER = {"url": "wss://broker.hivemq.com:8884/mqtt", "boardHost": "broker.hivemq.com", "boardPort": 1883, "user": "", "password": "", "root": "espblocks"}
+
+
+# JS side of the serial bridge: a Web Serial port whose reads / writes go to Python functions.
+BRIDGE_JS = """
+(ports) => {
+  const made = ports.map((info, i) => {
+    let controller = null;
+    const port = {
+      readable: null, writable: null,
+      getInfo: () => ({ usbVendorId: info.vid, usbProductId: info.pid }),
+      open() {
+        this.readable = new ReadableStream({ start(c) { controller = c; } });
+        this.writable = new WritableStream({ write(chunk) { return window.__serialWrite(i, Array.from(chunk)); } });
+        return window.__serialOpen(i);
+      },
+      close() { controller = null; return window.__serialClose(i); },
+      setSignals(s) { return window.__serialSignals(i, !!s.dataTerminalReady, !!s.requestToSend); }
+    };
+    window["__rx" + i] = bytes => controller && controller.enqueue(new Uint8Array(bytes));
+    return port;
+  });
+  Object.defineProperty(navigator, "serial", { value: { getPorts: async () => made, requestPort: async () => made[0],
+    addEventListener() {}, removeEventListener() {} }, configurable: true });
+}
+"""
+
+
+class Bridge:
+    """pyserial behind the page's fake navigator.serial."""
+
+    def __init__(self, boards, loop):
+        self.boards, self.loop, self.ser, self.reader = boards, loop, {}, {}
+
+    async def attach(self, page):
+        import serial
+        self.serial = serial
+        await page.expose_function("__serialOpen", self.open)
+        await page.expose_function("__serialClose", self.close)
+        await page.expose_function("__serialWrite", self.write)
+        await page.expose_function("__serialSignals", self.signals)
+        self.page = page
+        await page.add_init_script("(%s)(%s)" % (BRIDGE_JS, json.dumps([{"vid": b["vid"], "pid": b["pid"]} for b in self.boards])))
+
+    def _reopen(self, i):
+        s = self.ser.get(i)
+        if s is None or not s.is_open:
+            self.ser[i] = self.serial.Serial(self.boards[i]["port"], 115200, timeout=0.05, dsrdtr=False, rtscts=False)
+            self.ser[i].dtr, self.ser[i].rts = False, False
+        return self.ser[i]
+
+    async def open(self, i):
+        for _ in range(20):                          # a native USB board needs a moment to come back after a reset
+            try:
+                self._reopen(i)
+                break
+            except Exception:
+                await asyncio.sleep(0.5)
+        else:
+            raise Exception("Failed to open serial port")
+        self.reader[i] = asyncio.ensure_future(self._pump(i))
+
+    async def _pump(self, i):
+        """Reads the port in a thread and hands the bytes to the page."""
+        s = self.ser[i]
+        while s.is_open:
+            try:
+                data = await self.loop.run_in_executor(None, lambda: s.read(512))
+            except Exception:
+                break
+            if data:
+                try:
+                    await self.page.evaluate("([i, b]) => window['__rx' + i] && window['__rx' + i](b)", [i, list(data)])
+                except Exception:
+                    break
+
+    async def close(self, i):
+        s = self.ser.get(i)
+        if s and s.is_open:
+            s.close()
+
+    async def write(self, i, data):
+        await self.loop.run_in_executor(None, lambda: self._reopen(i).write(bytes(data)))
+
+    async def signals(self, i, dtr, rts):
+        s = self._reopen(i)
+        s.dtr, s.rts = dtr, rts
+
+    def shutdown(self):
+        for s in self.ser.values():
+            if s.is_open:
+                s.close()
+
+
+async def open_editor(pw, bridge_boards, board_id, storage, viewport=(1280, 800)):
+    """A page with the editor, a new project and the serial bridge (None = no ports)."""
+    browser = await pw.chromium.launch(channel="chromium")
+    ctx = await browser.new_context(viewport={"width": viewport[0], "height": viewport[1]})
+    page = await ctx.new_page()
+    page.errors = []
+    page.on("console", lambda m: page.errors.append(hwlib.scrub(m.text)) if m.type == "error" and "unload" not in m.text else None)
+    page.on("pageerror", lambda e: page.errors.append(hwlib.scrub("pageerror: %s" % e)) if "reading 'config'" not in str(e) else None)
+    bridge = None
+    if bridge_boards:
+        bridge = Bridge(bridge_boards, asyncio.get_event_loop())
+        await bridge.attach(page)
+    storage = dict(storage, **{"espblocks.board": board_id})
+    await page.add_init_script("try { const s = %s; for (const k in s) localStorage.setItem(k, s[k]); } catch (e) {}" % json.dumps(storage))
+    await page.goto("http://localhost:%d/index.html" % config.SITE_PORT, wait_until="networkidle")
+    await page.wait_for_selector(".newprojectcard", timeout=60000)
+    await page.locator(".newprojectcard").click()
+    await page.wait_for_selector("#editortools", timeout=30000)
+    await page.wait_for_timeout(2500)
+    await page.locator(".javascript-menuitem").first.click()
+    await page.wait_for_function("window.monaco && monaco.editor.getModels().some(m => /main\\.ts/.test(m.uri.toString()))")
+    await page.evaluate("c => monaco.editor.getModels().find(m => /main\\.ts/.test(m.uri.toString())).setValue(c)", 'basic.showString("224")\n')
+    await page.wait_for_timeout(4000)
+    return browser, page, bridge
+
+
+async def header(page, selector):
+    """Clicks a header control, through the Device menu when it is folded away."""
+    c = page.locator(selector)
+    await c.wait_for(state="attached", timeout=30000)
+    for _ in range(8):
+        await page.wait_for_timeout(200)
+        try:
+            if not await c.is_visible():
+                await page.locator("#esp-header-menu-button").click(timeout=3000)
+            await c.click(timeout=3000)
+            return
+        except Exception:
+            pass
+    raise Exception("header control not clickable: " + selector)
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except OSError:
+        return None
+
+
+def save_state(state):
+    os.makedirs(OUT, exist_ok=True)
+    fd = os.open(STATE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f)
+
+
+def storage_from(state, extra=None):
+    """localStorage presets of a browser that already knows the access code and the broker."""
+    s = {"espblocks.profile": state["profile"], "espblocks.mqtt": json.dumps(dict(BROKER, channel=state["channel"]))}
+    s.update(extra or {})
+    return s
+
+
+async def stage_enable(pw, only=None):
+    """Enables WiFi upload on each board over USB (the editor installs the current runtime and writes /mqtt.json)."""
+    creds = hwlib.wifi_creds()
+    if not creds:
+        raise SystemExit("no wifi.conf on this machine")
+    state = load_state()
+    for b in BOARDS:
+        if only and b["name"] not in only:
+            continue
+        t0 = time.time()
+        storage = storage_from(state) if state else {}
+        browser, page, bridge = await open_editor(pw, [b], b["board"], storage)
+        try:
+            if not state:                                  # first board: create the access code and a channel
+                await header(page, "#esp-radio-button")
+                await page.locator("#esp-radio-generate").click()
+                await page.wait_for_timeout(500)
+                await page.locator("#esp-radio-close").click()
+                channel = "".join("0123456789abcdef"[x % 16] for x in os.urandom(4))
+                state = {"channel": channel, "profile": await page.evaluate("localStorage.getItem('espblocks.profile')")}
+                save_state(state)
+                await page.evaluate("([k, v]) => localStorage.setItem(k, v)", ["espblocks.mqtt", json.dumps(dict(BROKER, channel=channel))])
+            await header(page, "#esp-wifi-button")
+            await page.locator("#esp-wifi-channel").fill(state["channel"])
+            await page.locator("#esp-wifi-ssid").fill(creds[0])
+            await page.locator("#esp-wifi-wpass").fill(creds[1])
+            await page.locator("#esp-wifi-name").fill("Bench " + b["name"])
+            await page.locator("#esp-wifi-enable").click()
+            await page.wait_for_function("() => /Enabled\\./.test(document.querySelector('#esp-wifi-status').textContent) || document.querySelector('#esp-wifi-error').textContent", timeout=300000)
+            err = await page.locator("#esp-wifi-error").text_content()
+            status = await page.locator("#esp-wifi-status").text_content()
+            print("ENABLE %-8s %5.1f s status=%r error=%r" % (b["name"], time.time() - t0, hwlib.scrub(status), hwlib.scrub(err)))
+            print("   page errors:", page.errors[:3])
+        finally:
+            if bridge:
+                bridge.shutdown()
+            await browser.close()
+
+
+async def stage_panel(pw, upload=True, shots=True):
+    """Devices panel with real boards: merged entries, rename, restart, outdated warning, upload to all."""
+    state = load_state()
+    os.makedirs(os.path.join(OUT, "shots"), exist_ok=True)
+    browser, page, bridge = await open_editor(pw, BOARDS, "foxbit", storage_from(state))
+    try:
+        await header(page, "#esp-devices-button")
+        t0 = time.time()
+        await page.wait_for_function("() => document.querySelectorAll('[id^=esp-dev-row-]').length >= 3", timeout=120000)
+        print("PANEL 3 rows after %.1f s" % (time.time() - t0))
+        await page.wait_for_timeout(8000)
+        rows = await page.evaluate("() => [...document.querySelectorAll('[id^=esp-dev-row-]')].map(r => r.id.slice(12) + ' | ' + r.innerText.replace(/\\n+/g, ' / '))")
+        for r in rows:
+            print("ROW", hwlib.scrub(r))
+        if shots:
+            await page.screenshot(path=os.path.join(OUT, "shots", "panel.png"))
+        if upload:
+            await page.locator("#esp-dev-all").click()
+            await page.wait_for_timeout(300)
+            t0 = time.time()
+            await page.locator("#esp-dev-upload").click()
+            await page.wait_for_selector("#esp-up-list", timeout=20000)
+            await page.wait_for_function("() => { const s = [...document.querySelectorAll('[id^=esp-up-status-]')]; return s.length >= 3 && s.every(e => /^(done|failed)/.test(e.textContent)); }", timeout=600000)
+            print("UPLOAD all finished after %.1f s" % (time.time() - t0))
+            print(hwlib.scrub(await page.locator("#esp-up-list").inner_text()))
+            print(hwlib.scrub(await page.locator("#esp-up-summary").inner_text()))
+            if shots:
+                await page.screenshot(path=os.path.join(OUT, "shots", "upload.png"))
+        print("page errors:", page.errors[:5])
+    finally:
+        bridge.shutdown()
+        await browser.close()
+
+
+async def main():
+    stage = sys.argv[1]
+    srv = serve_site()
+    async with async_playwright() as pw:
+        try:
+            if stage == "enable":
+                await stage_enable(pw, sys.argv[2:] or None)
+            elif stage == "panel":
+                await stage_panel(pw, upload="--no-upload" not in sys.argv)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

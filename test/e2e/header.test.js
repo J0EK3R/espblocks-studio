@@ -171,8 +171,8 @@ test("menu: keyboard (Enter, arrows, Escape), aria attributes and activating an 
         assert.equal(await page.evaluate(() => document.activeElement.id), "esp-board-button");
         await page.keyboard.press("ArrowUp");
         await page.keyboard.press("ArrowUp");
-        assert.equal(await page.evaluate(() => document.activeElement.id), "esp-wifi-button", "arrow keys wrap around");
-        assert.equal(await page.locator("#esp-wifi-button").getAttribute("role"), "menuitem");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "esp-devices-button", "arrow keys wrap around");
+        assert.equal(await page.locator("#esp-devices-button").getAttribute("role"), "menuitem");
         await page.keyboard.press("Escape");
         assert.equal(await menu.getAttribute("aria-expanded"), "false");
         assert.equal(await page.evaluate(() => document.activeElement.id), "esp-header-menu-button");

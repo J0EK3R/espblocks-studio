@@ -346,3 +346,73 @@ def test_failing_wifi_service_names_bluetooth_as_the_likely_reason():
         f.write("{}")
     assert _xport._hint("espnow", ble) is None                 # only the WiFi service gets the hint
     assert "Bluetooth upload" in _xport._hint("mqtt", ble)
+
+
+class FakeThreadModule:
+    """A _thread whose start_new_thread fails for the given stack sizes (0 = the default size)."""
+
+    def __init__(self, fail_sizes):
+        self.size = 0
+        self.fail_sizes = fail_sizes
+        self.calls = []
+
+    def stack_size(self, n=None):
+        old = self.size
+        if n is not None:
+            self.size = n
+        return old
+
+    def start_new_thread(self, fn, args):
+        self.calls.append(self.size)
+        if self.size in self.fail_sizes:
+            raise OSError(12)
+
+    def allocate_lock(self):
+        import threading
+        return threading.Lock()
+
+
+def _with_fake_thread(fake, fn):
+    import sys
+    saved = sys.modules.get("_thread")
+    sys.modules["_thread"] = fake
+    try:
+        return fn()
+    finally:
+        if saved is None:
+            del sys.modules["_thread"]
+        else:
+            sys.modules["_thread"] = saved
+
+
+def test_service_thread_that_cannot_start_leaves_a_clean_state_and_park_returns():
+    _xport, _ = _fresh()
+    fake = FakeThreadModule((_xport.SERVICE_STACK, 0))
+    raised = []
+
+    def go():
+        try:
+            _xport.start_runner([Fake("mqtt")])
+        except Exception as e:
+            raised.append(str(e))
+    _with_fake_thread(fake, go)
+    assert raised and "WiFi upload" in raised[0]          # a clear reason, not a silent half state
+    assert _xport._runner is None                         # nothing to wait for: park() cannot loop forever
+    _xport.park()                                         # returns at once
+    assert fake.calls == [_xport.SERVICE_STACK]           # the 8 KB default is not tried for WiFi (known not to work)
+    r = _xport.Runner([Fake("mqtt")])
+    try:
+        _with_fake_thread(fake, r.start)
+    except Exception:
+        pass
+    assert r.running is False and r._alive is False       # the Runner itself is clean as well
+
+
+def test_service_thread_falls_back_to_the_default_stack_for_bluetooth_and_radio():
+    _xport, _ = _fresh()
+    fake = FakeThreadModule((_xport.SERVICE_STACK,))
+    r = _with_fake_thread(fake, lambda: _xport.start_runner([Fake("ble")]))
+    assert fake.calls == [_xport.SERVICE_STACK, 0]        # first the big stack, then the default that is known to work for them
+    assert r.running is True
+    r.running = False
+    _xport._runner = None

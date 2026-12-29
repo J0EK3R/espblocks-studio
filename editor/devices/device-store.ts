@@ -3,8 +3,8 @@
 // One physical board appears ONCE, however many ways lead to it (USB cable, Bluetooth, ESP-NOW radio stick, WiFi/MQTT).
 // The merge key is the factory id of the chip (12 lower case hex digits = `machine.unique_id()` = the station MAC), which the
 // boards report on every transport. A Bluetooth board of an old runtime does not report it; such a board is kept under a
-// provisional id `ble:<name>` and merged as soon as the id is learned (or when the default name `ESPBlocks-XXXX` matches the
-// last 4 digits of a known id).
+// provisional id `ble:<name>` and merged only when one connection shows its id (the default name is NOT used for merging: the
+// Bluetooth name is built from the Bluetooth MAC, which is not the base MAC the id is made of; review B3).
 //
 // This file is pure logic (no DOM, no network): the registry persists as JSON in a StorageLike (localStorage in the browser).
 // It never stores secrets: no PIN, no key, no broker password, no WiFi data - those stay in their own stores.
@@ -76,8 +76,8 @@ export type DeviceStatus = "online" | "offline" | "unknown";
 
 /** Matches a factory id. */
 const ID_RE = /^[0-9a-f]{12}$/;
-/** Default board name: ESPBlocks-<last 4 hex digits of the id in upper case>. */
-const DEFAULT_NAME_RE = /^ESPBlocks-([0-9A-Fa-f]{4})$/;
+/** Most boards the registry holds (a flood of foreign presence must not grow it without limit). */
+export const MAX_DEVICES = 200;
 
 /** True for a real (12 hex digit) factory id. */
 export function isFactoryId(id: string): boolean {
@@ -91,6 +91,12 @@ export class DeviceStore {
     /** USB port key (vendor:product:index) -> factory id, learned when a port was identified. */
     private usbMap: { [portKey: string]: string } = {};
     private listeners: (() => void)[] = [];
+    /** Ids this tab changed since the last save (only those overwrite what another tab stored). */
+    private dirty = new Set<string>();
+    /** Ids this tab removed (they must not come back from another tab's copy). */
+    private removed = new Set<string>();
+    /** True when this tab changed the selection since the last save. */
+    private selectionDirty = false;
 
     constructor(private storage: StorageLike | null, private now: () => number = Date.now) {
         this.load();
@@ -98,7 +104,7 @@ export class DeviceStore {
 
     // ---- reading -----------------------------------------------------------------------------------------------
 
-    /** All devices, newest sighting first. */
+    /** All devices, by name. */
     list(): Device[] {
         // by name, not by last seen: rows must not jump under a finger while the list refreshes
         return [...this.devices].sort((a, b) => this.displayName(a).localeCompare(this.displayName(b), undefined, { numeric: true }) || a.id.localeCompare(b.id));
@@ -147,6 +153,8 @@ export class DeviceStore {
 
     /** Records a sighting: creates the device or merges it into the known one. Returns the device. */
     observe(o: Observation): Device | null {
+        // an id that comes from a board or the network is checked: anything but 12 hex digits is not an id (review B2)
+        if (o.id !== undefined && !isFactoryId(String(o.id).toLowerCase())) o = { ...o, id: undefined };
         const device = this.findOrCreate(o);
         if (!device) return null;
         const t = o.transport;
@@ -160,17 +168,18 @@ export class DeviceStore {
         if (o.boardTitle) device.boardTitle = o.boardTitle;
         if (o.fw) device.fw = o.fw;
         device.lastSeen = Math.max(0, ...(Object.values(device.transports) as TransportInfo[]).map(i => i.lastSeen));
-        this.changed();
+        this.changed([device.id]);
         return device;
     }
 
     /** After a scan of one transport: devices of this transport that were not seen are marked offline, the seen ones online. */
     sweep(transport: TransportId, seenIds: string[]): void {
+        const touched: string[] = [];
         for (const d of this.devices) {
             const info = d.transports[transport];
-            if (info) info.online = seenIds.includes(d.id);
+            if (info) { info.online = seenIds.includes(d.id); touched.push(d.id); }
         }
-        this.changed();
+        this.changed(touched);
     }
 
     /** Marks one device's transport as away (the broker's last will, a failed connection). */
@@ -178,11 +187,12 @@ export class DeviceStore {
         const info = this.get(id)?.transports[transport];
         if (!info) return;
         info.online = online;
-        this.changed();
+        this.changed([id]);
     }
 
     /** USB: remembers which port belongs to which board (learned by asking the board once). */
     learnUsbPort(portKey: string, id: string): void {
+        if (!isFactoryId(id)) return;
         this.usbMap[portKey] = id;
         this.changed();
     }
@@ -192,17 +202,22 @@ export class DeviceStore {
         return this.usbMap[portKey];
     }
 
-    /** USB: the plugged-in known ports are online, the others of a known board are away. */
+    /**
+     * USB: a port key is only "vendor:product#position among equal ports", and the position shifts when another cable is
+     * unplugged. So a plugged-in port NEVER makes a board "online" (it only says "a cable may be there": state unknown);
+     * online is set when a connection read the board's own id. No port with that key = away.
+     */
     usbPresent(portKeys: string[]): void {
         const present = new Set<string>();
         for (const k of portKeys) { const id = this.usbMap[k]; if (id) present.add(id); }
+        const touched: string[] = [];
         for (const d of this.devices) {
             const info = d.transports.usb;
             if (!info) continue;
-            info.online = present.has(d.id);
-            if (info.online) info.lastSeen = this.now();
+            info.online = present.has(d.id) ? null : false;
+            touched.push(d.id);
         }
-        this.changed();
+        this.changed(touched);
     }
 
     /** Sets or clears (empty text) the local alias. */
@@ -211,7 +226,7 @@ export class DeviceStore {
         if (!d) return;
         const a = alias.trim();
         if (a) d.alias = a; else delete d.alias;
-        this.changed();
+        this.changed([id]);
     }
 
     /** Pins the transport used for uploads to this device (null = automatic). */
@@ -219,7 +234,7 @@ export class DeviceStore {
         const d = this.get(id);
         if (!d) return;
         if (transport) d.preferred = transport; else delete d.preferred;
-        this.changed();
+        this.changed([id]);
     }
 
     /** Removes a device from the list (it comes back when a transport sees it again). */
@@ -227,12 +242,16 @@ export class DeviceStore {
         this.devices = this.devices.filter(d => d.id !== id);
         this.selectedIds = this.selectedIds.filter(s => s !== id);
         for (const k of Object.keys(this.usbMap)) if (this.usbMap[k] === id) delete this.usbMap[k];
+        this.removed.add(id);
+        this.dirty.delete(id);
+        this.selectionDirty = true;
         this.changed();
     }
 
     /** Replaces the selection. */
     select(ids: string[]): void {
         this.selectedIds = ids.filter((id, i) => ids.indexOf(id) === i && this.get(id));
+        this.selectionDirty = true;
         this.changed();
     }
 
@@ -240,6 +259,12 @@ export class DeviceStore {
     toggle(id: string, on: boolean): void {
         const rest = this.selectedIds.filter(s => s !== id);
         this.select(on ? [...rest, id] : rest);
+    }
+
+    /** Re-reads the stored registry (another tab changed it): this tab's own unsaved changes win per entry. */
+    reload(): void {
+        this.merge(this.read());
+        for (const l of this.listeners) l();
     }
 
     // ---- merging -----------------------------------------------------------------------------------------------
@@ -250,22 +275,22 @@ export class DeviceStore {
         if (id) {
             let d = this.get(id);
             if (!d) {
+                if (this.devices.length >= MAX_DEVICES) return null;
                 d = { id, name: o.name || "ESPBlocks-" + id.slice(-4).toUpperCase(), lastSeen: 0, transports: {} };
                 this.devices.push(d);
+                this.removed.delete(id);
             }
-            // provisional Bluetooth entries that are this board: same device name, or the default name's suffix
+            // provisional Bluetooth entries that are this board: the same Bluetooth device name (exact match only)
             for (const p of this.devices.filter(x => x.id.startsWith("ble:") && x !== d)) {
                 const pName = String(p.transports.ble?.data?.name || p.id.slice(4));
-                if (pName === o.bleName || pName === d.transports.ble?.data?.name || suffixOf(pName) === id.slice(-4)) this.absorb(d, p);
+                if (pName === o.bleName || pName === d.transports.ble?.data?.name) this.absorb(d, p);
             }
             return d;
         }
         if (o.transport === "ble" && o.bleName) {
             const byName = this.devices.find(d => d.transports.ble?.data?.name === o.bleName || d.id === "ble:" + o.bleName);
             if (byName) return byName;
-            const suffix = suffixOf(o.bleName);
-            const byDefault = suffix ? this.devices.find(d => isFactoryId(d.id) && d.id.slice(-4) === suffix) : undefined;
-            if (byDefault) return byDefault;
+            if (this.devices.length >= MAX_DEVICES) return null;
             const d: Device = { id: "ble:" + o.bleName, name: o.bleName, lastSeen: 0, transports: { ble: { lastSeen: 0, online: null, data: { name: o.bleName } } } };
             this.devices.push(d);
             return d;
@@ -283,34 +308,72 @@ export class DeviceStore {
         if (p.preferred && !d.preferred) d.preferred = p.preferred;
         this.selectedIds = this.selectedIds.map(s => s === p.id ? d.id : s).filter((s, i, a) => a.indexOf(s) === i);
         this.devices = this.devices.filter(x => x !== p);
+        this.removed.add(p.id);
+        this.dirty.delete(p.id);
     }
 
     // ---- persistence -------------------------------------------------------------------------------------------
 
-    /** Reads the registry; corrupt or foreign data is ignored (an empty list is better than a crash). */
-    private load(): void {
+    /** Reads the stored registry; corrupt or foreign data gives null (an empty list is better than a crash). */
+    private read(): { devices: Device[]; selected: string[]; usbMap: { [k: string]: string } } | null {
         try {
             const raw = this.storage?.getItem(DEVICES_KEY);
-            if (!raw) return;
+            if (!raw) return null;
             const j = JSON.parse(raw);
-            if (!j || j.v !== 1 || !Array.isArray(j.devices)) return;
-            this.devices = j.devices.filter(validDevice);
-            this.selectedIds = Array.isArray(j.selected) ? j.selected.filter((s: unknown) => typeof s === "string") : [];
-            if (j.usbMap && typeof j.usbMap === "object") this.usbMap = Object.fromEntries(Object.entries(j.usbMap).filter(([, v]) => typeof v === "string")) as { [k: string]: string };
-        } catch (e) { /* corrupt: start empty */ }
+            if (!j || j.v !== 1 || !Array.isArray(j.devices)) return null;
+            const usbMap = j.usbMap && typeof j.usbMap === "object"
+                ? Object.fromEntries(Object.entries(j.usbMap).filter(([, v]) => typeof v === "string" && isFactoryId(v as string))) as { [k: string]: string } : {};
+            return {
+                devices: j.devices.filter(validDevice).slice(0, MAX_DEVICES),
+                selected: Array.isArray(j.selected) ? j.selected.filter((x: unknown) => typeof x === "string") : [],
+                usbMap
+            };
+        } catch (e) { return null; }
     }
 
-    /** Saves the registry and tells the listeners. */
-    private changed(): void {
-        try { this.storage?.setItem(DEVICES_KEY, JSON.stringify({ v: 1, devices: this.devices, selected: this.selectedIds, usbMap: this.usbMap })); } catch (e) { /* storage full or blocked */ }
+    /** First load: the stored registry, with the online states forgotten (they were true only while the saving tab ran). */
+    private load(): void {
+        const r = this.read();
+        if (!r) return;
+        this.devices = r.devices;
+        for (const d of this.devices) for (const info of Object.values(d.transports) as TransportInfo[]) info.online = null;
+        this.selectedIds = r.selected;
+        this.usbMap = r.usbMap;
+    }
+
+    /**
+     * Merges a stored copy (another tab) into this one: per entry, what this tab changed wins, everything else is taken from
+     * the stored copy; entries this tab removed stay removed; entries missing from the stored copy are kept only when this tab
+     * created or changed them (otherwise the other tab removed them).
+     */
+    private merge(r: { devices: Device[]; selected: string[]; usbMap: { [k: string]: string } } | null): void {
+        if (!r) return;
+        const mine = new Map(this.devices.map(d => [d.id, d]));
+        const out: Device[] = [];
+        for (const f of r.devices) {
+            if (this.removed.has(f.id)) continue;
+            const m = mine.get(f.id);
+            out.push(m && this.dirty.has(f.id) ? m : f);
+            mine.delete(f.id);
+        }
+        for (const m of mine.values()) if (this.dirty.has(m.id)) out.push(m);      // not in the stored copy: new here, or removed by the other tab
+        this.devices = out.slice(0, MAX_DEVICES);
+        if (!this.selectionDirty) this.selectedIds = r.selected;
+        this.usbMap = { ...r.usbMap, ...this.usbMap };
+    }
+
+    /** Saves the registry (merged with what another tab stored meanwhile) and tells the listeners. */
+    private changed(touched: string[] = []): void {
+        for (const id of touched) this.dirty.add(id);
+        try {
+            this.merge(this.read());
+            this.storage?.setItem(DEVICES_KEY, JSON.stringify({ v: 1, devices: this.devices, selected: this.selectedIds, usbMap: this.usbMap }));
+            this.dirty.clear();
+            this.removed.clear();
+            this.selectionDirty = false;
+        } catch (e) { /* storage full or blocked */ }
         for (const l of this.listeners) l();
     }
-}
-
-/** The 4 hex digits of a default board name `ESPBlocks-XXXX` (lower case), or "". */
-function suffixOf(name: string): string {
-    const m = DEFAULT_NAME_RE.exec(name);
-    return m ? m[1].toLowerCase() : "";
 }
 
 /** Shape check of a stored device. */

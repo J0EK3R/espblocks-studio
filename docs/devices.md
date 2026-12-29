@@ -11,8 +11,9 @@ several and send the same program to all of them in one step (a school class, a 
 * **Automatic:** every board on your channel with your access code appears (WiFi: while the panel is open and on **Refresh**; radio:
   on **Refresh**, the scan takes a few seconds). Boards of other access codes never appear. Boards you used over USB or Bluetooth
   appear after the first connection (the board reports its id, so the cable and the radio entry join into one row).
-  Boards with a runtime from before 0.10.0 do not report their id over Bluetooth: they join as soon as one connection shows it
-  (or by their default name `ESPBlocks-XXXX`).
+  Boards with a runtime from before 0.10.0 do not report their id over Bluetooth: they stay a separate row (named by their
+  Bluetooth name) until one connection shows the id. They are NOT matched by name: the Bluetooth name is built from the
+  Bluetooth MAC, which is not the base MAC the id is made of.
 * Per board: name, board type, online / offline, last seen, runtime version, badges. A runtime that differs from the one of the
   editor shows a warning sign: **not an error**, the next upload updates the runtime.
 
@@ -34,8 +35,23 @@ several and send the same program to all of them in one step (a school class, a 
   transport. Click the chip to clear it. The selection survives a reload. Another board type than the editor's asks first.
 * **Nothing selected:** Download behaves as before (USB, or the connection chosen in the Bluetooth / Radio / WiFi dialogs).
 * **Several selected:** the header shows `3 devices`; **Download** or **Upload to selected** opens a dialog with one row per board:
-  `queued`, `connecting`, `uploading`, `restarting`, `done` or `failed` with the reason, and a log per board. **One failing board never
-  stops the others**; **Retry failed** repeats only those. A board that failed over its best way gets one more try over its next way.
+  `queued`, `connecting`, `uploading`, `restarting`, `done`, `failed` (with the reason) or `cancelled`, and a log per board. **One failing board never
+  stops the others**; **Retry failed** repeats only those. A board that failed over its best way gets one more try over its next
+  way, but only over a way that needs no browser chooser (WiFi, radio), and only after the first attempt was stopped for good.
+  **Abort** stops the whole run (connections are closed, queued boards are cancelled); while a run is active the dialog has no
+  Close button. A board waiting for your click in the Bluetooth / USB chooser has a **Skip** button. "done" means the files and the
+  runtime version were written and checked; it does not prove that the program runs.
+* A selection is kept between sessions. When **Download** meets a kept selection of several boards it names them and asks; the
+  panel's **Upload to selected** needs no second question. **Restart** asks first, too.
+
+## The right board (USB and Bluetooth)
+
+WiFi and radio links are bound to the board's id by the secure channel. A USB cable or a Bluetooth device handle is not: a USB
+port is only known as "vendor / product id and position among equal ports", which shifts when another cable is unplugged, and two
+boards can share a Bluetooth name. So before anything is written, restarted or opened as a console on a board chosen from the
+list, the id read from the connected board is compared with the list entry. A different board stops the action with a message
+naming both boards ("nothing was written"). A board that cannot tell its id (old runtime, empty board) is only used after you
+confirmed. A plugged-in USB port never shows a board as online by itself (state "unknown" until a connection read its id).
 
 ## How many at once
 

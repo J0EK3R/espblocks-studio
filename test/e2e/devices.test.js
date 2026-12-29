@@ -171,7 +171,7 @@ test("several selected devices: one dialog with a state per device, the same pro
     await page.waitForSelector("#esp-up-list");
     await page.waitForFunction(m => /failed/.test(document.querySelector("#esp-up-status-" + m)?.textContent || ""), MAC_C, { timeout: 120000 });
     for (const m of [MAC_A, MAC_B]) await page.waitForFunction(x => /^done/.test(document.querySelector("#esp-up-status-" + x)?.textContent || ""), m, { timeout: 200000 });
-    await waitNotice(page, /uploaded to 2 of 3/);
+    await waitNotice(page, /Program uploaded: 2 of 3 uploaded, 1 failed/);
     for (const m of [MAC_A, MAC_B]) assert.match(fs.readFileSync(path.join(flashes[m], "program.py"), "utf8"), /show_string\("Hi"\)/);
     assert.ok(!fs.existsSync(path.join(flashes[MAC_C], "program.py")));
     assert.match(await page.locator("#esp-up-msg-" + MAC_C).textContent(), /did not answer|offline/);
@@ -241,4 +241,41 @@ test("the target chip stays inside the window and clickable next to the other he
         await page.waitForFunction(() => document.querySelector("#esp-target-chip").hidden || document.querySelector("#esp-target-chip").offsetParent === null);
         await page.close();
     }
+});
+
+test("Abort ends a running multi-upload (no Close while it runs), a kept multi-selection asks before it uploads, Restart asks first", { timeout: 300000 }, async () => {
+    const flashes = { [MAC_A]: tmpFlash(), [MAC_B]: tmpFlash() };
+    const sim = await boards([{ mac: MAC_A, name: "Desk 1", flash: flashes[MAC_A] }, { mac: MAC_B, name: "Desk 2", flash: flashes[MAC_B] }]);
+    const page = await openEditor({ storage: storageFor(sim) });
+    await clickHeader(page, "#esp-devices-button");
+    await page.waitForFunction(() => document.querySelectorAll("[id^=esp-dev-row-]").length === 2);
+    // Restart asks first: "No" does nothing
+    await page.locator("#esp-dev-restart-" + MAC_A).click();
+    await page.waitForSelector("#esp-confirm-yes");
+    assert.match(await page.locator("#esp-confirm").textContent(), /Restart Desk 1/);
+    await page.locator("#esp-confirm-no").click();
+    await page.locator("#esp-dev-all").click();
+    const saved = await page.evaluate(() => localStorage.getItem("espblocks.devices.v1"));
+    // the panel's button is the decision: no extra question; Abort is there, Close is not
+    await page.locator("#esp-dev-upload").click();
+    await page.waitForSelector("#esp-up-list", { timeout: 120000 });
+    assert.equal(await page.locator("#esp-up-abort").isVisible(), true);
+    assert.equal(await page.locator("#esp-up-close").isVisible(), false, "a running upload cannot be hidden behind a closed dialog");
+    await page.locator("#esp-up-abort").click();
+    await page.waitForFunction(() => document.querySelector("#esp-up-close") && !document.querySelector("#esp-up-close").hidden, null, { timeout: 60000 });
+    for (const m of [MAC_A, MAC_B]) assert.match(await page.locator("#esp-up-status-" + m).textContent(), /^(cancelled|done)/);
+    assert.match(await page.locator("#esp-up-summary").textContent(), /of 2 uploaded/);
+    await page.close();
+    // a new session keeps the selection of two boards: Download names them and asks
+    const page2 = await openEditor({ storage: storageFor(sim, { "espblocks.devices.v1": saved }) });
+    await page2.waitForFunction(() => /2 devices/.test(document.querySelector("#esp-target-chip").textContent));
+    for (const f of Object.values(flashes)) fs.rmSync(path.join(f, "program.py"), { force: true });
+    await download(page2);
+    await page2.waitForSelector("#esp-confirm-yes", { timeout: 90000 });
+    assert.match(await page2.locator("#esp-confirm").textContent(), /2 devices: Desk 1, Desk 2/);
+    await page2.locator("#esp-confirm-no").click();
+    await page2.waitForTimeout(1500);
+    assert.equal(await page2.locator("#esp-up-list").count(), 0);
+    for (const f of Object.values(flashes)) assert.ok(!fs.existsSync(path.join(f, "program.py")), "nothing was written without the answer yes");
+    await page2.close();
 });

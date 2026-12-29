@@ -1,5 +1,11 @@
 # Open points
 
+* Device list, later (review round 1 of task 224): a captured valid "online" presence message of a board can be replayed (shows
+  online, the upload then fails at the handshake); presence sweeps after a short 2.5 s scan can mark slow boards offline; stale
+  boards of an old access code are never pruned (cap 200); the Devices panel "Select all online" ticks boards of other types
+  (the board-type confirm comes at Download); the registry of two tabs is merged per entry but not live; the restart effect over
+  WiFi is not proven (idea: uptime in the presence body).
+
 * Device list (task 224): hardware-checked over WiFi only (3 boards, `docs/devices.md`). Not run on real boards: Bluetooth and radio entries in the
   list, the USB badge (a port is only tied to a board after one USB connection), multi-upload with Bluetooth / USB gestures, a board
   unplugged mid-upload. Fox:bit with Bluetooth enabled cannot start WiFi (out of memory): needs a decision (warn in the dialogs, or

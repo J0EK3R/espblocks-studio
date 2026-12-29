@@ -8,7 +8,8 @@ import { BleLink, BluetoothDeviceLike, BluetoothLike, requestBoard } from "../bl
 import { describeBleSupport } from "../ble/ble-ui";
 import { boardHasBle } from "./board-transports";
 import { LinkConnection } from "./link-connection";
-import { DeviceStore } from "../devices/device-store";
+import { DeviceStore, isFactoryId } from "../devices/device-store";
+import { checkBoardId } from "../devices/identity";
 import { Availability, Connection, Env, TargetEntry, TransportPlugin, TransportUi } from "./registry";
 
 /** What the plugin needs from the editor. */
@@ -39,21 +40,38 @@ export function blePlugin(host: BlePluginHost): TransportPlugin {
         },
         async open(env: Env, target: TargetEntry | null, ui: TransportUi): Promise<Connection> {
             const bt = (env.nav.bluetooth as BluetoothLike);
-            const wanted = (target?.data as { name?: string } | undefined)?.name;
-            if (wanted && known.has(wanted)) lastDevice = known.get(wanted)!;
+            const data = target?.data as { name?: string } | undefined;
+            const wanted = data?.name;
+            const expectedId = target && isFactoryId(target.id) ? target.id : "";
+            // handles are remembered by the board's id (verified by its HELLO), or by name until the id is known
+            const handle = (expectedId && known.get(expectedId)) || (wanted && known.get("name:" + wanted)) || null;
+            if (handle) lastDevice = handle;
             else if (wanted) {
                 // a board chosen in the device list: the browser's chooser is the only way to reach it, and must pick that board
                 const chosen = await requestBoard(bt);
                 if (chosen.name !== wanted) throw new BleError(`You chose ${chosen.name || "another device"}, but this upload is for ${wanted}.`);
                 lastDevice = chosen;
             } else lastDevice = lastDevice || await requestBoard(bt);
-            if (lastDevice.name) known.set(lastDevice.name, lastDevice);
-            const link = new BleLink(lastDevice);
+            const device = lastDevice;
+            const link = new BleLink(device);
             await link.connect();
+            // the HELLO needs no login: it names the runtime and (new runtimes) the chip id the list merges on
+            const hello = await link.sayHello();
+            const reported = isFactoryId(hello.boardId) ? hello.boardId : "";
+            if (expectedId) {
+                try {
+                    await checkBoardId({ expectedId, expectedLabel: target!.label, reported, store: host.devices, confirm: ui.confirm, what: "Bluetooth device" });
+                } catch (e) {
+                    link.disconnect();
+                    for (const [k, v] of known) if (v === device) known.delete(k);     // never reuse this handle for that board
+                    if (lastDevice === device) lastDevice = null;
+                    throw e;
+                }
+            }
+            for (const [k, v] of known) if (v === device) known.delete(k);
+            if (reported) known.set(reported, device); else if (device.name) known.set("name:" + device.name, device);
             if (host.devices) {
-                // the HELLO needs no login: it names the runtime and (new runtimes) the chip id the list merges on
-                const hello = await link.sayHello();
-                host.devices.observe({ transport: "ble", id: hello.boardId || undefined, bleName: link.name, fw: hello.runtimeVersion,
+                host.devices.observe({ transport: "ble", id: reported || undefined, bleName: link.name, fw: hello.runtimeVersion,
                     boardTitle: BOARD_TITLES[hello.board], online: null });
             }
             const store = new BleFileStore(link, (name, wrong) => ui.askPin(name, wrong), () => host.pins.get(link.name));

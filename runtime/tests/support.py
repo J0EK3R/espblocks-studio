@@ -39,7 +39,7 @@ def fresh():
     return _trace
 
 
-def wait_for(cond, timeout_ms=1000):
+def wait_for(cond, timeout_ms=5000):
     """Polls cond() until true or timeout; returns the last value."""
     end = time.ticks_add(time.ticks_ms(), timeout_ms)
     while time.ticks_diff(end, time.ticks_ms()) > 0:

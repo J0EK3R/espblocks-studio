@@ -267,17 +267,35 @@ class Runner:
             self.running = False     # also when the loop ended by itself (no transport left): park() must not wait for it
 
     def start(self):
-        """Starts the thread."""
+        """Starts the thread; raises (with running / _alive cleared) when no thread can be started.
+
+        The service loop goes deep (MQTT message -> secure channel -> protocol -> reply -> publish): the 8 KB default of _sched
+        is too small for WiFi upload on a real ESP32 ("maximum recursion depth exceeded", task 224 bench). So the thread gets
+        SERVICE_STACK. When that block is not available (fragmented heap, no PSRAM) the old default size is tried instead, but
+        only for transports that are known to work with it (Bluetooth, radio); WiFi upload then reports a clear reason."""
         import _thread
         self.running = True
         self._alive = True           # set here as well: stop() right after start() must still wait for the thread
-        # The service loop goes deep (MQTT message -> secure channel -> protocol -> reply -> publish): the 8 KB default of
-        # _sched is too small on a real ESP32 ("maximum recursion depth exceeded" on the first WiFi upload, task 224 bench).
-        old = None
         try:
-            old = _thread.stack_size(SERVICE_STACK)
-        except (ValueError, OSError):
-            pass                     # a port (or the CPython test harness) that rejects the size keeps the default
+            try:
+                self._spawn(_thread, SERVICE_STACK)
+            except OSError as e:
+                if any(t.name == "mqtt" for t in self.transports):
+                    raise RuntimeError("not enough memory for the service thread (%d bytes) that WiFi upload needs: %s" % (SERVICE_STACK, e))
+                self._spawn(_thread, None)
+        except BaseException:
+            self.running = False
+            self._alive = False
+            raise
+
+    def _spawn(self, _thread, size):
+        """start_new_thread with the stack size `size` (None = leave the default); the old size is always put back."""
+        old = None
+        if size is not None:
+            try:
+                old = _thread.stack_size(size)
+            except (ValueError, OSError):
+                pass                 # a port (or the CPython test harness) that rejects the size keeps the default
         try:
             _thread.start_new_thread(self.loop, ())
         finally:
@@ -306,9 +324,10 @@ _runner = None
 def start_runner(transports):
     """Starts the service thread for the given transports (once)."""
     global _runner
-    _runner = Runner(transports)
-    _runner.start()
-    return _runner
+    r = Runner(transports)
+    r.start()                        # raises when no thread can be started: _runner then stays None (park() returns at once)
+    _runner = r
+    return r
 
 
 def stop_runner():

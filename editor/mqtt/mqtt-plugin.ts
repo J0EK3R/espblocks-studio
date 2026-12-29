@@ -149,7 +149,7 @@ export function mqttPlugin(host: MqttHost): TransportPlugin {
                     ? new BleError(`${target.label} did not answer: it is offline, has another access code or another channel.`, e.code) : e;
             }
             host.settings.setLast(target.id);
-            host.devices?.observe({ transport: "mqtt", id: target.id, name: target.label, data: { channel: s.channel, root: s.root } });
+            host.devices?.observe({ transport: "mqtt", id: target.id, data: { channel: s.channel, root: s.root } });
             const store = new LinkFileStore(link);
             store.onProgress = m => ui.log(m);
             const conn = new MqttConnection(`WiFi: ${target.label}`, link, store, session, host.restartMs ?? 45000);

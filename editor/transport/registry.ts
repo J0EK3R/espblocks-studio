@@ -46,6 +46,8 @@ export interface TransportUi {
     pickTarget(title: string, entries: TargetEntry[], note?: string): Promise<TargetEntry | null>;
     /** Asks for the PIN of a Bluetooth board. */
     askPin(deviceName: string, wrong: boolean): Promise<string | null>;
+    /** Yes / no question (used before using a board that cannot tell which board it is). Missing = answer no. */
+    confirm?(text: string): Promise<boolean>;
 }
 
 /** Where a connection reports to: the console panel. */

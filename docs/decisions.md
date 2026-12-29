@@ -143,8 +143,9 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
 
 * **Identity = factory MAC.** A board is one list entry whatever transport sees it: 12 lower case hex digits of `machine.unique_id()`.
   WiFi presence and radio beacons already carried it; Bluetooth reports it as a fourth string of the HELLO reply (older runtimes:
-  matched by the default name `ESPBlocks-XXXX` = last four digits until a connection reveals the id); USB reads it once when the raw
-  REPL is entered and ties it to the port (vendor / product id + position among equal ports).
+  a separate `ble:<name>` row until a connection shows the id; NO matching by the default name, the Bluetooth name comes from the
+  Bluetooth MAC = base MAC + 2); USB reads it when the raw REPL is entered. Ports and Bluetooth handles are never trusted: the id
+  read from the connected board is compared with the target before anything is written (`devices/identity.ts`).
 * **Registry** in `localStorage` `espblocks.devices.v1` (`editor/devices/device-store.ts`): name, alias, board type, runtime version,
   last seen, per-transport state, selection. No PIN, access code, key or broker password is ever stored there; those stay in their own stores.
 * **Rename is a local alias** (this browser only); the board keeps its own name.
@@ -154,3 +155,7 @@ MicroPython over Web Serial. Own PXT target; no Microsoft, micro:bit or Emakefun
 * **Concurrency** (`TRANSPORT_LIMITS`): WiFi up to 4 uploads at once; radio, Bluetooth and USB one after the other (one stick; the browser
   asks for each Bluetooth device / USB port). Lanes of different transports run at the same time. A failure is isolated per device.
 * **An outdated runtime is a hint, not an error:** the uploader updates it with the next upload.
+* **Multi-upload control (review round 1):** an attempt is cancelled at its time limit or on Abort, its connection is closed and awaited
+  before another attempt to that board may start (a board whose attempt cannot be stopped is left alone); the automatic retry never
+  uses a transport that needs a browser chooser. The wireless service thread has a 16 KB stack; when that cannot be allocated, only
+  Bluetooth / radio fall back to the 8 KB default (WiFi upload is known to need more), otherwise a clear reason is reported.

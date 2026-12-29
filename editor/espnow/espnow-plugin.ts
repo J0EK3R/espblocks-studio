@@ -146,7 +146,7 @@ export function espnowPlugin(host: EspNowHost): TransportPlugin {
                 link = make();
                 await link.connect();
             }
-            host.devices?.observe({ transport: "espnow", id: target.id, name: target.label, data: { channel } });
+            host.devices?.observe({ transport: "espnow", id: target.id, data: { channel } });
             const store = new LinkFileStore(link);
             store.onProgress = m => ui.log(m);
             const conn = new LinkConnection("espnow", `Radio: ${target.label}`, link, store, async l => { await l.sayHello(); });

@@ -5,9 +5,10 @@
 import { noSerialReason, serialKind } from "../usbserial/serial-api";
 import { RawRepl } from "../webserial/rawrepl";
 import { SerialTransport } from "../webserial/transport";
-import { RawReplFileStore } from "../upload/filestore";
-import { DeviceStore } from "../devices/device-store";
-import { Availability, Connection, ConsoleSink, Env, TargetEntry, TransportPlugin } from "./registry";
+import { RawReplFileStore, readBoardId } from "../upload/filestore";
+import { checkBoardId } from "../devices/identity";
+import { DeviceStore, isFactoryId } from "../devices/device-store";
+import { Availability, Connection, ConsoleSink, Env, TargetEntry, TransportPlugin, TransportUi } from "./registry";
 
 /** What the plugin needs from the editor (the connection and console panel are shared with the flasher). */
 export interface UsbHost {
@@ -36,17 +37,28 @@ export function usbPlugin(host: UsbHost): TransportPlugin {
         availability(env: Env): Availability {
             return serialKind(env.nav) ? { state: "ready" } : { state: "unavailable", reason: noSerialReason(env.nav) };
         },
-        async open(_env: Env, target?: TargetEntry | null): Promise<Connection> {
+        async open(_env: Env, target?: TargetEntry | null, ui?: TransportUi): Promise<Connection> {
             const wanted = (target?.data as { portKey?: string } | undefined)?.portKey;
             const t = await host.connect(wanted);
             const repl = new RawRepl(t);
             const store = new RawReplFileStore(repl);
             const portKey = host.portKey();
-            // the id read from the board ties this port to the device (one USB cable = one board, whatever its name)
-            if (host.devices) store.onBoardId = id => {
-                host.devices!.observe({ transport: "usb", id, data: portKey ? { portKey } : undefined });
-                if (portKey) host.devices!.learnUsbPort(portKey, id);
-            };
+            const expected = target && isFactoryId(target.id) ? target.id : "";
+            if (expected) {
+                // a board chosen in the device list: the cable must lead to THAT board (port indexes shift, review B1) - checked before anything is written
+                try {
+                    await verifyCable(repl, t, host, expected, target!.label, ui, portKey);
+                } catch (e) {
+                    await host.disconnect();
+                    throw e;
+                }
+            } else if (host.devices) {
+                // no target: the id read from the board ties this port to the device (one USB cable = one board, whatever its name)
+                store.onBoardId = id => {
+                    host.devices!.observe({ transport: "usb", id, data: portKey ? { portKey } : undefined });
+                    if (portKey) host.devices!.learnUsbPort(portKey, id);
+                };
+            }
             const conn: Connection = {
                 id: "usb",
                 label: "USB cable",
@@ -69,4 +81,21 @@ export function usbPlugin(host: UsbHost): TransportPlugin {
             return conn;
         }
     };
+}
+
+/**
+ * Reads the board's factory id over the raw REPL and compares it with the list entry; leaves the REPL again so the console
+ * keeps working. Records the verified port in the list. Throws BoardMismatchError (nothing written) on a different board.
+ */
+async function verifyCable(repl: RawRepl, t: SerialTransport, host: UsbHost, expected: string, label: string, ui: TransportUi | undefined, portKey: string | null): Promise<void> {
+    await repl.enter();
+    const reported = await readBoardId(repl);
+    await repl.leave();
+    repl.detach();
+    t.setDataHandler(d => host.consoleSink().data(d));         // the board's console continues (the program was interrupted)
+    await checkBoardId({ expectedId: expected, expectedLabel: label, reported, store: host.devices, confirm: ui?.confirm, what: "USB cable" });
+    if (reported && host.devices) {
+        host.devices.observe({ transport: "usb", id: reported, data: portKey ? { portKey } : undefined });
+        if (portKey) host.devices.learnUsbPort(portKey, reported);
+    }
 }

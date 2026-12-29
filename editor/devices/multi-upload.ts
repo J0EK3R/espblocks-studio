@@ -7,7 +7,9 @@
 // Concurrency: every transport is a "lane". Lanes run at the same time (a WiFi board and a radio board upload in parallel).
 // Inside a lane at most TRANSPORT_LIMITS[transport] devices run at once: WiFi/MQTT sessions are independent (4 at a time),
 // the radio stick, the browser's Bluetooth chooser and a USB port serve one board at a time.
-// A device that failed and has another transport that may work gets ONE more try over that transport.
+// A device that failed and has another transport that may work WITHOUT a browser chooser gets ONE more try over that transport,
+// but only after the first attempt was really stopped (connection closed): two uploads never run on one board at the same time.
+// The whole run can be aborted (UploadControl), a hanging attempt is cancelled at its time limit (review B4, B5).
 
 import { Connection, Env, TargetEntry, TransportPlugin, TransportUi } from "../transport/registry";
 import { Device, DeviceStore, TRANSPORT_NAMES, TRANSPORT_ORDER, TransportId } from "./device-store";
@@ -19,7 +21,33 @@ export const TRANSPORT_LIMITS: { [t in TransportId]: number } = { mqtt: 4, espno
 export const GESTURE_TRANSPORTS: TransportId[] = ["ble", "usb"];
 
 /** Progress of one device. */
-export type UploadStatus = "queued" | "waiting" | "connecting" | "uploading" | "restarting" | "done" | "failed";
+export type UploadStatus = "queued" | "waiting" | "connecting" | "uploading" | "restarting" | "done" | "failed" | "cancelled";
+
+/** Thrown inside an attempt that was cancelled (abort of the run, skip of a chooser, time limit). */
+export class CancelledError extends Error {
+    /** true = the user decided (abort, skip): shown as cancelled and never retried; false = the time limit (a failure). */
+    constructor(message = "cancelled", public readonly final = false) {
+        super(message);
+        this.name = "CancelledError";
+    }
+}
+
+/** Abort switch of a whole run (the dialog's Abort button). */
+export class UploadControl {
+    aborted = false;
+    private listeners = new Set<() => void>();
+    /** Stops the run: queued devices are cancelled, running attempts are cancelled and their connections closed. */
+    abort(): void {
+        this.aborted = true;
+        for (const f of [...this.listeners]) f();
+    }
+    /** Calls `fn` on abort (at once when already aborted); returns the remover. */
+    onAbort(fn: () => void): () => void {
+        if (this.aborted) { fn(); return () => { /* nothing registered */ }; }
+        this.listeners.add(fn);
+        return () => { this.listeners.delete(fn); };
+    }
+}
 
 /** State of one device in the dialog. */
 export interface UploadState {
@@ -40,8 +68,12 @@ export interface UploadState {
 export interface UploadJob {
     device: Device;
     name: string;
-    /** Transports to try, best first (the first is tried, the second is the single retry). */
+    /** Transports to try, best first (the first is tried, the next one without a chooser is the single retry). */
     transports: TransportId[];
+    /** Runtime: the attempt of this job is cancelled with this reason (set by the lane at the time limit or by an abort). */
+    cancel?: (reason: Error) => void;
+    /** Runtime: the attempt could not be stopped (its connection did not close in time): the board is never touched again. */
+    stuck?: boolean;
 }
 
 /** What runUploads needs from the editor (all of it is faked in the tests). */
@@ -58,6 +90,12 @@ export interface UploadDeps {
     askPin?(name: string, wrong: boolean): Promise<string | null>;
     /** Per device time limit in ms (default 5 minutes). */
     timeoutMs?: number;
+    /** Abort switch of the run (optional). */
+    control?: UploadControl;
+    /** Yes / no question for a board that cannot tell its id (USB / Bluetooth targets). Missing = no. */
+    confirm?(text: string): Promise<boolean>;
+    /** How long a cancelled attempt may take to finish before its board is given up (default 10 s). */
+    settleMs?: number;
     /** Overrides of TRANSPORT_LIMITS (tests). */
     limits?: Partial<{ [t in TransportId]: number }>;
 }
@@ -88,19 +126,24 @@ export function buildJobs(store: DeviceStore, ids: string[]): UploadJob[] {
 /** Applies a patch to one device's state (and tells the dialog unless `notify` is false); returns the state. */
 type SetState = (j: UploadJob, patch: Partial<UploadState>, notify?: boolean) => UploadState;
 
-/** Runs a promise with a time limit. */
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout>;
-    const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms); });
-    return Promise.race([p, limit]).finally(() => clearTimeout(timer));
-}
-
 /** Text of an error for the dialog. */
 function reason(e: unknown): string {
     return String((e as Error)?.message || e);
 }
 
-/** Uploads to every job. Resolves with the final state of every device when all are done or failed (never rejects). */
+/** Resolves with `p`, or with `fallback` after `ms`; the timer is always cleared (a pending timer would keep a test process alive). */
+function bounded<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
+    let timer: ReturnType<typeof setTimeout>;
+    const limit = new Promise<F>(resolve => { timer = setTimeout(() => resolve(fallback), ms); });
+    return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Transport of the single automatic retry: the next one that needs no browser chooser (Bluetooth / USB are never tried unasked). */
+export function retryTransport(j: UploadJob): TransportId | null {
+    return j.transports.slice(1).find(t => !GESTURE_TRANSPORTS.includes(t)) || null;
+}
+
+/** Uploads to every job. Resolves with the final state of every device when all are done, failed or cancelled (never rejects). */
 export async function runUploads(jobs: UploadJob[], deps: UploadDeps): Promise<UploadState[]> {
     const states = new Map<string, UploadState>();
     for (const j of jobs) {
@@ -116,19 +159,19 @@ export async function runUploads(jobs: UploadJob[], deps: UploadDeps): Promise<U
     };
     const failed: UploadJob[] = [];
     for (const j of jobs) if (!j.transports.length) set(j, { status: "failed", message: "no known way to reach this device (no transport has seen it)" });
-    await pass(jobs.filter(j => j.transports.length), 0, deps, set, failed);
-    // the second chance: failed devices that have another transport that may work
-    const retry = failed.filter(j => j.transports.length > 1);
-    for (const j of retry) set(j, { status: "queued", message: `retrying over ${TRANSPORT_NAMES[j.transports[1]]}`, retried: true });
-    if (retry.length) await pass(retry, 1, deps, set, []);
+    await pass(jobs.filter(j => j.transports.length), j => j.transports[0], deps, set, failed);
+    // the second chance: a failed device whose first attempt is really over and that has another way WITHOUT a browser chooser
+    const retry = failed.filter(j => !j.stuck && !deps.control?.aborted && states.get(j.device.id)!.status === "failed" && retryTransport(j));
+    for (const j of retry) set(j, { status: "queued", message: `retrying over ${TRANSPORT_NAMES[retryTransport(j)!]}`, retried: true });
+    if (retry.length) await pass(retry, j => retryTransport(j)!, deps, set, []);
     return jobs.map(j => ({ ...states.get(j.device.id)! }));
 }
 
-/** One pass: every job over its transport number `attempt`; lanes in parallel, limited inside a lane. */
-async function pass(jobs: UploadJob[], attempt: number, deps: UploadDeps, set: SetState, failed: UploadJob[]): Promise<void> {
+/** One pass: every job over the transport `pick` names; lanes in parallel, limited inside a lane. */
+async function pass(jobs: UploadJob[], pick: (j: UploadJob) => TransportId, deps: UploadDeps, set: SetState, failed: UploadJob[]): Promise<void> {
     const lanes = new Map<TransportId, UploadJob[]>();
     for (const j of jobs) {
-        const t = j.transports[attempt];
+        const t = pick(j);
         lanes.set(t, [...(lanes.get(t) || []), j]);
     }
     await Promise.all([...lanes].map(([t, list]) => lane(t, list, deps, set, failed)));
@@ -140,41 +183,80 @@ async function lane(t: TransportId, list: UploadJob[], deps: UploadDeps, set: Se
     const queue = [...list];
     const worker = async (): Promise<void> => {
         for (let j = queue.shift(); j; j = queue.shift()) {
-            try {
-                await withTimeout(one(j, t, deps, set), deps.timeoutMs ?? 300000, "the upload");
-            } catch (e) {
-                set(j, { status: "failed", transport: t, message: reason(e) });
-                failed.push(j);
-            }
+            if (deps.control?.aborted) { set(j, { status: "cancelled", transport: t, message: "cancelled" }); continue; }
+            await attempt(j, t, deps, set);
+            if (set(j, {}, false).status === "failed") failed.push(j);
         }
     };
     await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
 }
 
-/** The upload of one device over one transport. Throws on failure; the connection is always closed. */
+/**
+ * One attempt of one device with its time limit. A timeout or an abort CANCELS the attempt: its connection is closed and the
+ * attempt is awaited (at most settleMs) before the next attempt to this board can start. A board whose attempt cannot be
+ * stopped is marked stuck and never touched again by this run.
+ */
+async function attempt(j: UploadJob, t: TransportId, deps: UploadDeps, set: SetState): Promise<void> {
+    const timer = setTimeout(() => j.cancel?.(new CancelledError(`the upload timed out after ${Math.round((deps.timeoutMs ?? 300000) / 1000)} s`)), deps.timeoutMs ?? 300000);
+    const finished = one(j, t, deps, set).then(() => null, (e: unknown) => e);
+    const outcome = await bounded(finished, (deps.timeoutMs ?? 300000) + (deps.settleMs ?? 10000), "stuck" as const);
+    clearTimeout(timer);
+    if (outcome === null) return;
+    if (outcome === "stuck") {
+        j.stuck = true;
+        set(j, { status: "failed", transport: t, message: "the upload could not be stopped; this board is left alone" });
+        return;
+    }
+    const e = outcome as Error;
+    if (e instanceof CancelledError && e.final) { j.stuck = true; set(j, { status: "cancelled", transport: t, message: e.message }); }   // decided by the user: no retry
+    else set(j, { status: "failed", transport: t, message: reason(e) });
+}
+
+/** The upload of one device over one transport. Throws on failure or cancel; the connection is always closed (bounded). */
 async function one(j: UploadJob, t: TransportId, deps: UploadDeps, set: SetState): Promise<void> {
     const plugin = deps.plugin(t);
     if (!plugin) throw new Error(`${TRANSPORT_NAMES[t]} is not available in this browser`);
+    // every await below is raced against this promise: cancelling (timeout, abort) ends the attempt at once
+    let cancelNow: (e: Error) => void = () => { };
+    const cancelled = new Promise<never>((_, reject) => { cancelNow = reject; });
+    cancelled.catch(() => { /* handled by the races */ });
+    j.cancel = cancelNow;
+    const unhook = deps.control ? deps.control.onAbort(() => cancelNow(new CancelledError("cancelled", true))) : () => { };
+    const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, cancelled]);
     const log = (line: string) => { set(j, { log: [...set(j, {}, false).log, line] }); };
     const ui: TransportUi = {
         log, status: () => { },
         pickTarget: async () => null,                          // the target is known: a plugin must not ask
-        askPin: (name, wrong) => deps.askPin ? deps.askPin(name, wrong) : Promise.resolve(null)
+        askPin: (name, wrong) => deps.askPin ? deps.askPin(name, wrong) : Promise.resolve(null),
+        confirm: text => deps.confirm ? deps.confirm(text) : Promise.resolve(false)
     };
-    if (GESTURE_TRANSPORTS.includes(t) && deps.gesture) {
-        set(j, { status: "waiting", transport: t, message: `waiting for you: choose ${j.name} in the ${TRANSPORT_NAMES[t]} dialog` });
-        await deps.gesture(j, t);
-    }
-    set(j, { status: "connecting", transport: t, message: `connecting over ${TRANSPORT_NAMES[t]} ...` });
-    const conn = await plugin.open(deps.env(), targetFor(j.device, t, j.name), ui);
+    let conn: Connection | null = null;
     try {
+        if (GESTURE_TRANSPORTS.includes(t) && deps.gesture) {
+            set(j, { status: "waiting", transport: t, message: `waiting for you: choose ${j.name} in the ${TRANSPORT_NAMES[t]} dialog` });
+            await race(deps.gesture(j, t));
+        }
+        set(j, { status: "connecting", transport: t, message: `connecting over ${TRANSPORT_NAMES[t]} ...` });
+        const opening = plugin.open(deps.env(), targetFor(j.device, t, j.name), ui);
+        // a connection that arrives after the cancel is closed at once (nobody uses it)
+        let abandoned = false;
+        opening.then(c => { if (abandoned) void c.close().catch(() => { }); }, () => { });
+        try { conn = await race(opening); } catch (e) { abandoned = true; throw e; }
+        const open = conn;
         set(j, { status: "uploading", message: "uploading ..." });
-        await deps.upload(conn, log);
+        await race(deps.upload(open, log));
         set(j, { status: "restarting", message: "program sent, the board restarts ..." });
         let note = "";
-        try { await conn.afterUpload(); } catch (e) { note = " (no answer after the restart yet)"; log("after the restart: " + reason(e)); }
+        try { await race(open.afterUpload()); } catch (e) {
+            if (e instanceof CancelledError) throw e;
+            note = " (no answer after the restart yet)";
+            log("after the restart: " + reason(e));
+        }
         set(j, { status: "done", message: "uploaded" + note });
     } finally {
-        await conn.close().catch(() => { /* already gone */ });
+        unhook();
+        j.cancel = undefined;
+        const c = conn as Connection | null;
+        if (c) await bounded(c.close().catch(() => { /* already gone */ }), deps.settleMs ?? 10000, undefined);
     }
 }

@@ -27,6 +27,16 @@ export interface FileStore {
 
 const enc = new TextEncoder();
 
+/** The chip's factory id (12 lower case hex digits) read over an open raw REPL, or null when the board cannot tell. */
+export async function readBoardId(repl: RawRepl): Promise<string | null> {
+    try {
+        const r = await repl.exec('import machine,sys\nsys.stdout.write("".join("%02x" % b for b in machine.unique_id()))');
+        return /^[0-9a-f]{12}$/.test(r.stdout.trim()) ? r.stdout.trim() : null;
+    } catch (e) {
+        return null;                                    // no machine.unique_id (a test interpreter): nothing to report
+    }
+}
+
 /** File store over a raw REPL session (Web Serial). */
 export class RawReplFileStore implements FileStore {
     /** Called once per session with the chip's factory id (12 hex digits) when the board could tell it (device list, task 224). */
@@ -41,10 +51,8 @@ export class RawReplFileStore implements FileStore {
 
     /** Asks the board for `machine.unique_id()`; a board or port that cannot answer is simply not identified. */
     private async identify(report: (id: string) => void): Promise<void> {
-        try {
-            const r = await this.repl.exec('import machine,sys\nsys.stdout.write("".join("%02x" % b for b in machine.unique_id()))');
-            if (/^[0-9a-f]{12}$/.test(r.stdout.trim())) report(r.stdout.trim());
-        } catch (e) { /* no machine.unique_id (a test interpreter): nothing to report */ }
+        const id = await readBoardId(this.repl);
+        if (id) report(id);
     }
 
     async mkdirs(path: string): Promise<void> {

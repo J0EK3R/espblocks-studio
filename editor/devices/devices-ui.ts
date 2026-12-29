@@ -5,7 +5,7 @@
 
 import { BOX_CSS, BTN_CSS, el, modal } from "../ble/ble-ui";
 import { Device, DeviceStore, TRANSPORT_NAMES, TRANSPORT_ORDER, TransportId, ago } from "./device-store";
-import { UploadState } from "./multi-upload";
+import { CancelledError, UploadState } from "./multi-upload";
 
 /** What the panel may ask of the editor. */
 export interface DevicesHost {
@@ -98,7 +98,7 @@ export function openDevicesPanel(host: DevicesHost): void {
         const sel = el("input", "width:24px;height:24px;flex:none", { id: "esp-dev-sel-" + d.id, type: "checkbox", checked: store.selected().includes(d.id) });
         sel.addEventListener("change", () => store.toggle(d.id, (sel as HTMLInputElement).checked));
         const differs = !!d.fw && !!host.runtimeVersion && d.fw !== host.runtimeVersion;
-        const fw = el("span", differs ? "color:#a05a00" : "", { id: "esp-dev-fw-" + d.id, textContent: d.fw ? d.fw.slice(0, 8) + (differs ? " \u26A0" : "") : "?",
+        const fw = el("span", differs ? "color:#a05a00" : "", { id: "esp-dev-fw-" + d.id, textContent: d.fw ? d.fw.slice(0, 8) + (differs ? " \u26A0" : "") : "unknown",
             title: differs ? "The runtime on this board differs from the editor's: the next upload updates it." : d.fw ? "runtime is current" : "runtime version not reported" });
         const rename = el("button", BTN_CSS + ";background:#555;padding:8px 12px;min-height:38px", { id: "esp-dev-rename-" + d.id, textContent: "Rename" });
         const consoleBtn = el("button", BTN_CSS + ";background:#555;padding:8px 12px;min-height:38px", { id: "esp-dev-console-" + d.id, textContent: "Console" });
@@ -156,27 +156,38 @@ export function boardMismatch(store: DeviceStore, ids: string[], editorBoard: st
 export interface UploadDialog {
     /** Updates one row. */
     update(s: UploadState): void;
-    /** Marks the run as finished; `retry` is called by the "Retry failed" button (null hides it). */
+    /** Marks the run as finished: the Abort button goes, Close appears; `retry` is called by "Retry failed" (null hides it). */
     finish(retry: (() => void) | null): void;
     /** Closes the dialog. */
     close(): void;
-    /** Called when the user clicks "Choose ..." for a Bluetooth / USB device: resolves the gesture wait. */
+    /**
+     * A Bluetooth / USB device needs the user's click for the browser's chooser: shows "Choose ..." and "Skip" in the row.
+     * Resolves on Choose, rejects (CancelledError-like "skipped") on Skip or when the run is aborted.
+     */
     waitClick(deviceId: string, label: string): Promise<void>;
+    /** Rejects every pending waitClick (the run was aborted). */
+    cancelWaits(): void;
 }
 
-/** Opens the multi-upload progress dialog with one row per device. */
-export function openUploadDialog(title: string, initial: UploadState[]): UploadDialog {
+/**
+ * Opens the multi-upload progress dialog with one row per device. While the run is active the dialog has an Abort button and
+ * NO Close button (a run can never hide behind a closed dialog); `onAbort` is called when the user aborts.
+ */
+export function openUploadDialog(title: string, initial: UploadState[], onAbort: () => void): UploadDialog {
     const rows = new Map<string, HTMLElement>();
+    const waits = new Map<string, (e: Error) => void>();
     const summary = el("p", "font-weight:bold;min-height:1.3em", { id: "esp-up-summary" });
     const list = el("div", "overflow:auto;flex:1 1 auto;min-height:0", { id: "esp-up-list" });
     const retry = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-up-retry", textContent: "Retry failed", hidden: true });
-    const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-up-close", textContent: "Close" });
+    const abort = el("button", BTN_CSS + ";background:#a02020;min-height:40px", { id: "esp-up-abort", textContent: "Abort" });
+    const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-up-close", textContent: "Close", hidden: true });
     const box = el("div", BOX_CSS + ";width:760px;box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {}, el("h3", "margin:0 0 6px", { textContent: title }), summary, list,
-        el("div", "display:flex;gap:8px;margin-top:8px", {}, retry, close));
+        el("div", "display:flex;gap:8px;margin-top:8px", {}, retry, abort, close));
     const remove = modal("esp-up", box);
     let retryFn: (() => void) | null = null;
     close.addEventListener("click", () => remove());
     retry.addEventListener("click", () => { const f = retryFn; if (f) f(); });
+    abort.addEventListener("click", () => { abort.disabled = true; abort.textContent = "Aborting ..."; onAbort(); });
     const color = (s: UploadState): string => s.status === "done" ? "#1a7f37" : s.status === "failed" ? "#b00020" : "#444";
 
     const dialog: UploadDialog = {
@@ -192,29 +203,44 @@ export function openUploadDialog(title: string, initial: UploadState[]): UploadD
             logBtn.addEventListener("click", () => { logBox.style.display = logBox.style.display === "none" ? "block" : "none"; });
             const wasOpen = (r.querySelector("pre") as HTMLElement | null)?.style.display === "block";
             if (wasOpen) logBox.style.display = "block";
+            const pending = r.querySelectorAll("[id^=esp-up-choose-],[id^=esp-up-skip-]");   // keep the chooser buttons while the row waits for the click
             r.replaceChildren(
                 el("span", "font-weight:bold", { textContent: s.name }), " ",
                 el("span", "color:" + color(s), { id: "esp-up-status-" + s.deviceId, textContent: `${s.status}${s.transport ? " (" + TRANSPORT_NAMES[s.transport] + (s.retried ? ", retry" : "") + ")" : ""}` }),
                 el("span", "color:#555;margin-left:8px", { id: "esp-up-msg-" + s.deviceId, textContent: s.message }), logBtn, logBox);
-            const states = [...rows.keys()];
-            summary.textContent = `${states.length} device(s)`;
+            if (s.status === "waiting") for (const b of Array.from(pending)) r.append(b);
+            summary.textContent = `${rows.size} device(s)`;
         },
         finish(f) {
             retryFn = f;
             retry.hidden = !f;
-            const done = [...list.querySelectorAll("[id^=esp-up-status-]")].map(e => e.textContent || "");
-            const ok = done.filter(t => t.startsWith("done")).length;
-            summary.textContent = `${ok} of ${done.length} uploaded` + (ok < done.length ? `, ${done.length - ok} failed` : "");
+            abort.hidden = true;
+            close.hidden = false;
+            summary.textContent = summaryText([...list.querySelectorAll("[id^=esp-up-status-]")].map(e => e.textContent || ""));
         },
         close: () => remove(),
         waitClick(deviceId, label) {
-            return new Promise<void>(resolve => {
-                const b = el("button", BTN_CSS + ";margin-left:8px;min-height:40px", { id: "esp-up-choose-" + deviceId, textContent: label });
-                b.addEventListener("click", () => { b.remove(); resolve(); });
-                rows.get(deviceId)?.append(b);
+            return new Promise<void>((resolve, reject) => {
+                const choose = el("button", BTN_CSS + ";margin-left:8px;min-height:40px", { id: "esp-up-choose-" + deviceId, textContent: label });
+                const skip = el("button", BTN_CSS + ";background:#777;margin-left:6px;min-height:40px", { id: "esp-up-skip-" + deviceId, textContent: "Skip" });
+                const clear = () => { choose.remove(); skip.remove(); waits.delete(deviceId); };
+                choose.addEventListener("click", () => { clear(); resolve(); });
+                skip.addEventListener("click", () => { clear(); reject(new CancelledError("skipped by you", true)); });
+                waits.set(deviceId, e => { clear(); reject(e); });
+                rows.get(deviceId)?.append(choose, skip);
             });
+        },
+        cancelWaits() {
+            for (const f of [...waits.values()]) f(new CancelledError("cancelled", true));
         }
     };
     for (const s of initial) dialog.update(s);
     return dialog;
+}
+
+/** "2 of 3 uploaded, 1 failed, 1 cancelled" from the status texts of the rows (the text starts with the status word). */
+export function summaryText(statusTexts: string[]): string {
+    const n = (w: string) => statusTexts.filter(t => t.startsWith(w)).length;
+    const ok = n("done"), failed = n("failed"), cancelled = n("cancelled");
+    return `${ok} of ${statusTexts.length} uploaded` + (failed ? `, ${failed} failed` : "") + (cancelled ? `, ${cancelled} cancelled` : "");
 }

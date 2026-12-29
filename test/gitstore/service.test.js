@@ -378,12 +378,23 @@ test("links of projects deleted on the device are dropped on refresh; a deleted 
     const d = device();
     const id = d.work.add("Dropped");
     await d.service.sync(id);
+    d.work.add("Other");
     d.work.projects.delete(id);
     const list = await d.service.refresh();
     assert.deepEqual(d.map.ids(), []);
+    // an empty project list may only mean "not loaded yet": the link is kept, but never trusted when opening
+    const e = device();
+    const eid = e.work.add("Lonely");
+    await e.service.sync(eid);
+    e.work.projects.delete(eid);
+    await e.service.refresh();
+    assert.deepEqual(e.map.ids(), [eid]);
+    assert.equal((await e.service.openRemote(e.map.get(eid).folder)).kind, "installed");
+    assert.equal(e.work.projects.size, 1);
+    assert.equal(e.map.get(eid), undefined, "the stale link was dropped");
     const out = await d.service.openRemote(list.projects[0].folder);
     assert.equal(out.kind, "installed");
-    assert.equal(d.work.projects.size, 1);
+    assert.equal(d.work.projects.size, 2);
     assert.equal(await d.service.stateOf(out.headerId), "uptodate");
 }));
 

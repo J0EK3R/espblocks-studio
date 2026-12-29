@@ -44,6 +44,11 @@ const deletedIds = new Set<string>();
 const LIST_REFRESH_MS = 5400;
 let working = false;
 let pendingSync = false;
+/** Adds more controls to a card's button row (the repository storage adds its cloud button here). */
+type CardDecorator = (row: HTMLElement, info: CardInfo) => void;
+let decorator: CardDecorator | null = null;
+/** Returns an extra sentence for the delete question of a project (or null). */
+let deleteNote: ((id: string) => string | null) | null = null;
 
 /** Pencil and trash icons (24x24, drawn with the current text colour). */
 const ICON_EDIT = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
@@ -264,7 +269,10 @@ async function onDelete(info: CardInfo): Promise<void> {
         { label: "Cancel", kind: "plain", result: "cancel", initialFocus: true },
         { label: "Delete", kind: "danger", result: "delete" }
     ];
-    const r = await openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body: [name, el("p", "", "This cannot be undone.")], buttons }).result;
+    const note = deleteNote?.(info.id);
+    const body = [name, el("p", "", "This cannot be undone.")];
+    if (note) body.push(el("p", "esp-dlg-note", note));
+    const r = await openDialog({ id: "esp-delete-dialog", title: "Delete this project?", body, buttons }).result;
     if (r === "delete") await guarded("Deleting the project\u2026", "The project could not be deleted", () => deleteProject(info.id));
 }
 
@@ -307,7 +315,7 @@ function syncItem(item: HTMLElement): void {
         return;
     }
     const label = shown(info.name);
-    if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) { placeRow(row, card as HTMLElement); return; }
+    if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) { placeRow(row, card as HTMLElement); decorate(item, row, info); return; }
     row?.remove();
     const fresh = el("div", "esp-card-actions");
     fresh.dataset.projectId = info.id;
@@ -325,6 +333,12 @@ function syncItem(item: HTMLElement): void {
     item.setAttribute("data-esp-actions", "");
     item.appendChild(fresh);
     placeRow(fresh, card as HTMLElement);
+    decorate(item, fresh, info);
+}
+
+/** Lets the decorator extend the row (the cloud button of the repository storage is part of the same overlay). */
+function decorate(item: HTMLElement, row: HTMLElement, info: CardInfo): void {
+    decorator?.(row, info);
 }
 
 /** Gives the row exactly the box of its card inside the item (the card may be narrower or wider than the item, e.g. on a phone). */
@@ -348,6 +362,28 @@ function scheduleSync(): void {
     if (pendingSync) return;
     pendingSync = true;
     requestAnimationFrame(sync);
+}
+
+/** Registers the function that extends the button row of every card (called on every pass, must be idempotent). */
+export function setCardDecorator(fn: CardDecorator): void {
+    decorator = fn;
+    scheduleSync();
+}
+
+/** Registers the function that adds a sentence to the delete question. */
+export function setDeleteNote(fn: (id: string) => string | null): void {
+    deleteNote = fn;
+}
+
+/** Runs the decorator again for all cards. */
+export function redecorateCards(): void {
+    scheduleSync();
+}
+
+/** Re-reads PXT's project list (a project was added, renamed or replaced from outside) and runs the decorator again. */
+export function reloadCardList(): void {
+    refreshListLater();
+    scheduleSync();
 }
 
 /** Starts the watcher. `view` is PXT's project view. */

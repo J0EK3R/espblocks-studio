@@ -141,6 +141,23 @@ export function checkLocalFiles(files: { [name: string]: string }): string | nul
     return total > MAX_PROJECT_BYTES ? "The project is larger than 5 MB." : null;
 }
 
+/**
+ * The files of a project as they are compared and stored. PXT adds a `preferredEditor` key to pxt.json when a project is opened
+ * (a display preference, not content), which would show every opened project as "changed"; it is left out here (and again, in
+ * sanitize.ts, when a project comes from a repository). pxt.json is only rewritten when the key is there, in PXT's own format
+ * (4 spaces, trailing newline), so every other file and every untouched pxt.json stays byte-exact.
+ */
+export function canonicalFiles(files: { [name: string]: string }): { [name: string]: string } {
+    const text = files["pxt.json"];
+    if (typeof text !== "string" || text.indexOf("preferredEditor") < 0) return files;
+    try {
+        const cfg = JSON.parse(text);
+        if (!cfg || typeof cfg !== "object" || !("preferredEditor" in cfg)) return files;
+        delete cfg.preferredEditor;
+        return { ...files, "pxt.json": JSON.stringify(cfg, null, 4) + "\n" };
+    } catch (e) { return files; }
+}
+
 /** One entry of a remote project folder as the listing reports it (path relative to the project folder). */
 export interface RemoteEntry {
     path: string;

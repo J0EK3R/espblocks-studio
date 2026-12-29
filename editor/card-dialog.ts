@@ -35,6 +35,8 @@ export interface DialogSpec {
     focusElement?: HTMLElement;
     /** Called for Enter pressed inside a text field; returns the button result to use, or null to ignore. */
     onEnter?: () => string | null;
+    /** A wider box (560 px) for dialogs with lists. */
+    wide?: boolean;
 }
 
 /** Handle returned to the caller: lets it re-evaluate which buttons are enabled while the user types. */
@@ -57,6 +59,9 @@ function addStyle(): void {
 .esp-dlg{position:relative;margin:auto;background:#fff;color:#1b2a2a;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45);box-sizing:border-box;
  width:420px;max-width:100%;padding:18px 20px 16px;font:15px/1.45 sans-serif}
 .esp-dlg-top .esp-dlg{margin:0 auto}
+.esp-dlg{display:flex;flex-direction:column;max-height:calc(100vh - 32px)}
+.esp-dlg.esp-wide{width:560px}
+.esp-dlg-body{overflow-y:auto;min-height:0;flex:1 1 auto}
 .esp-dlg h2{margin:0 36px 10px 0;font:bold 18px/1.3 sans-serif;color:inherit;overflow-wrap:anywhere}
 .esp-dlg p{margin:0 0 8px;overflow-wrap:anywhere}
 .esp-dlg-close{position:absolute;top:6px;right:6px;width:40px;height:40px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:24px;line-height:1;cursor:pointer}
@@ -65,11 +70,11 @@ function addStyle(): void {
 .esp-dlg-btn.esp-danger{background:#c62828;border-color:#c62828;color:#fff}
 .esp-dlg-btn.esp-primary{background:#00796b;border-color:#00796b;color:#fff}
 .esp-dlg-btn:disabled{opacity:.45;cursor:not-allowed}
-.esp-dlg input[type=text]{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;font:16px sans-serif;border:2px solid #455a64;border-radius:8px;background:#fff;color:#1b2a2a}
+.esp-dlg input[type=text],.esp-dlg input[type=password]{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;font:16px sans-serif;border:2px solid #455a64;border-radius:8px;background:#fff;color:#1b2a2a}
 .esp-dlg .esp-dlg-hint{color:#b71c1c;min-height:1.4em;font-size:13px}
 .esp-dlg button:focus-visible,.esp-dlg input:focus-visible,.esp-card-actions button:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
 body.high-contrast .esp-dlg{background:#000;color:#fff;border:2px solid #fff}
-body.high-contrast .esp-dlg-btn,body.high-contrast .esp-dlg input[type=text]{background:#000;color:#fff;border-color:#fff}
+body.high-contrast .esp-dlg-btn,body.high-contrast .esp-dlg input[type=text],body.high-contrast .esp-dlg input[type=password]{background:#000;color:#fff;border-color:#fff}
 body.high-contrast .esp-dlg-btn.esp-danger{background:#ff5252;border-color:#fff;color:#000}
 body.high-contrast .esp-dlg-btn.esp-primary{background:#ffeb3b;border-color:#fff;color:#000}
 body.high-contrast .esp-dlg .esp-dlg-hint{color:#ff8a80}
@@ -91,7 +96,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = ""
 
 /** Returns the focusable, enabled elements of the dialog in tab order. */
 function focusables(box: HTMLElement): HTMLElement[] {
-    return Array.from(box.querySelectorAll<HTMLElement>("button,input")).filter(e => !(e as HTMLButtonElement).disabled);
+    return Array.from(box.querySelectorAll<HTMLElement>("button,input")).filter(e => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0);
 }
 
 /** Opens a dialog; its `result` resolves with the pressed button's result, or "cancel" for Escape / close / backdrop. */
@@ -102,6 +107,7 @@ export function openDialog(spec: DialogSpec): DialogHandle {
     backdrop.id = spec.id + "-backdrop";
     const box = el("div", "esp-dlg");
     box.id = spec.id;
+    if (spec.wide) box.classList.add("esp-wide");
     box.setAttribute("role", spec.role || "dialog");
     box.setAttribute("aria-modal", "true");
     const heading = el("h2", "", spec.title);
@@ -118,7 +124,9 @@ export function openDialog(spec: DialogSpec): DialogHandle {
         actions.appendChild(node);
         return { spec: b, node };
     });
-    box.append(closeButton, heading, ...spec.body, actions);
+    const body = el("div", "esp-dlg-body");                      // scrolls when the window is short (tablet 475 px), buttons stay visible
+    body.append(...spec.body);
+    box.append(closeButton, heading, body, actions);
     backdrop.appendChild(box);
     document.body.appendChild(backdrop);
 

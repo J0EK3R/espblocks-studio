@@ -13,7 +13,7 @@
 
 import { blobSha, folderTreeSha } from "./gitobjects";
 import { MARKER_NAME, MARKER_TEXT, PREFIX, PROJECT_FILE, README_NAME, README_TEXT, ProjectMeta, badProjectPath, checkLocalFiles, checkRemoteFiles,
-    cleanName, folderName, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
+    canonicalFiles, cleanName, folderName, makeMeta, newRepoId, parseMeta, projectEntries, BOARDS } from "./layout";
 import { Change, GitStoreError, RemoteNode, RepoProvider, Snapshot } from "./provider";
 import { sanitizeProject } from "./sanitize";
 import { SecretHit, describeHits, scanSecrets } from "./secrets";
@@ -109,8 +109,9 @@ export class GitService {
     /** Stores a read as the current listing. */
     private adopt(snap: Snapshot, projects: RemoteProject[]): Listing {
         this.remoteTrees = new Map(projects.map(p => [p.folder, p.treeSha] as [string, string]));
-        const local = new Set(this.work.list().map(p => p.id));
-        for (const id of this.map.ids()) if (!local.has(id)) this.map.remove(id);
+        const here = this.work.list().map(p => p.id);
+        // a list that is empty may just mean "not loaded yet": links are then kept (openRemote checks again before it trusts one)
+        if (here.length) for (const id of this.map.ids()) if (!here.includes(id)) this.map.remove(id);
         this.listing = { head: snap.head, checkedAt: this.clock(), projects };
         return this.listing;
     }
@@ -150,6 +151,12 @@ export class GitService {
 
     // ---- state ---------------------------------------------------------------------------------------------------------
 
+    /** Reads a local project in the form that is compared and stored (see layout.canonicalFiles). */
+    private async readLocal(headerId: string): Promise<ProjectData | null> {
+        const data = await this.work.read(headerId);
+        return data ? { ...data, files: canonicalFiles(data.files) } : null;
+    }
+
     /** The folder tree sha of the project as it would be uploaded (metadata included). */
     private async localTree(data: ProjectData, repoId: string, board: string): Promise<string> {
         return folderTreeSha(projectEntries(data.files, makeMeta(repoId, data.name, board, data.editor)));
@@ -159,7 +166,7 @@ export class GitService {
     async stateOf(headerId: string): Promise<SyncState> {
         const link = this.map.get(headerId);
         if (!link) return "notstored";
-        const data = await this.work.read(headerId);
+        const data = await this.readLocal(headerId);
         if (!data) return "unknown";
         return deriveState({
             mapped: true, localTree: await this.localTree(data, link.repoId, link.board), baseTree: link.baseTree,
@@ -182,7 +189,7 @@ export class GitService {
             const snap = await this.provider.snapshot();
             const projects = await this.projectsOf(snap);
             this.adopt(snap, projects);
-            const data = await this.work.read(headerId);
+            const data = await this.readLocal(headerId);
             if (!data) throw new GitStoreError("invalid", "The project no longer exists on this device.");
             const link = this.map.get(headerId);
             const state = await this.stateOf(headerId);
@@ -356,7 +363,8 @@ export class GitService {
             this.adopt(snap, await this.projectsOf(snap));
             const remote = this.listing!.projects.find(p => p.folder === folder);
             if (!remote || remote.problem) throw new GitStoreError("invalid", remote?.problem || "The project is not in the repository any more.");
-            const existing = remote.repoId ? this.map.headerOf(remote.repoId) : undefined;
+            let existing = remote.repoId ? this.map.headerOf(remote.repoId) : undefined;
+            if (existing && !this.work.list().some(p => p.id === existing)) { this.map.remove(existing); existing = undefined; }   // the local project is gone
             if (existing) {
                 const link = this.map.get(existing)!;
                 if (BOARDS.includes(link.board)) this.work.setBoard(link.board);
@@ -375,7 +383,7 @@ export class GitService {
         if (!remote) return null;
         const got = await this.readRemote(remote);
         if (onlyIfUnchanged) {
-            const again = await this.work.read(headerId);                                           // nothing may have changed since the check
+            const again = await this.readLocal(headerId);                                           // nothing may have changed since the check
             if (!again || await this.localTree(again, link.repoId, link.board) !== link.baseTree) return null;
         }
         await this.work.replace(headerId, remote.name || data.name, got.files);

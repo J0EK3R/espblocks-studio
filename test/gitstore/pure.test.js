@@ -222,3 +222,14 @@ test("sync map: persists, drops links of another repository, survives damage", (
     b.load("o/r");
     assert.deepEqual(b.ids(), []);
 });
+
+test("canonical files: PXT's preferredEditor key is ignored, everything else stays byte-exact", () => {
+    const plain = '{\n    "name": "x",\n    "files": ["main.ts"]\n}\n';
+    const files = { "pxt.json": plain, "main.ts": "a" };
+    assert.equal(L.canonicalFiles(files), files, "untouched object when nothing is to do");
+    const opened = { "pxt.json": '{\n    "name": "x",\n    "files": [\n        "main.ts"\n    ],\n    "preferredEditor": "blocksprj"\n}\n', "main.ts": "a" };
+    const c = L.canonicalFiles(opened);
+    assert.deepEqual(JSON.parse(c["pxt.json"]), { name: "x", files: ["main.ts"] });
+    assert.equal(c["main.ts"], "a");
+    assert.equal(L.canonicalFiles({ "pxt.json": "{ not json preferredEditor" })["pxt.json"], "{ not json preferredEditor");
+});

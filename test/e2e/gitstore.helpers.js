@@ -95,9 +95,15 @@ const noErrors = page => assert.deepEqual(page.errors, [], "page errors: " + pag
 /** Waits until the busy layer is gone. */
 const settle = page => page.waitForSelector("#esp-busy", { state: "detached", timeout: 40000 });
 
+/** Presses the Repository header button; on a narrow window it sits in the Device menu, which is opened first. */
+async function clickRepoButton(page) {
+    if (!await page.locator("#esp-repo-button").isVisible()) await page.locator("#esp-header-menu-button").click();
+    await page.locator("#esp-repo-button").click();
+}
+
 /** Drives the connect wizard through the UI up to and including the final button; leaves the Repository dialog open. */
 async function connect(page, repo, token, { remember = true, button = "Connect" } = {}) {
-    await page.locator("#esp-repo-button").click();
+    await clickRepoButton(page);
     const dlg = page.locator("#esp-gs-connect");
     await dlg.waitFor();
     await dlg.locator("input").fill(repo);
@@ -125,4 +131,4 @@ async function pressCloud(page, id) {
     await page.waitForTimeout(150);
 }
 
-module.exports = { environment, openStudio, createProject, editProject, filesOf, projectsOf, cloud, waitState, noErrors, settle, connect, closeRepo, pressCloud, TOKEN, ROOT };
+module.exports = { environment, openStudio, createProject, editProject, filesOf, projectsOf, cloud, waitState, noErrors, settle, connect, clickRepoButton, closeRepo, pressCloud, TOKEN, ROOT };

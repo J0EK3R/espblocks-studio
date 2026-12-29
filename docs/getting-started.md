@@ -97,4 +97,6 @@ The board joins your WiFi and reaches an MQTT broker; the editor uploads through
 Choose a broker (a public test broker is preselected; your own: `docs/broker-setup.md`), press **WiFi**, enter WiFi name and password
 with the board on USB, then **Download** -> *WiFi (MQTT broker)*. Details: `docs/mqtt-upload.md`.
 
+Projects can be kept in a GitHub repository and opened on another device (**Repository** button): `docs/git-storage.md`.
+
 See `docs/hardware-test.md` for the checklist of things that still need verification on real hardware.

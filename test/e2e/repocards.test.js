@@ -314,3 +314,85 @@ for (const hc of [false, true]) {
         }));
     }
 }
+
+/** Boxes of name text, time text, puzzle icon and the buttons of the local card `id`, and the card itself. */
+const localBoxes = (page, id) => page.evaluate(i => {
+    const item = document.querySelector(`.carouselitem:has(.esp-card-actions[data-project-id="${i}"])`);
+    const card = item.querySelector(".ui.card");
+    const box = r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    const textBox = (node, clip) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const r = range.getBoundingClientRect();
+        return box({ left: r.left, right: clip ? Math.min(r.right, clip.right) : r.right, top: r.top, bottom: r.bottom });
+    };
+    const header = card.querySelector(".header");
+    return {
+        card: box(card.getBoundingClientRect()), header: box(header.getBoundingClientRect()), puzzle: box(card.querySelector(".fileimage").getBoundingClientRect()),
+        name: textBox(header.firstChild, header.getBoundingClientRect()), time: textBox(card.querySelector(".meta .date")),
+        buttons: [...item.querySelectorAll(".esp-card-actions button")].map(b => box(b.getBoundingClientRect())),
+        title: card.getAttribute("title"), cut: header.scrollWidth > header.clientWidth
+    };
+}, id);
+const hit = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+
+for (const hc of [false, true]) {
+    for (const [w, h, touch, label] of [[1280, 800, false, "desktop"], [1000, 475, true, "tablet"], [390, 844, true, "phone"]]) {
+        for (const connected of [false, true]) {
+            const theme = hc ? "high-contrast" : "default";
+            test(`local cards (${label}, ${theme}, ${connected ? "connected" : "no repository"}): a long name is not covered; name, buttons and time do not overlap`, { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+                seed(fake, [["Remote with a rather long name that has to wrap around", 1]]);
+                const page = await open({ width: w, height: h, hc, touch });
+                const long = await H.createProject(page, "Test Github Repository Upload 2", "A");
+                const other = await H.createProject(page, "Short", "B");
+                if (connected) {
+                    await connectAndClose(page);
+                    await H.pressCloud(page, long);
+                    await H.waitState(page, long, "uptodate");
+                    await H.editProject(page, other, "marker.ts", "// B2\n");
+                    await H.waitState(page, other, "notstored");
+                }
+                await page.mouse.move(1, 1);
+                await page.evaluate(() => document.querySelectorAll(".esp-gs-toast").forEach(t => t.remove()));
+                await page.waitForTimeout(500);
+                for (const id of [long, other]) {
+                    const b = await localBoxes(page, id);
+                    assert.equal(b.buttons.length, connected ? 3 : 2);
+                    for (const x of b.buttons) {
+                        assert.ok(x.right - x.left >= 40 && x.bottom - x.top >= 40, `${label}: button ${x.right - x.left}x${x.bottom - x.top}`);
+                        assert.ok(!hit(x, b.name), `${label}: a button covers the name`);
+                        assert.ok(!hit(x, b.time), `${label}: a button covers the time`);
+                        assert.ok(!hit(x, b.puzzle), `${label}: a button covers the puzzle icon`);
+                        assert.ok(x.left >= b.card.left && x.right <= b.card.right + 1 && x.top >= b.card.top && x.bottom <= b.card.bottom + 1, `${label}: button inside the card`);
+                    }
+                    assert.ok(!hit(b.name, b.time), `${label}: name and time overlap`);
+                    assert.ok(b.header.right >= b.card.right - 40, `${label}: the name has the full card width (${b.header.right} of ${b.card.right})`);
+                    assert.equal(b.title, id === long ? "Test Github Repository Upload 2" : "Short", "the full name is the tooltip");
+                }
+                await shot(page, `localcards-${label}-${theme}-${connected ? "repo" : "norepo"}`);
+                H.noErrors(page);
+            }));
+        }
+    }
+}
+
+test("a very long name is cut with an ellipsis and is not covered; the repository card name is not covered by Open", { timeout: 300000 }, withFake({}, async ({ fake, open }) => {
+    seed(fake, [["R".repeat(80), 1]]);
+    const page = await open({ width: 1000, height: 475, touch: true });
+    const id = await H.createProject(page, "An extremely long project name that cannot possibly fit on one line of the card", "A");
+    await connectAndClose(page);
+    await waitCards(page, 1);
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(400);
+    const b = await localBoxes(page, id);
+    assert.equal(b.cut, true);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".ui.card.file .header")).textOverflow), "ellipsis");
+    for (const x of b.buttons) assert.ok(!hit(x, b.name));
+    const rc = await page.evaluate(() => {
+        const c = document.querySelector("#esp-repo-cards .esp-rc-card").getBoundingClientRect();
+        const n = document.querySelector("#esp-repo-cards .esp-rc-name").getBoundingClientRect(), o = document.querySelector("#esp-repo-cards .esp-rc-open").getBoundingClientRect();
+        return { inside: n.left >= c.left && n.right <= c.right + 1, apart: n.bottom <= o.top };
+    });
+    assert.deepEqual(rc, { inside: true, apart: true });
+    H.noErrors(page);
+}));

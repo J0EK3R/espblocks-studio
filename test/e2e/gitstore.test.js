@@ -638,7 +638,12 @@ for (const [w, h, hc, touch, label] of [[1000, 475, false, true, "tablet"], [100
         // the name does not run under the buttons: the text block stops before the first button
         const overlap = await page.evaluate(i => {
             const item = document.querySelector(`.carouselitem:has(.esp-card-actions[data-project-id="${i}"])`);
-            const name = item.querySelector(".ui.card .header").getBoundingClientRect();
+            // the visible part of the name text (the header box itself is taller than the text and the text may be cut by an ellipsis)
+            const header = item.querySelector(".ui.card .header");
+            const range = document.createRange();
+            range.selectNodeContents(header.firstChild);
+            const t = range.getBoundingClientRect(), hb = header.getBoundingClientRect();
+            const name = { left: t.left, right: Math.min(t.right, hb.right), top: t.top, bottom: t.bottom };
             // the row is an overlay of the whole card, so the buttons themselves are compared
             return [...item.querySelectorAll(".esp-card-actions button")].some(b => { const r = b.getBoundingClientRect(); return name.right > r.left && name.bottom > r.top && name.top < r.bottom; });
         }, a);

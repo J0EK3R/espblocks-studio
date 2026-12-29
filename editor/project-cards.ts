@@ -61,10 +61,13 @@ function injectStyle(): void {
     const css = `
 .carouselitem[data-esp-actions]{position:relative}
 .carouselitem[data-esp-gone]{display:none!important}
-.carouselitem[data-esp-actions]>.ui.card .content{padding-right:112px!important;box-sizing:border-box}
+/* The name gets the full card width on one line; a long name is cut with an ellipsis (the full name is the card's tooltip and its
+   accessible name). The buttons sit in the middle of the card, so nothing covers the name. */
+.carouselitem[data-esp-actions]>.ui.card .content{box-sizing:border-box}
+.carouselitem[data-esp-actions]>.ui.card .content .header{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The row is an overlay with exactly the box of the card (set by placeRow), so the 8 px inner margin holds at rest and on hover.
    Above PXT's hovered card (z-index 5), below dialogs (2147483000) and our header bar (1000). Only the buttons take pointer events. */
-.esp-card-actions{position:absolute;z-index:6;display:flex;justify-content:flex-end;align-items:flex-start;gap:12px;padding:8px;box-sizing:border-box;pointer-events:none;transition:transform .1s}
+.esp-card-actions{position:absolute;z-index:6;display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:0 8px;box-sizing:border-box;pointer-events:none;transition:transform .1s}
 .esp-card-actions button{pointer-events:auto}
 /* PXT scales the hovered card (1.1). The pointer over one of our buttons is no longer over the card, so the item decides: card and
    row grow together while the pointer or the keyboard focus is anywhere in the item (no flicker on the way to a button). */
@@ -304,6 +307,12 @@ async function onRename(info: CardInfo): Promise<void> {
     await guarded("Renaming the project\u2026", "The project could not be renamed", () => renameProject(info.id, name));
 }
 
+/** Gives the card the full project name as tooltip (the visible name may be cut with an ellipsis). */
+function setTooltip(card: Element, name: string): void {
+    const text = shown(name);
+    if (card.getAttribute("title") !== text) card.setAttribute("title", text);
+}
+
 /** Adds, updates or removes the button row of one carousel item. */
 function syncItem(item: HTMLElement): void {
     const card = item.querySelector(":scope > .ui.card.file");
@@ -317,6 +326,7 @@ function syncItem(item: HTMLElement): void {
         return;
     }
     const label = shown(info.name);
+    setTooltip(card!, info.name);
     if (row && row.dataset.projectId === info.id && row.dataset.projectName === info.name) { placeRow(row, card as HTMLElement); decorate(item, row, info); return; }
     row?.remove();
     const fresh = el("div", "esp-card-actions");

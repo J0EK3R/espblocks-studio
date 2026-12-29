@@ -40,7 +40,7 @@ export function addGitStyle(): void {
 .esp-gs-row button.esp-gs-plain{background:#fff;color:#1b2a2a;border-color:#455a64}
 .esp-gs-choice{margin:0 0 8px}
 .esp-gs-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147482000;max-width:calc(100vw - 32px);background:#263238;color:#fff;border-radius:8px;padding:10px 16px;font:15px/1.4 sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.4);overflow-wrap:anywhere}
-.esp-card-actions button.esp-card-sync{position:absolute;top:56px;right:8px;color:#37474f}   /* under the trash: the name keeps its room */
+.esp-card-actions button.esp-card-sync{position:relative;color:#37474f}   /* third button of the row, beside the pencil and the trash */
 .esp-card-sync .esp-sync-badge{position:absolute;right:-6px;bottom:-6px;min-width:18px;height:18px;border-radius:9px;background:#546e7a;color:#fff;font:bold 12px/18px sans-serif;text-align:center;border:2px solid #fff;box-sizing:content-box}
 .esp-card-sync[data-state=notstored] .esp-sync-badge{display:none}
 .esp-card-sync[data-state=uptodate] .esp-sync-badge{background:#2e7d32}

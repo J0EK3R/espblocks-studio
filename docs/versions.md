@@ -41,4 +41,4 @@ commit. Patch (0.5.0 to 0.5.1) = fix, minor (0.5.x to 0.6.0) = new feature. Chan
 | Version | Change |
 | --- | --- |
 | 0.11.0 | "Choose your hardware": chip, flash, speed score and free RAM on the cards and a **Details** link to `docs/boards/`; one page per bundled extension and working **Learn More** links (and Help button) in the Extensions dialog; benchmark `runtime/bench/` |
-| 0.12.0 | The projects of the connected repository are shown as their own group of cards on the home page (dashed border, cloud, "In repository", Open button); a check mark in the Repository dialog switches them on and off (`docs/git-storage.md`) |
+| 0.12.0 | The projects of the connected repository are shown as their own group of cards on the home page (dashed border, cloud, "In repository", Open button); a check mark in the Repository dialog switches them on and off (`docs/git-storage.md`); on local project cards the buttons moved below the name, which now gets the full card width (long names end with an ellipsis, the tooltip has the full name) |

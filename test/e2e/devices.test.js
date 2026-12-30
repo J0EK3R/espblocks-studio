@@ -151,7 +151,8 @@ test("one selected device: header chip, Download goes there without a chooser, t
     assert.match(fs.readFileSync(path.join(flashB, "program.py"), "utf8"), /show_string\("Hi"\)/);
     assert.ok(!fs.existsSync(path.join(flashA, "program.py")), "the other board is untouched");
     assert.equal(await page2.locator("#esp-conn").count(), 0, "no chooser, no board picker");
-    await clickHeader(page2, "#esp-target-chip");
+    await clickHeader(page2, "#esp-target-chip");                  // opens the popover (task 233)
+    await page2.locator("#esp-pop-clear").click();
     await page2.waitForFunction(() => !document.querySelector("#esp-target-chip") || document.querySelector("#esp-target-chip").hidden);
     assert.equal(await page2.evaluate(() => JSON.parse(localStorage.getItem("espblocks.devices.v1")).selected.length), 0);
     assert.deepEqual(page2.errors, []);
@@ -237,7 +238,8 @@ test("the target chip stays inside the window and clickable next to the other he
         }
         const r = await page.locator("#esp-target-chip").boundingBox();
         assert.ok(r && r.x >= 0 && r.x + r.width <= w && r.height >= 30, `chip box ${JSON.stringify(r)}`);
-        await page.locator("#esp-target-chip").click();                             // clears the target, which hides the chip
+        await page.locator("#esp-target-chip").click();                             // opens the popover: Clear target hides the chip
+        await page.locator("#esp-pop-clear").click();
         await page.waitForFunction(() => document.querySelector("#esp-target-chip").hidden || document.querySelector("#esp-target-chip").offsetParent === null);
         await page.close();
     }

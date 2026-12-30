@@ -1,5 +1,9 @@
 # Open points
 
+* Prominent device list (task 233): the project chip lives next to the old `Target: ... x` chip (it still clears the target on click); merge them
+  later if the header is too full. Hardware: not tried with real Bluetooth / radio boards (badge states are checked with a seeded list).
+  "Set up" for WiFi is derived from "seen with the current settings", never read from the board.
+
 * Device list, later (review round 1 of task 224): a captured valid "online" presence message of a board can be replayed (shows
   online, the upload then fails at the handshake); presence sweeps after a short 2.5 s scan can mark slow boards offline; stale
   boards of an old access code are never pruned (cap 200); the Devices panel "Select all online" ticks boards of other types

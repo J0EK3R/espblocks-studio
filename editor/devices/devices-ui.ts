@@ -5,6 +5,9 @@
 
 import { BOX_CSS, BTN_CSS, el, modal } from "../ble/ble-ui";
 import { Device, DeviceStore, TRANSPORT_NAMES, TRANSPORT_ORDER, TransportId, ago } from "./device-store";
+import { boardPhoto } from "./board-art";
+import { badgeRow, injectBadgeStyle } from "./transport-badges";
+import { BadgeId, BadgeState, StateEnv, deviceBadges } from "./transport-state";
 import { CancelledError, UploadState } from "./multi-upload";
 
 /** What the panel may ask of the editor. */
@@ -20,6 +23,10 @@ export interface DevicesHost {
     restart(d: Device): Promise<void>;
     /** Uploads the current program to the selected devices (the multi-upload dialog opens). */
     uploadSelected(): Promise<void>;
+    /** Opens the Devices panel (the project chip and the home strip call it). */
+    openPanel(): void;
+    /** What the editor has set up (PIN, access code, broker): the input of the transport badges. */
+    badgeEnv(): StateEnv;
     /** Setup dialogs of the transports (the empty state links to them). */
     setup(t: "ble" | "espnow" | "mqtt"): void;
     /** Yes / no question (a dialog in the editor, faked in tests). */
@@ -49,38 +56,60 @@ function statusCell(host: DevicesHost, d: Device): HTMLElement {
     return el("span", "white-space:nowrap", { id: "esp-dev-status-" + d.id, title: s }, el("span", `display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:5px`), s);
 }
 
-/** Transport badges: green = online, grey = away or not seen, outlined = state unknown. */
-function badges(d: Device): HTMLElement {
-    const box = el("span", "white-space:nowrap");
-    for (const t of TRANSPORT_ORDER) {
-        const info = d.transports[t];
-        if (!info) continue;
-        const bg = info.online === true ? "#0b7a75" : info.online === false ? "#999" : "#fff";
-        const fg = info.online === null ? "#555" : "#fff";
-        const border = info.online === null ? "1px solid #888" : "1px solid " + bg;
-        box.append(el("span", `display:inline-block;padding:0 6px;margin-right:3px;border-radius:9px;font-size:11px;background:${bg};color:${fg};border:${border}`,
-            { id: `esp-dev-badge-${t}-${d.id}`, textContent: TRANSPORT_NAMES[t], title: info.online === null ? "state unknown (seen " + ago(info.lastSeen, Date.now()) + ")" : info.online ? "reachable" : "not reachable" }));
-    }
-    return box;
+/** localStorage key of the view mode ("cards" or "list"). */
+export const VIEW_KEY = "espblocks.devices.view";
+
+/** The stored view mode; cards is the default. */
+export function viewMode(): "cards" | "list" {
+    try { return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards"; } catch (e) { return "cards"; }
+}
+
+/** Maps a badge to the store's transport id (the broker badge is not a transport of the board). */
+function transportOf(b: BadgeId): TransportId | null {
+    return b === "broker" ? null : b;
+}
+
+/**
+ * The badge row of one device. Click: a set-up transport is pinned as the one used first for uploads (click again = automatic);
+ * a transport that is not set up opens its setup dialog (USB has none: the tooltip says what to do).
+ */
+function badges(host: DevicesHost, d: Device, note: HTMLElement): HTMLElement {
+    const onClick = (b: BadgeId, state: BadgeState) => {
+        const t = transportOf(b);
+        if (state === "none") {
+            if (b === "usb") note.textContent = "Connect this board with the USB cable and press Download once: it is then remembered here.";
+            else host.setup(b === "broker" ? "mqtt" : b === "mqtt" ? "mqtt" : b);
+        } else if (t) host.store.prefer(d.id, d.preferred === t ? null : t);
+    };
+    return badgeRow(deviceBadges(d, host.badgeEnv()), { onClick, preferred: d.preferred || null, idFor: b => `esp-dev-badge-${b}-${d.id}` });
 }
 
 /** Opens the Devices panel (one at a time). */
 export function openDevicesPanel(host: DevicesHost): void {
     if (panelOpen) return;
     panelOpen = true;
-    const note = el("p", "color:#7a4a00;min-height:1.3em;margin:6px 0", { id: "esp-dev-note" });
-    const table = el("div", "overflow:auto;flex:1 1 auto;min-height:0", { id: "esp-dev-table" });
+    const note = el("p", "color:#7a4a00;min-height:1.3em;margin:6px 0;flex:none", { id: "esp-dev-note" });
+    const table = el("div", "overflow:auto;flex:1 1 auto;min-height:0;padding:2px", { id: "esp-dev-table" });
+    const viewBtn = el("button", BTN_CSS + ";background:#555;min-height:40px", { id: "esp-dev-view" });
     const refresh = el("button", BTN_CSS + ";min-height:40px", { id: "esp-dev-refresh", textContent: "Refresh" });
     const all = el("button", BTN_CSS + ";background:#555;min-height:40px", { id: "esp-dev-all", textContent: "Select all online" });
     const upload = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-dev-upload", textContent: "Upload to selected" });
     const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-dev-close", textContent: "Close" });
-    const box = el("div", BOX_CSS + ";width:880px;box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {}, el("h3", "margin:0 0 6px", { textContent: "Devices" }), table, note,
-        el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px", {}, refresh, all, upload, close));
+    const box = el("div", BOX_CSS + ";width:min(960px,96vw);box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {},
+        el("h3", "margin:0 0 6px;flex:none", { textContent: "Devices" }), table, note,
+        el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;flex:none", {}, refresh, all, upload, viewBtn, close));
+    injectBadgeStyle();
+    let view = viewMode();
     const remove = modal("esp-dev-panel", box);
     const unsubscribe = host.store.onChange(draw);
 
     function shut(): void { unsubscribe(); remove(); panelOpen = false; }
     close.addEventListener("click", shut);
+    viewBtn.addEventListener("click", () => {
+        view = view === "cards" ? "list" : "cards";
+        try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* not remembered */ }
+        draw();
+    });
     refresh.addEventListener("click", () => void doRefresh());
     all.addEventListener("click", () => host.store.select(host.store.list().filter(d => host.store.status(d) === "online").map(d => d.id)));
     upload.addEventListener("click", () => { shut(); void host.uploadSelected(); });
@@ -119,9 +148,13 @@ export function openDevicesPanel(host: DevicesHost): void {
         const head = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px", {}, sel,
             el("span", "font-weight:bold;font-size:15px", { id: "esp-dev-name-" + d.id, textContent: store.displayName(d) }), statusCell(host, d));
         const details = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;color:#444", {},
-            el("span", "", { textContent: d.boardTitle || "?" }), el("span", "", { id: "esp-dev-seen-" + d.id, textContent: ago(d.lastSeen, Date.now()) }), fw, badges(d), pin);
+            el("span", "", { textContent: d.boardTitle || "?" }), el("span", "", { id: "esp-dev-seen-" + d.id, textContent: ago(d.lastSeen, Date.now()) }), fw, pin);
         const actions = el("div", "display:flex;flex-wrap:wrap;gap:6px", {}, rename, consoleBtn, restartBtn, removeBtn);
-        const r = el("div", "display:flex;flex-direction:column;gap:6px;padding:8px 0;border-bottom:1px solid #ddd", { id: "esp-dev-row-" + d.id }, head, details, actions);
+        // the card: board photo on top (left of the text in the list view), the transport badges under the details
+        const photo = boardPhoto(d.boardTitle, "min(100%,200px)");
+        const body = el("div", "display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 auto", {}, head, details, badges(host, d, note), actions);
+        const r = el("div", "", { id: "esp-dev-row-" + d.id, className: "esp-dev-card" + (store.selected().includes(d.id) ? " esp-dev-selected" : "") }, photo, body);
+        if (view === "list") { r.style.flexDirection = "row"; r.style.alignItems = "flex-start"; r.style.gap = "10px"; }
         return r;
     }
 
@@ -130,14 +163,19 @@ export function openDevicesPanel(host: DevicesHost): void {
         const list = host.store.list();
         table.replaceChildren();
         if (list.length === 0) {
+            table.className = "";
             const links = (["mqtt", "espnow", "ble"] as const).map(t => {
                 const b = el("button", BTN_CSS + ";background:#6a3d9a;margin-right:6px", { id: "esp-dev-setup-" + t, textContent: ({ mqtt: "Set up WiFi", espnow: "Set up Radio", ble: "Set up Bluetooth" })[t] });
                 b.addEventListener("click", () => host.setup(t));
                 return b;
             });
-            table.append(el("p", "", { id: "esp-dev-empty", textContent: "No devices yet. Boards appear here once they are seen over WiFi or radio (press Refresh) or when you upload to them over USB or Bluetooth. Set up a transport first:" }),
+            const photos = el("div", "display:flex;gap:10px;flex-wrap:wrap;margin:8px 0", {}, ...["iot:bit", "Matrix-bit", "Fox:bit", "Web-bit V2"].map(t => boardPhoto(t, "110px")));
+            table.append(photos, el("p", "", { id: "esp-dev-empty", textContent: "No devices yet. Boards appear here once they are seen over WiFi or radio (press Refresh) or when you upload to them over USB or Bluetooth. Set up a transport first:" }),
                 el("div", "", {}, ...links));
         }
+        // cards: a grid (one column at 390 px); list: one row per board with a small photo
+        table.className = view === "cards" ? "esp-dev-grid" : "esp-dev-list";
+        viewBtn.textContent = view === "cards" ? "List view" : "Card view";
         for (const d of list) table.append(row(d));
         const n = host.store.selected().length;
         upload.disabled = n === 0;

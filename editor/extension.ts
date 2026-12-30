@@ -46,7 +46,10 @@ import { DEVICES_KEY, Device, DeviceStore } from "./devices/device-store";
 import { usbPortKeys } from "./devices/presence";
 import { UploadControl, UploadJob, UploadState, buildJobs, runUploads, targetFor } from "./devices/multi-upload";
 import { BoardMismatchError } from "./devices/identity";
-import { DevicesHost, boardMismatch, chipText, openDevicesPanel, openUploadDialog, summaryText } from "./devices/devices-ui";
+import { installDeviceChip } from "./devices/device-chip";
+import { installHomeStrip } from "./devices/home-strip";
+import { StateEnv } from "./devices/transport-state";
+import { DevicesHost, boardMismatch, openDevicesPanel, openUploadDialog, summaryText } from "./devices/devices-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
 const WCH_VENDOR_ID = 0x1A86;
@@ -755,6 +758,13 @@ async function connectDevice(d: Device): Promise<Connection> {
 /** What the Devices panel may ask of the editor. */
 const devicesHost: DevicesHost = {
     store: devices,
+    openPanel: () => openDevicesPanel(devicesHost),
+    badgeEnv: (): StateEnv => ({
+        hasBlePin: name => pins.get(name) !== null,
+        hasProfile: !!profile.get(),
+        hasBroker: !!mqttSettings.get(),
+        brokerLive: devices.list().some(d => d.transports.mqtt?.online === true)
+    }),
     runtimeVersion: RUNTIME_BUNDLE.version,
     refresh: refreshDevices,
     openConsole: async d => { await connectDevice(d); },
@@ -834,11 +844,16 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
     installHeaderButton("esp-wifi-button", "WiFi", "Upload programs over WiFi through an MQTT broker (set up once over USB)", "#00796b", () => openWifiDialog(wifiHost));
     try {
         // the device list must never take the other header buttons down (a storage that rejects writes is tolerated by the store itself)
-        const chip = installHeaderButton("esp-target-chip", "", "Click to clear the upload target", "#c0561a", () => devices.select([]), () => devices.selected().length > 0);
-        const updateChip = () => { chip.textContent = chipText(devices); markMenu(devices.selected().length ? chipText(devices).replace(/ \u2715$/, "") : null); };
-        devices.onChange(updateChip);
-        updateChip();
-        installHeaderButton("esp-devices-button", "Devices", "List of your boards: select one or several as upload target", "#37474f", () => openDevicesPanel(devicesHost));
+        installDeviceChip(devicesHost);          // the target chip: board photo + transport badges, popover (registered before the Devices button)
+        const devicesButton = installHeaderButton("esp-devices-button", "Devices", "List of your boards: select one or several as upload target", "#37474f", () => openDevicesPanel(devicesHost));
+        // always visible (also on the home page): "Devices (3)", with a dot while a board is reachable
+        const updateDevicesButton = () => {
+            const n = devices.list().length;
+            devicesButton.textContent = n ? `Devices (${n})` + (devices.list().some(d => devices.status(d) === "online") ? " \u25CF" : "") : "Devices";
+        };
+        devices.onChange(updateDevicesButton);
+        updateDevicesButton();
+        installHomeStrip(devicesHost);           // "My devices" strip on the home page
         watchUsbPorts();
         window.addEventListener("storage", ev => { if (ev.key === DEVICES_KEY) devices.reload(); });    // another tab changed the list
     } catch (e) {

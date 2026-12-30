@@ -1,6 +1,8 @@
 # Device list and upload to several boards (task 224)
 
-The **Devices** button in the header opens the list of your boards. Select one board as the target of **Download**, or select
+The **Devices (n)** button in the header (visible on the home page too) opens the list of your boards as **cards** with the picture of
+the board and its connections; the home page shows a **My devices** strip, and an open project shows the connections of its upload
+target in the header (see "Transport badges"). Select one board as the target of **Download**, or select
 several and send the same program to all of them in one step (a school class, a row of robots).
 
 ## Which boards appear
@@ -16,6 +18,28 @@ several and send the same program to all of them in one step (a school class, a 
   Bluetooth MAC, which is not the base MAC the id is made of.
 * Per board: name, board type, online / offline, last seen, runtime version, badges. A runtime that differs from the one of the
   editor shows a warning sign: **not an error**, the next upload updates the runtime.
+
+## Transport badges
+
+Every card, the home strip and the project chip show one badge per connection. The state is told by a symbol and the outline as well
+as the colour (and by the tooltip), so it also works in the high contrast theme.
+
+| Badge look | State | Meaning |
+|---|---|---|
+| `● WiFi` (filled, dot) | reachable | set up and the board answers now |
+| `✓ BLE` (filled grey, check) | set up | the next upload over this way needs no new setup, the board is not known to be reachable (Bluetooth cannot be scanned by a browser) |
+| `+ Radio` (dashed, plus) | not set up | click opens the setup (USB: connect the cable and press Download once) |
+| no badge | not possible | the board cannot do it, e.g. no Bluetooth on the Web-bit V2 |
+
+"Set up" means: **USB** the board was identified over the cable once; **BLE** the board is known and its PIN is stored in this browser;
+**Radio** the board was heard and the access code is stored; **WiFi** the board was seen over the broker with the current settings (the
+editor cannot read the WiFi password from the board); **MQTT** is the broker of this editor (settings stored; reachable while a board
+answered): it is the same for all boards. A click on a set-up badge pins that way as the one used first for uploads (outlined; click
+again for automatic).
+
+* **Cards / List view** switches the dialog (remembered in this browser). A board of unknown type shows a neutral picture.
+* **Project header:** a chip with the board picture, the name and the badges of the selected target (`No device selected` / `<n> devices`
+  otherwise; narrow screens show the count of usable ways). Click: a popover with the details, **Open Devices** and **Clear target**.
 
 ## Actions
 

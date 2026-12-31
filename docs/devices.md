@@ -19,6 +19,28 @@ several and send the same program to all of them in one step (a school class, a 
 * Per board: name, board type, online / offline, last seen, runtime version, badges. A runtime that differs from the one of the
   editor shows a warning sign: **not an error**, the next upload updates the runtime.
 
+## Adding a board
+
+The **Add device** button of the Devices dialog (always there, also when the list is not empty) adds a board **without uploading a
+program**. It offers four ways; ones the browser or the selected board cannot do are greyed out with the reason.
+
+| Way | What happens |
+|---|---|
+| **USB cable** | Plug the board in first. The editor connects briefly, reads the id, the board type (from the program on the board) and the runtime version, records them and disconnects. A running program is **stopped** (the raw REPL interrupts it, as Download does): press **Restart** to run it again. A board that is already open in the editor's console stays open. |
+| **Bluetooth** | The browser's list shows the boards named `ESPBlocks-...`; choose yours. The editor reads the board's greeting (id, type, runtime), records it and disconnects. No PIN is asked: it is asked at the first upload. |
+| **WiFi** | Not set up yet: opens the WiFi dialog. Otherwise it scans your channel and adds every board it finds (a board needs about a minute after its restart to show up). |
+| **Radio** | Not set up yet: opens the Radio dialog. Otherwise it scans with the USB radio stick and adds every board with your access code. |
+
+* A board that is already in the list is **updated** (one row, name / selection kept). If its type differs from the board type
+  selected in the editor, a note says so: switch the board type before uploading.
+* An **empty board** (MicroPython but no runtime yet) is added over USB; the result offers **Flash / install runtime**. A board
+  without MicroPython (blank flash) is not added: use Flash firmware first.
+* A runtime from before 0.10.0 does not report its id over Bluetooth: it is added under its Bluetooth name and shows its id after the
+  next update or USB connection. Bluetooth and WiFi / Radio cannot see a board that has no runtime at all.
+* Cancelling the browser's list does nothing ("Nothing chosen.").
+* **Android Chrome:** USB uses WebUSB (Chrome's own device list; the board must be plugged in, with an OTG cable, BEFORE you tap);
+  Bluetooth needs Location switched on. Only one connection at a time: close the console or wait for a running upload.
+
 ## Transport badges
 
 Every card, the home strip and the project chip show one badge per connection. The state is told by a symbol and the outline as well
@@ -28,7 +50,7 @@ as the colour (and by the tooltip), so it also works in the high contrast theme.
 |---|---|---|
 | `● WiFi` (filled, dot) | reachable | set up and the board answers now |
 | `✓ BLE` (filled grey, check) | set up | the next upload over this way needs no new setup, the board is not known to be reachable (Bluetooth cannot be scanned by a browser) |
-| `+ Radio` (dashed, plus) | not set up | click opens the setup (USB: connect the cable and press Download once) |
+| `+ Radio` (dashed, plus) | not set up | click opens the setup (USB: plug the board in and press **Add device > USB cable**, or Download once) |
 | no badge | not possible | the board cannot do it, e.g. no Bluetooth on the Web-bit V2 |
 
 "Set up" means: **USB** the board was identified over the cable once; **BLE** the board is known and its PIN is stored in this browser;

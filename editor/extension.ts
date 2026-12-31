@@ -19,7 +19,7 @@ import { lintPython } from "./webserial/lint";
 import { ConsolePanel } from "./console";
 import { tsToPython } from "./pyconvert";
 import { buildFallbackZip, downloadBytes } from "./fallback";
-import { installFlasherButton, FlasherHost } from "./flasher/flasher-ui";
+import { installFlasherButton, openFlasherDialog, FlasherHost } from "./flasher/flasher-ui";
 import { installBoardButton } from "./board-button";
 import { addHeaderButton, markMenu } from "./header-bar";
 import { installProjectCards } from "./project-cards";
@@ -49,6 +49,7 @@ import { BoardMismatchError } from "./devices/identity";
 import { installDeviceChip } from "./devices/device-chip";
 import { installHomeStrip } from "./devices/home-strip";
 import { StateEnv } from "./devices/transport-state";
+import { AddDeps, AddKind, addDevice } from "./devices/add-device";
 import { DevicesHost, boardMismatch, openDevicesPanel, openUploadDialog, summaryText } from "./devices/devices-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
@@ -755,6 +756,28 @@ async function connectDevice(d: Device): Promise<Connection> {
     return conn;
 }
 
+/** Whether a way of "Add device" can be used here. Bluetooth and the setup of WiFi / Radio are fine when not set up yet (Add needs no PIN). */
+function addAvailability(kind: AddKind): { ok: boolean; reason: string } {
+    const a = getTransport(kind)!.availability(env());
+    return a.state === "unavailable" ? { ok: false, reason: a.reason || "Not available here." } : { ok: true, reason: "" };
+}
+
+/** What the Add device flow needs from the editor (task 239). */
+const addDeps: AddDeps = {
+    store: devices,
+    probe: kind => getTransport(kind)!.probe!(env()),
+    discover: async kind => {
+        const r = await getTransport(kind)!.discover!(env(), { ...transportUi, log: () => { } });
+        return { count: r.entries.length, note: r.note || "" };
+    },
+    isConfigured: kind => getTransport(kind)!.availability(env()).state === "ready",
+    setup: kind => devicesHost.setup(kind),
+    busy: () => busy || !!activeConn,
+    runtimeVersion: RUNTIME_BUNDLE.version,
+    editorBoard: boardTitle,
+    explain: explainBleError
+};
+
 /** What the Devices panel may ask of the editor. */
 const devicesHost: DevicesHost = {
     store: devices,
@@ -777,7 +800,10 @@ const devicesHost: DevicesHost = {
     setup: t => { if (t === "ble") openBluetoothDialog(bleHost); else if (t === "mqtt") openWifiDialog(wifiHost); else openRadioDialog(radioHost); },
     confirm: confirmDialog,
     editorBoard: boardTitle,
-    explain: explainBleError
+    explain: explainBleError,
+    addDevice: kind => addDevice(kind, addDeps),
+    addAvailability: addAvailability,
+    openFlasher: () => openFlasherDialog(flasherHost)
 };
 
 /** The multi-device upload: one dialog, one state per device, failures isolated, Abort while it runs, "Retry failed" afterwards. */
@@ -822,7 +848,7 @@ pxt.editor.initExtensionsAsync = function (opts: pxt.editor.ExtensionOptions): P
         usb: {
             connect, uploadRoot, devices, portKey: () => usbKey || null,
             consoleSink: () => ({ data: d => consolePanel?.appendBytes(d), lost: () => { }, status: t => consolePanel?.setStatus(t) }),
-            disconnect: disconnectUsb
+            disconnect: disconnectUsb, isOpen: () => transport !== null
         },
         ble: { pins, devices },
         espnow: { profile, stick, devices },

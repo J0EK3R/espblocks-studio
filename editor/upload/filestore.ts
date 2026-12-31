@@ -37,6 +37,52 @@ export async function readBoardId(repl: RawRepl): Promise<string | null> {
     }
 }
 
+/** What a board tells about itself over an open raw REPL (Add device, task 239). */
+export interface BoardInfo {
+    /** Factory id (12 hex digits). */
+    id: string;
+    /** Board table name from the `use_board("...")` line of /program.py ("" when there is no program yet). */
+    board: string;
+    /** Runtime version from /lib/espbits/VERSION ("" when no runtime is installed). */
+    fw: string;
+}
+
+/** Python run on the board: three lines (id, board, runtime version); a missing file gives an empty line. `root` is "" on a real board. */
+export function boardInfoCode(root: string): string {
+    return [
+        "import machine,sys",
+        "def _r(p):",
+        "    try:",
+        "        return open(p).read()",
+        "    except OSError:",
+        "        return ''",
+        // the program header holds use_board("<board>"): only the first 300 characters are looked at
+        `p=_r(${JSON.stringify(root + "/program.py")})[:300]`,
+        "i=p.find('use_board(\"')",
+        "b=p[i+11:p.find('\"',i+11)] if i>=0 else ''",
+        `sys.stdout.write(''.join('%02x' % x for x in machine.unique_id())+'\\n'+b+'\\n'+_r(${JSON.stringify(root + "/lib/espbits/VERSION")}).strip())`
+    ].join("\n");
+}
+
+/** Parses the output of BOARD_INFO_CODE; null when it does not start with a factory id (garbage, a test interpreter). */
+export function parseBoardInfo(text: string): BoardInfo | null {
+    const [id = "", board = "", fw = ""] = text.split("\n").map(l => l.trim());
+    if (!/^[0-9a-f]{12}$/.test(id)) return null;
+    return { id, board: /^[a-z0-9_]{1,24}$/.test(board) ? board : "", fw: /^[0-9a-f]{1,64}$/i.test(fw) ? fw : "" };
+}
+
+/**
+ * Reads id, board type and runtime version in ONE raw REPL exec. A board without MicroPython never gets here (the REPL cannot be
+ * entered); a MicroPython without `machine.unique_id` gives null.
+ */
+export async function readBoardInfo(repl: RawRepl, root = ""): Promise<BoardInfo | null> {
+    try {
+        return parseBoardInfo((await repl.exec(boardInfoCode(root))).stdout);
+    } catch (e) {
+        return null;
+    }
+}
+
 /** File store over a raw REPL session (Web Serial). */
 export class RawReplFileStore implements FileStore {
     /** Called once per session with the chip's factory id (12 hex digits) when the board could tell it (device list, task 224). */

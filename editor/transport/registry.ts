@@ -87,6 +87,20 @@ export interface Connection {
     targetId?: string;
 }
 
+/** What a short probe of one board learned (Add device, task 239). Nothing was written to the board. */
+export interface ProbeResult {
+    /** Factory id (12 hex digits) or "" when the board cannot tell (old runtime). */
+    id: string;
+    /** Bluetooth: the advertised device name. */
+    bleName?: string;
+    /** Board type shown in the list ("" = not reported). */
+    boardTitle: string;
+    /** Runtime version (content hash) on the board ("" = no runtime). */
+    fw: string;
+    /** Transport specific data for the list entry (USB: the port key). */
+    data?: { [key: string]: string | number };
+}
+
 /** A transport. */
 export interface TransportPlugin {
     id: string;
@@ -95,6 +109,11 @@ export interface TransportPlugin {
     availability(env: Env): Availability;
     /** Boards this transport can reach right now; omit for transports that choose their own (Bluetooth: the browser's chooser). */
     discover?(env: Env, ui: TransportUi): Promise<{ entries: TargetEntry[]; note?: string }>;
+    /**
+     * Add device: connects briefly, reads id / board type / runtime version and closes again; never writes to the board.
+     * Must start the browser's chooser before any other await (the user's tap is needed). Throws when the board cannot be reached.
+     */
+    probe?(env: Env): Promise<ProbeResult>;
     /** Opens a connection. `target` comes from discover() (or is null). */
     open(env: Env, target: TargetEntry | null, ui: TransportUi): Promise<Connection>;
 }

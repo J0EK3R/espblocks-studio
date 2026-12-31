@@ -9,6 +9,7 @@ import { boardPhoto } from "./board-art";
 import { badgeRow, injectBadgeStyle } from "./transport-badges";
 import { BadgeId, BadgeState, StateEnv, deviceBadges } from "./transport-state";
 import { CancelledError, UploadState } from "./multi-upload";
+import { AddKind, AddResult } from "./add-device";
 
 /** What the panel may ask of the editor. */
 export interface DevicesHost {
@@ -35,7 +36,21 @@ export interface DevicesHost {
     editorBoard(): string;
     /** Error text of an exception for the user. */
     explain(e: unknown): string;
+    /** Add device (task 239): connects briefly / scans, records the board(s) in the list, never uploads. Start it directly from the tap. */
+    addDevice(kind: AddKind): Promise<AddResult>;
+    /** Whether a way to add a board can be used here; `reason` says why not (shown in the chooser). */
+    addAvailability(kind: AddKind): { ok: boolean; reason: string };
+    /** Opens the flasher dialog (an empty board added over USB needs the runtime first). */
+    openFlasher(): void;
 }
+
+/** The four ways of "Add device": label, hint under it and the id of the button. */
+const ADD_CHOICES: { kind: AddKind; label: string; hint: string }[] = [
+    { kind: "usb", label: "USB cable", hint: "Plug the board in first. A running program on it is stopped." },
+    { kind: "ble", label: "Bluetooth", hint: "Choose the board (ESPBlocks-...) in the browser's list." },
+    { kind: "mqtt", label: "WiFi", hint: "Looks for the boards on your WiFi channel." },
+    { kind: "espnow", label: "Radio", hint: "Looks for boards with the USB radio stick." }
+];
 
 let panelOpen = false;
 
@@ -77,7 +92,7 @@ function badges(host: DevicesHost, d: Device, note: HTMLElement): HTMLElement {
     const onClick = (b: BadgeId, state: BadgeState) => {
         const t = transportOf(b);
         if (state === "none") {
-            if (b === "usb") note.textContent = "Connect this board with the USB cable and press Download once: it is then remembered here.";
+            if (b === "usb") note.textContent = "Press Add device > USB cable with this board plugged in (or Download once): it is then remembered here.";
             else host.setup(b === "broker" ? "mqtt" : b === "mqtt" ? "mqtt" : b);
         } else if (t) host.store.prefer(d.id, d.preferred === t ? null : t);
     };
@@ -91,13 +106,14 @@ export function openDevicesPanel(host: DevicesHost): void {
     const note = el("p", "color:#7a4a00;min-height:1.3em;margin:6px 0;flex:none", { id: "esp-dev-note" });
     const table = el("div", "overflow:auto;flex:1 1 auto;min-height:0;padding:2px", { id: "esp-dev-table" });
     const viewBtn = el("button", BTN_CSS + ";background:#555;min-height:40px", { id: "esp-dev-view" });
+    const add = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-dev-add", textContent: "Add device", title: "Add a board by USB, Bluetooth, WiFi or Radio without uploading a program" });
     const refresh = el("button", BTN_CSS + ";min-height:40px", { id: "esp-dev-refresh", textContent: "Refresh" });
     const all = el("button", BTN_CSS + ";background:#555;min-height:40px", { id: "esp-dev-all", textContent: "Select all online" });
     const upload = el("button", BTN_CSS + ";background:#c0561a;min-height:40px", { id: "esp-dev-upload", textContent: "Upload to selected" });
     const close = el("button", BTN_CSS + ";background:#777;min-height:40px", { id: "esp-dev-close", textContent: "Close" });
     const box = el("div", BOX_CSS + ";width:min(960px,96vw);box-sizing:border-box;max-height:94vh;display:flex;flex-direction:column", {},
         el("h3", "margin:0 0 6px;flex:none", { textContent: "Devices" }), table, note,
-        el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;flex:none", {}, refresh, all, upload, viewBtn, close));
+        el("div", "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;flex:none", {}, add, refresh, all, upload, viewBtn, close));
     injectBadgeStyle();
     let view = viewMode();
     const remove = modal("esp-dev-panel", box);
@@ -111,6 +127,7 @@ export function openDevicesPanel(host: DevicesHost): void {
         draw();
     });
     refresh.addEventListener("click", () => void doRefresh());
+    add.addEventListener("click", () => openAddChooser(host, note, shut));
     all.addEventListener("click", () => host.store.select(host.store.list().filter(d => host.store.status(d) === "online").map(d => d.id)));
     upload.addEventListener("click", () => { shut(); void host.uploadSelected(); });
 
@@ -183,6 +200,49 @@ export function openDevicesPanel(host: DevicesHost): void {
     }
     draw();
     void doRefresh();
+}
+
+/** Opens the "Add device" chooser (one at a time): four big buttons; the result stays visible until the user closes it. */
+function openAddChooser(host: DevicesHost, devicesNote: HTMLElement, closeDevices: () => void): void {
+    if (document.getElementById("esp-add-panel")) return;
+    const result = el("p", "min-height:1.3em;margin:10px 0 6px;color:#1b2a2a;font-weight:bold", { id: "esp-add-result" });
+    const flash = el("button", BTN_CSS + ";background:#6a3d9a;min-height:44px;margin:0 0 8px", { id: "esp-add-flash", textContent: "Flash / install runtime", hidden: true });
+    const cancel = el("button", BTN_CSS + ";background:#777;min-height:44px", { id: "esp-add-cancel", textContent: "Cancel" });
+    const buttons: HTMLButtonElement[] = [];
+    const choices = ADD_CHOICES.map(c => {
+        const a = host.addAvailability(c.kind);
+        const b = el("button", BTN_CSS + ";min-height:48px;width:100%;text-align:left;font-size:15px", { id: "esp-add-" + c.kind, textContent: c.label, disabled: !a.ok });
+        b.style.opacity = a.ok ? "1" : "0.55";
+        buttons.push(b);
+        b.addEventListener("click", () => void run(c.kind));
+        // the hint: what happens, or why the choice is not available here
+        return el("div", "margin:0 0 10px", {}, b, el("div", "color:#555;font-size:13px;margin-top:3px", { id: "esp-add-hint-" + c.kind, textContent: a.ok ? c.hint : a.reason }));
+    });
+    const box = el("div", BOX_CSS + ";width:min(440px,94vw);box-sizing:border-box;max-height:94vh;overflow:auto", {},
+        el("h3", "margin:0 0 4px", { textContent: "Add device" }),
+        el("p", "margin:0 0 10px;color:#444", { textContent: "How is the board connected? It is only read, nothing is uploaded." }),
+        ...choices, result, flash, cancel);
+    const remove = modal("esp-add-panel", box);
+    cancel.addEventListener("click", remove);
+    flash.addEventListener("click", () => { remove(); closeDevices(); host.openFlasher(); });
+
+    /** Runs one way of adding. The chooser's browser dialog needs the tap, so nothing is awaited before addDevice(). */
+    async function run(kind: AddKind): Promise<void> {
+        buttons.forEach(b => { b.disabled = true; });
+        cancel.disabled = true;
+        result.textContent = "Working ...";
+        result.style.color = "#1b2a2a";
+        let r: AddResult;
+        try { r = await host.addDevice(kind); } catch (e) { r = { status: "failed", message: host.explain(e) }; }
+        result.textContent = r.message;
+        result.style.color = r.status === "failed" ? "#b00020" : r.status === "added" || r.status === "updated" ? "#1a7f37" : "#7a4a00";
+        devicesNote.textContent = r.message;
+        flash.hidden = !r.offerFlash;
+        // the choices that can be used are available again (a second board can follow at once)
+        ADD_CHOICES.forEach((c, i) => { buttons[i].disabled = !host.addAvailability(c.kind).ok; });
+        cancel.disabled = false;
+        cancel.textContent = "Close";
+    }
 }
 
 /** Mismatch confirm: lists devices whose board type differs from the editor's board (empty = nothing to ask). */

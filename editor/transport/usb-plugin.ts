@@ -5,10 +5,11 @@
 import { noSerialReason, serialKind } from "../usbserial/serial-api";
 import { RawRepl } from "../webserial/rawrepl";
 import { SerialTransport } from "../webserial/transport";
-import { RawReplFileStore, readBoardId } from "../upload/filestore";
+import { RawReplFileStore, readBoardId, readBoardInfo } from "../upload/filestore";
+import { titleOfBoard } from "../devices/board-titles";
 import { checkBoardId } from "../devices/identity";
 import { DeviceStore, isFactoryId } from "../devices/device-store";
-import { Availability, Connection, ConsoleSink, Env, TargetEntry, TransportPlugin, TransportUi } from "./registry";
+import { Availability, Connection, ConsoleSink, Env, ProbeResult, TargetEntry, TransportPlugin, TransportUi } from "./registry";
 
 /** What the plugin needs from the editor (the connection and console panel are shared with the flasher). */
 export interface UsbHost {
@@ -27,6 +28,16 @@ export interface UsbHost {
     consoleSink(): ConsoleSink;
     /** Closes the serial connection and the console. */
     disconnect(): Promise<void>;
+    /** True while a serial connection is open (a probe then leaves it open). Missing = closed. */
+    isOpen?(): boolean;
+}
+
+/** The port answers, but there is no MicroPython on it (blank flash, another firmware, a radio stick): nothing was added. */
+export class NoMicroPythonError extends Error {
+    constructor() {
+        super("No MicroPython found on this port. If the board is new or empty, install the runtime first (Flash / install runtime).");
+        this.name = "NoMicroPythonError";
+    }
 }
 
 /** The USB plugin. */
@@ -36,6 +47,32 @@ export function usbPlugin(host: UsbHost): TransportPlugin {
         label: "USB cable",
         availability(env: Env): Availability {
             return serialKind(env.nav) ? { state: "ready" } : { state: "unavailable", reason: noSerialReason(env.nav) };
+        },
+        /**
+         * Add device (task 239): opens (or reuses) the connection, enters the raw REPL, reads id / board / runtime version in one
+         * exec and leaves the REPL again. Writes nothing; a running program is interrupted by the raw REPL (like Download does) and
+         * stays stopped. A connection the editor already had stays open, a connection made for the probe is closed.
+         */
+        async probe(): Promise<ProbeResult> {
+            const wasOpen = !!host.isOpen?.();
+            const t = await host.connect();
+            const repl = new RawRepl(t);
+            try {
+                try {
+                    await repl.enter();
+                } catch (e) {
+                    throw new NoMicroPythonError();
+                }
+                const info = await readBoardInfo(repl, host.uploadRoot());
+                await repl.leave();
+                if (!info) throw new NoMicroPythonError();
+                const portKey = host.portKey();
+                return { id: info.id, boardTitle: titleOfBoard(info.board), fw: info.fw, data: portKey ? { portKey } : undefined };
+            } finally {
+                repl.detach();
+                if (wasOpen) t.setDataHandler(d => host.consoleSink().data(d));    // the editor's console keeps working
+                else await host.disconnect();
+            }
         },
         async open(_env: Env, target?: TargetEntry | null, ui?: TransportUi): Promise<Connection> {
             const wanted = (target?.data as { portKey?: string } | undefined)?.portKey;

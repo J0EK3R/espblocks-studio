@@ -10,7 +10,8 @@ import { boardHasBle } from "./board-transports";
 import { LinkConnection } from "./link-connection";
 import { DeviceStore, isFactoryId } from "../devices/device-store";
 import { checkBoardId } from "../devices/identity";
-import { Availability, Connection, Env, TargetEntry, TransportPlugin, TransportUi } from "./registry";
+import { BOARD_TITLES } from "../devices/board-titles";
+import { Availability, Connection, Env, ProbeResult, TargetEntry, TransportPlugin, TransportUi } from "./registry";
 
 /** What the plugin needs from the editor. */
 export interface BlePluginHost {
@@ -19,8 +20,8 @@ export interface BlePluginHost {
     devices?: DeviceStore;
 }
 
-/** Board table name -> the name shown in the list. */
-const BOARD_TITLES: { [board: string]: string } = { iotbit: "iot:bit", matrixbit: "Matrix-bit", webbitv2: "Web-bit V2", foxbit: "Fox:bit" };
+/** How long a probe (Add device) waits for each step of the Bluetooth connection. */
+const PROBE_TIMEOUT_MS = 15000;
 
 /** The Bluetooth plugin. */
 export function blePlugin(host: BlePluginHost): TransportPlugin {
@@ -37,6 +38,24 @@ export function blePlugin(host: BlePluginHost): TransportPlugin {
             if (!support.ok) return { state: "unavailable", reason: support.reason, configured };
             if (!configured) return { state: "needs-setup", reason: "Not set up yet: use the Bluetooth button once over USB." };
             return { state: "ready", configured };
+        },
+        /**
+         * Add device (task 239): the browser's chooser (the first await, so the user's tap still counts), a short connection, the
+         * HELLO (needs no PIN) and disconnect. Nothing is written. The device handle is remembered for the next upload.
+         */
+        async probe(env: Env): Promise<ProbeResult> {
+            const device = await requestBoard(env.nav.bluetooth as BluetoothLike);
+            const link = new BleLink(device, PROBE_TIMEOUT_MS);
+            try {
+                await link.connect();
+                const hello = await link.sayHello();
+                const id = isFactoryId(hello.boardId) ? hello.boardId : "";
+                for (const [k, v] of known) if (v === device) known.delete(k);
+                if (id) known.set(id, device); else if (device.name) known.set("name:" + device.name, device);
+                return { id, bleName: link.name, boardTitle: BOARD_TITLES[hello.board] || "", fw: hello.runtimeVersion || "" };
+            } finally {
+                link.disconnect();
+            }
         },
         async open(env: Env, target: TargetEntry | null, ui: TransportUi): Promise<Connection> {
             const bt = (env.nav.bluetooth as BluetoothLike);

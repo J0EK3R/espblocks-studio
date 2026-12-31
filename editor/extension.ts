@@ -129,12 +129,12 @@ function boardTitle(): string {
 
 /** What the transport plugins look at: the board and the browser. */
 function env(): Env {
-    return { board: selectedBoard(), boardTitle: boardTitle(), nav: { ...currentNav(), bluetooth: (navigator as any).bluetooth, platform: navigator.platform }, storage: storage(), profile };
+    return { board: selectedBoard(), boardTitle: boardTitle(), nav: { ...currentNav(), bluetooth: (navigator as any).bluetooth, platform: navigator.platform, secure: window.isSecureContext }, storage: storage(), profile };
 }
 
 /** Whether Bluetooth upload can be offered for the selected board in this browser (with the reason when not). */
 function bleSupport() {
-    return describeBleSupport(boardHasBle(selectedBoard()), boardTitle(), navigator as any);
+    return describeBleSupport(boardHasBle(selectedBoard()), boardTitle(), env().nav);
 }
 
 /** The remembered transport of the Download button. */

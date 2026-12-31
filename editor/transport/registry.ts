@@ -22,7 +22,7 @@ export interface Availability {
 export interface Env {
     board: string;
     boardTitle: string;
-    nav: { bluetooth?: unknown; serial?: unknown; usb?: unknown; userAgent?: string; platform?: string; maxTouchPoints?: number; coarsePointer?: boolean; usbMethod?: string };
+    nav: { bluetooth?: unknown; serial?: unknown; usb?: unknown; userAgent?: string; platform?: string; secure?: boolean; maxTouchPoints?: number; coarsePointer?: boolean; usbMethod?: string };
     storage: StorageLike | null;
     profile: ProfileStore;
 }

@@ -26,7 +26,7 @@ program**. It offers four ways; ones the browser or the selected board cannot do
 
 | Way | What happens |
 |---|---|
-| **USB cable** | Plug the board in first. The editor connects briefly, reads the id, the board type (from the program on the board) and the runtime version, records them and disconnects. A running program is **stopped** (the raw REPL interrupts it, as Download does): press **Restart** to run it again. A board that is already open in the editor's console stays open. |
+| **USB cable** | Plug the board in first. The editor connects briefly, reads the id, the board type (from the program on the board) and the runtime version, records them and disconnects. A program that is running is **stopped** (the raw REPL interrupts it, as Download does; the editor cannot tell beforehand): press **Restart** to run it again. A board that is already open in the editor's console stays open. |
 | **Bluetooth** | The browser's list shows the boards named `ESPBlocks-...`; choose yours. The editor reads the board's greeting (id, type, runtime), records it and disconnects. No PIN is asked: it is asked at the first upload. |
 | **WiFi** | Not set up yet: opens the WiFi dialog. Otherwise it scans your channel and adds every board it finds (a board needs about a minute after its restart to show up). |
 | **Radio** | Not set up yet: opens the Radio dialog. Otherwise it scans with the USB radio stick and adds every board with your access code. |

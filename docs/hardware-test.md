@@ -138,7 +138,7 @@ protocol session. iot:bit or Matrix-bit, Chrome or Edge. Record the numbers aske
     running together with Bluetooth. If a `MemoryError` shows up lower `_sched.MAX_WORKERS` to 6 when `/ble.json` is enabled
     (decision gate, `docs/decisions.md` D5) and report the numbers.
 51. WiFi and Bluetooth together: an MQTT program stays connected while you upload over Bluetooth.
-52. Linux Chrome without the flag shows the `chrome://flags/#enable-web-bluetooth` hint; Firefox shows the Firefox hint; the Web-bit V2 shows
+52. Linux Chrome without the flag shows the `chrome://flags/#enable-web-bluetooth` hint (no flag hint on Windows, macOS, Android); Firefox shows the Firefox hint; the Web-bit V2 shows
     the Bluetooth dialog disabled with "has no Bluetooth".
 53. Is the board's console output (`print`) visible over Bluetooth while the USB REPL is also attached (`os.dupterm` slot 1; slot 0 on the ESP32-S2, which has no slot 1)? Report
     if the USB REPL loses output.

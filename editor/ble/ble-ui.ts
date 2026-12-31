@@ -15,19 +15,39 @@ export interface NavigatorLike {
     bluetooth?: unknown;
     userAgent?: string;
     platform?: string;
+    /** `window.isSecureContext`; only an explicit false counts (missing = unknown, not blamed). */
+    secure?: boolean;
+    /** `navigator.maxTouchPoints`, tells an iPad that reports itself as a Mac. */
+    maxTouchPoints?: number;
 }
 
 /** Decides whether Bluetooth upload can be offered for this board and browser, with a precise reason. */
 export function describeBleSupport(boardHasBle: boolean, boardTitle: string, nav: NavigatorLike): BleSupport {
     if (!boardHasBle) return { ok: false, reason: `The ${boardTitle} has no Bluetooth (ESP32-S2 chip). Use the USB cable.` };
     if (nav.bluetooth) return { ok: true, reason: "" };
+    return { ok: false, reason: missingBluetoothReason(nav) };
+}
+
+/**
+ * Why `navigator.bluetooth` is missing, by what really causes it on that platform: an insecure page, a browser without Web
+ * Bluetooth (Firefox, Safari, every browser on iOS), or Chrome / Edge on Linux where it can be off by default.
+ */
+function missingBluetoothReason(nav: NavigatorLike): string {
     const ua = nav.userAgent || "";
-    if (/Firefox\//.test(ua)) return { ok: false, reason: "Firefox does not support Web Bluetooth. Use Chrome or Edge, or the USB cable." };
-    if (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua)) return { ok: false, reason: "Safari does not support Web Bluetooth. Use Chrome or Edge, or the USB cable." };
-    if (/Linux/.test(nav.platform || "") || /Linux/.test(ua)) {
-        return { ok: false, reason: "Web Bluetooth is off in this browser. Open chrome://flags/#enable-web-bluetooth, enable it and restart the browser (Linux only)." };
+    const platform = nav.platform || "";
+    if (nav.secure === false) return "Bluetooth needs a secure page: open the editor over https:// (or localhost).";
+    // every browser on iPhone / iPad uses Apple's engine; an iPad may call itself a Mac
+    if (/iPhone|iPad|iPod/.test(ua) || (/Mac/.test(platform) && (nav.maxTouchPoints || 0) > 1)) {
+        return "Browsers on iPhone and iPad have no Web Bluetooth. Use Chrome or Edge on a computer or an Android phone.";
     }
-    return { ok: false, reason: "This browser has no Web Bluetooth. Use Chrome or Edge (a secure https:// page is required)." };
+    if (/Firefox\//.test(ua)) return "Firefox does not support Web Bluetooth. Use Chrome or Edge, or the USB cable.";
+    if (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua)) return "Safari does not support Web Bluetooth. Use Chrome or Edge, or the USB cable.";
+    // Android first: its user agent and platform also say Linux
+    if (/Android/.test(ua)) return "This browser has no Web Bluetooth. Use an up-to-date Chrome or Edge on Android.";
+    if (/Linux/.test(platform) || /Linux/.test(ua)) {
+        return "Web Bluetooth may be off in this browser. Open chrome://flags/#enable-web-bluetooth (edge://flags in Edge), enable it and restart the browser.";
+    }
+    return "This browser has no Web Bluetooth. Use Chrome or Edge.";
 }
 
 /** Turns an error of the Bluetooth upload into a message the user can act on. */

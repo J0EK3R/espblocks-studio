@@ -176,7 +176,7 @@ test("USB: Add device > USB cable adds the board with id, type and runtime, writ
     await page.locator("#esp-add-usb").click();
     await waitResult(page, /Added Fox:bit/);
     assert.match(await result(page).textContent(), /\(USB\), runtime differs/);
-    assert.match(await result(page).textContent(), /Restart/);
+    assert.match(await result(page).textContent(), /If a program was running, it is stopped now/);
     await shot(page, "239-added-1280.png");
     await page.locator("#esp-add-cancel").click();
     assert.equal(await rows(page).count(), 1);

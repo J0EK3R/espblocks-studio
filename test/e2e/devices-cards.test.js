@@ -157,8 +157,16 @@ test("without a target there is no chip, and the high contrast theme keeps the b
     assert.equal(await page.locator("#esp-target-chip").isVisible(), false);
     await clickHeader(page, "#esp-devices-button");
     await page.waitForSelector("#esp-dev-row-" + A);
-    const b = page.locator(`#esp-dev-badge-mqtt-${A}`);
-    const [bg, fg] = await b.evaluate(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color]; });
+    // read the colours from whatever badge element is attached right now: the panel redraws its rows when the first refresh
+    // ends, and a style read from a replaced (detached) element comes back empty
+    const colours = await page.waitForFunction(id => {
+        const e = document.getElementById(id);
+        if (!e || !e.isConnected) return null;
+        const s = getComputedStyle(e);
+        return s.backgroundColor && s.color ? [s.backgroundColor, s.color] : null;
+    }, `esp-dev-badge-mqtt-${A}`);
+    const [bg, fg] = await colours.jsonValue();
+    assert.ok(bg && fg, "the badge has colours");
     assert.notEqual(bg, fg);
     await page.close();
 });

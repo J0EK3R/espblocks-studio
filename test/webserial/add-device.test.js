@@ -45,7 +45,7 @@ test("a new board over USB is added with id, type and runtime; the port is learn
     const r = await addDevice("usb", d);
     assert.equal(r.status, "added");
     assert.match(r.message, /Added Fox:bit "ESPBlocks-E5F6" \(USB\), runtime current/);
-    assert.match(r.message, /Restart/);
+    assert.match(r.message, /If a program was running, it is stopped now: press Restart/);
     assert.equal(d.store.list().length, 1);
     assert.equal(d.store.get(A).boardTitle, "Fox:bit");
     assert.equal(d.store.usbDevice("1a86:7523#0"), A);

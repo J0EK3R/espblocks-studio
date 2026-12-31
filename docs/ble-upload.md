@@ -6,9 +6,10 @@ stays USB-only, and Bluetooth upload is switched on over USB once. The protocol 
 ## Requirements
 
 * iot:bit, Matrix-bit or Fox:bit with the standard ESP32 MicroPython firmware (the Web-bit V2 has an ESP32-S2 without Bluetooth).
-* Chrome or Edge (desktop or Android) on an `https://` page or `localhost`. Windows 11 and macOS work out of the box; on
-  Linux open `chrome://flags/#enable-web-bluetooth`, enable it and restart the browser. Firefox and Safari have no Web
-  Bluetooth: they keep the USB / ZIP paths.
+* Chrome or Edge (desktop or Android) on an `https://` page or `localhost`. Windows 11, macOS and Android work out of the box; on
+  Linux open `chrome://flags/#enable-web-bluetooth`, enable it and restart the browser. Firefox, Safari and every browser
+  on iPhone / iPad have no Web Bluetooth: they keep the USB / ZIP paths. The editor names the real cause when Bluetooth is
+  missing (insecure page, unsupported browser, Linux flag).
 
 ## Set up (once per board)
 

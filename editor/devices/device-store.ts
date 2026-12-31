@@ -214,10 +214,12 @@ export class DeviceStore {
         for (const d of this.devices) {
             const info = d.transports.usb;
             if (!info) continue;
-            info.online = present.has(d.id) ? null : false;
+            const online = present.has(d.id) ? null : false;
+            if (info.online === online) continue;                    // nothing new: no save, no redraw of the open Devices panel
+            info.online = online;
             touched.push(d.id);
         }
-        this.changed(touched);
+        if (touched.length) this.changed(touched);
     }
 
     /** Sets or clears (empty text) the local alias. */

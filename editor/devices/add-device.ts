@@ -76,7 +76,7 @@ function record(kind: "usb" | "ble", p: ProbeResult, deps: AddDeps): AddResult {
     const notes: string[] = [];
     if (!p.id) notes.push("added by its Bluetooth name; it shows its id after the next update or USB connection");
     if (kind === "ble") notes.push("the PIN is asked at the first upload");
-    if (kind === "usb") notes.push("a running program was stopped: press Restart to run it again");
+    if (kind === "usb") notes.push("if a program was running, it is stopped now: press Restart to run it again");
     const edit = deps.editorBoard();
     if (p.boardTitle && edit && p.boardTitle !== edit) notes.push(`this is a ${p.boardTitle}, the editor is set to ${edit}: switch the board type before uploading`);
     const verb = before.has(device.id) ? `Already in the list: ${name} - updated` : `Added ${type} "${name}"`;

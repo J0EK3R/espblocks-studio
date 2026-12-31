@@ -330,6 +330,21 @@ test("support check explains each reason", () => {
     assert.match(describeBleSupport(true, "iot:bit", { userAgent: "Mozilla/5.0 Version/17 Safari/605" }).reason, /Safari/);
     assert.match(describeBleSupport(true, "iot:bit", { userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130", platform: "Linux x86_64" }).reason, /enable-web-bluetooth/);
     assert.match(describeBleSupport(true, "iot:bit", { userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130", platform: "Win32" }).reason, /no Web Bluetooth/);
+    const reason = nav => describeBleSupport(true, "iot:bit", nav).reason;
+    // the Linux flag hint is for Linux only
+    assert.doesNotMatch(reason({ userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130", platform: "Win32" }), /flags/);
+    assert.doesNotMatch(reason({ userAgent: "Mozilla/5.0 (Macintosh) Chrome/130", platform: "MacIntel" }), /flags/);
+    // Android reports Linux too but gets its own text
+    const android = reason({ userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile", platform: "Linux armv8l" });
+    assert.match(android, /Android/);
+    assert.doesNotMatch(android, /flags/);
+    // an insecure page is named first, whatever the browser
+    assert.match(reason({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130", platform: "Linux x86_64", secure: false }), /https:\/\//);
+    assert.doesNotMatch(reason({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130", platform: "Linux x86_64", secure: false }), /flags/);
+    // iPhone / iPad: every browser, also an iPad that says Mac
+    assert.match(reason({ userAgent: "Mozilla/5.0 (iPhone) CriOS/130 Mobile Safari/604", platform: "iPhone" }), /iPhone and iPad/);
+    assert.match(reason({ userAgent: "Mozilla/5.0 (Macintosh) Version/17 Safari/605", platform: "MacIntel", maxTouchPoints: 5 }), /iPhone and iPad/);
+    assert.match(reason({ userAgent: "Mozilla/5.0 (Android 14; Mobile) Firefox/130.0", platform: "Linux armv8l" }), /Firefox/);
 });
 
 test("error texts: device not found, blocked, network", () => {

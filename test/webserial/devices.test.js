@@ -133,6 +133,19 @@ test("the registry survives a reload, tolerates corrupt storage and keeps no sec
     assert.equal(blocked.list().length, 1);
 });
 
+test("USB presence that did not change tells no listener (an open Devices panel is not redrawn under the user's finger)", () => {
+    const { s } = store();
+    s.observe({ transport: "usb", id: A, data: { portKey: "1a86:7523#0" } });
+    s.learnUsbPort("1a86:7523#0", A);
+    s.usbPresent([]);
+    let calls = 0;
+    s.onChange(() => { calls++; });
+    s.usbPresent([]);
+    assert.equal(calls, 0, "same state again: silent");
+    s.usbPresent(["1a86:7523#0"]);
+    assert.equal(calls, 1, "a real change still notifies");
+});
+
 test("USB: a port key never makes a board online; a plugged-in port is only 'maybe', no port with the key is away", () => {
     const { s } = store();
     s.observe({ transport: "usb", id: A, data: { portKey: "1a86:7523#0" } });

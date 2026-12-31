@@ -147,13 +147,26 @@ for (const width of [390, 1280]) {
     });
 }
 
+/** Storage of STORAGE without a selected upload target (the registry holds the same devices). */
+const NO_TARGET = { ...STORAGE, "espblocks.devices.v1": JSON.stringify({ ...JSON.parse(STORAGE["espblocks.devices.v1"]), selected: [] }) };
+
 test("without a target there is no chip, and the high contrast theme keeps the badges readable", async () => {
-    const page = await home(1280, STORAGE, { dark: true });
+    // no target selected: the header bar hides the chip (`hidden`) on its first layout pass; wait for that pass, then check
+    const page = await home(1280, NO_TARGET, { dark: true });
+    await page.waitForFunction(() => { const c = document.querySelector("#esp-target-chip"); return c && c.hidden; });
     assert.equal(await page.locator("#esp-target-chip").isVisible(), false);
     await clickHeader(page, "#esp-devices-button");
     await page.waitForSelector("#esp-dev-row-" + A);
     const b = page.locator(`#esp-dev-badge-mqtt-${A}`);
     const [bg, fg] = await b.evaluate(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.color]; });
     assert.notEqual(bg, fg);
+    await page.close();
+});
+
+test("with a target the header bar offers the chip (control of the test above: the chip is not hidden by the page itself)", async () => {
+    const page = await home(1280, STORAGE);
+    await page.waitForSelector("#esp-target-chip", { state: "attached" });
+    await page.waitForFunction(() => !document.querySelector("#esp-target-chip").hidden);
+    assert.match(await page.locator("#esp-target-chip").textContent(), /Desk 3/);
     await page.close();
 });

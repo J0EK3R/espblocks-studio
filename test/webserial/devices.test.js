@@ -368,6 +368,37 @@ test("B4: an attempt that cannot be stopped marks its board stuck: no retry, the
     assert.equal(by["000000000002"].status, "done");
 });
 
+test("B4: a failed attempt whose close() hangs marks the board stuck whichever timer ends first: no retry (inner finishes before the outer limit)", async () => {
+    const s = listOf([["000000000001", "mqtt", "espnow"]]);
+    const hanging = { id: "mqtt", label: "mqtt", availability: () => ({ state: "ready" }),
+        async open() {
+            return { id: "mqtt", label: "mqtt", store: { sc: {} }, uploadRoot: "", alive: () => true, attachConsole() { }, stopProgram: async () => { }, resetBoard: async () => { },
+                afterUpload: async () => { }, close: () => new Promise(() => { }) };       // close never ends
+        } };
+    const radio = fakePlugin("espnow");
+    // the upload fails after 10 ms: the inner attempt ends after 10 + settleMs (50 ms), long before the outer limit (timeoutMs + settleMs = 2040 ms)
+    const d = deps({ mqtt: hanging, espnow: radio }, { timeoutMs: 2000, settleMs: 40, upload: async () => { await new Promise(r => setTimeout(r, 10)); throw new Error("link lost"); } });
+    const [r] = await runUploads(buildJobs(s, ["000000000001"]), d);
+    assert.equal(r.status, "failed");
+    assert.equal(r.retried, false);
+    assert.match(r.message, /link lost.*could not be stopped/);
+    assert.equal(radio.counters.order.length, 0, "a board whose connection never closed is not written to over the next transport");
+});
+
+test("B4: a successful upload whose close() hangs still ends as done (no retry needed, nothing stuck in the result)", async () => {
+    const s = listOf([["000000000001", "mqtt", "espnow"]]);
+    const hanging = { id: "mqtt", label: "mqtt", availability: () => ({ state: "ready" }),
+        async open() {
+            return { id: "mqtt", label: "mqtt", store: { sc: {} }, uploadRoot: "", alive: () => true, attachConsole() { }, stopProgram: async () => { }, resetBoard: async () => { },
+                afterUpload: async () => { }, close: () => new Promise(() => { }) };
+        } };
+    const radio = fakePlugin("espnow");
+    const [r] = await runUploads(buildJobs(s, ["000000000001"]), deps({ mqtt: hanging, espnow: radio }, { timeoutMs: 2000, settleMs: 40 }));
+    assert.equal(r.status, "done");
+    assert.equal(r.transport, "mqtt");
+    assert.equal(radio.counters.order.length, 0);
+});
+
 test("B5: Abort cancels running and queued devices, closes connections, releases a waiting chooser and nothing is retried", async () => {
     const s = listOf([["000000000001", "mqtt", "espnow"], ["000000000002", "mqtt"], ["000000000003", "ble"], ["000000000004", "mqtt"], ["000000000005", "mqtt"], ["000000000006", "mqtt"]]);
     const control = new UploadControl();

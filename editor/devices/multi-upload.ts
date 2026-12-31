@@ -194,7 +194,8 @@ async function lane(t: TransportId, list: UploadJob[], deps: UploadDeps, set: Se
 /**
  * One attempt of one device with its time limit. A timeout or an abort CANCELS the attempt: its connection is closed and the
  * attempt is awaited (at most settleMs) before the next attempt to this board can start. A board whose attempt cannot be
- * stopped is marked stuck and never touched again by this run.
+ * stopped is marked stuck and never touched again by this run (one() marks it when close() hangs; the outer limit of
+ * timeoutMs + settleMs is only the safety net for an attempt that does not end at all).
  */
 async function attempt(j: UploadJob, t: TransportId, deps: UploadDeps, set: SetState): Promise<void> {
     const timer = setTimeout(() => j.cancel?.(new CancelledError(`the upload timed out after ${Math.round((deps.timeoutMs ?? 300000) / 1000)} s`)), deps.timeoutMs ?? 300000);
@@ -209,6 +210,8 @@ async function attempt(j: UploadJob, t: TransportId, deps: UploadDeps, set: SetS
     }
     const e = outcome as Error;
     if (e instanceof CancelledError && e.final) { j.stuck = true; set(j, { status: "cancelled", transport: t, message: e.message }); }   // decided by the user: no retry
+    // the attempt ended with an error but its connection did not close in time (one() marked the job stuck): no retry follows
+    else if (j.stuck) set(j, { status: "failed", transport: t, message: `${reason(e)} (the upload could not be stopped; this board is left alone)` });
     else set(j, { status: "failed", transport: t, message: reason(e) });
 }
 
@@ -257,6 +260,8 @@ async function one(j: UploadJob, t: TransportId, deps: UploadDeps, set: SetState
         unhook();
         j.cancel = undefined;
         const c = conn as Connection | null;
-        if (c) await bounded(c.close().catch(() => { /* already gone */ }), deps.settleMs ?? 10000, undefined);
+        // A close() that does not finish in time leaves the connection possibly open: the job is marked stuck HERE, so the
+        // outcome never depends on which timer (this one or attempt()'s outer limit) expires first, and no retry can follow.
+        if (c && !(await bounded(c.close().then(() => true, () => true /* already gone */), deps.settleMs ?? 10000, false))) j.stuck = true;
     }
 }

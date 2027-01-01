@@ -40,6 +40,8 @@ export interface DevicesHost {
     addDevice(kind: AddKind): Promise<AddResult>;
     /** Whether a way to add a board can be used here; `reason` says why not (shown in the chooser). */
     addAvailability(kind: AddKind): { ok: boolean; reason: string };
+    /** Installs only the runtime on a listed USB board (task 250; no flash). Start it directly from the tap; `log` gets progress lines. */
+    installRuntime(deviceId: string, log: (line: string) => void): Promise<AddResult>;
     /** Opens the flasher dialog (an empty board added over USB needs the runtime first). */
     openFlasher(): void;
 }
@@ -210,7 +212,9 @@ export function openDevicesPanel(host: DevicesHost): void {
 export function openAddChooser(host: DevicesHost, devicesNote?: HTMLElement, closeDevices?: () => void): void {
     if (document.getElementById("esp-add-panel")) return;
     const result = el("p", "min-height:1.3em;margin:10px 0 6px;color:#1b2a2a;font-weight:bold", { id: "esp-add-result" });
-    const flash = el("button", BTN_CSS + ";background:#6a3d9a;min-height:44px;margin:0 0 8px", { id: "esp-add-flash", textContent: "Flash / install runtime", hidden: true });
+    const runtime = el("button", BTN_CSS + ";background:#1a7f37;min-height:48px;margin:0 0 8px;width:100%", { id: "esp-add-runtime", textContent: "Install runtime", hidden: true,
+        title: "Writes only the ESPBlocks runtime: nothing is erased, no program is uploaded, your files stay" });
+    const flash = el("button", BTN_CSS + ";background:#6a3d9a;min-height:44px;margin:0 0 8px", { id: "esp-add-flash", textContent: "Flash firmware", hidden: true });
     const cancel = el("button", BTN_CSS + ";background:#777;min-height:44px", { id: "esp-add-cancel", textContent: "Cancel" });
     const buttons: HTMLButtonElement[] = [];
     const choices = ADD_CHOICES.map(c => {
@@ -225,14 +229,40 @@ export function openAddChooser(host: DevicesHost, devicesNote?: HTMLElement, clo
     const box = el("div", BOX_CSS + ";width:min(440px,94vw);box-sizing:border-box;max-height:94vh;overflow:auto", {},
         el("h3", "margin:0 0 4px", { textContent: "Add device" }),
         el("p", "margin:0 0 10px;color:#444", { textContent: "How is the board connected? It is only read, nothing is uploaded." }),
-        ...choices, result, flash, cancel);
+        ...choices, result, runtime, flash, cancel);
     const remove = modal("esp-add-panel", box);
     cancel.addEventListener("click", remove);
     flash.addEventListener("click", () => { remove(); closeDevices?.(); host.openFlasher(); });
+    let runtimeFor = "";                                   // id of the board the runtime button acts on
+    runtime.addEventListener("click", () => void installRuntime());
+
+    /**
+     * "Install runtime" / "Install this studio's runtime" (task 250). Everything in the dialog is locked while it runs (no double tap, no closing
+     * half way); host.installRuntime() is called before anything is awaited because the port may need the browser's chooser.
+     */
+    async function installRuntime(): Promise<void> {
+        const id = runtimeFor;
+        if (!id) return;
+        const all = [...buttons, runtime, flash, cancel];
+        all.forEach(b => { b.disabled = true; });
+        result.style.color = "#1b2a2a";
+        result.textContent = "Installing the runtime (about 20 seconds, keep the cable plugged in) ...";
+        let r: AddResult;
+        try { r = await host.installRuntime(id, line => { result.textContent = "Installing the runtime: " + line.trim(); }); } catch (e) { r = { status: "failed", message: host.explain(e), offerRuntime: "install" }; }
+        result.textContent = r.message;
+        result.style.color = r.status === "failed" ? "#b00020" : r.status === "updated" ? "#1a7f37" : "#7a4a00";
+        if (devicesNote) devicesNote.textContent = r.message;
+        const again = !!r.offerRuntime;                      // a failed or cancelled install can be tried once more (not one that finished)
+        runtime.hidden = !again; flash.hidden = !again || flash.hidden;
+        ADD_CHOICES.forEach((c, i) => { buttons[i].disabled = !host.addAvailability(c.kind).ok; });
+        runtime.disabled = false; flash.disabled = false; cancel.disabled = false;
+        cancel.textContent = "Close";
+    }
 
     /** Runs one way of adding. The chooser's browser dialog needs the tap, so nothing is awaited before addDevice(). */
     async function run(kind: AddKind): Promise<void> {
         buttons.forEach(b => { b.disabled = true; });
+        runtime.disabled = true; flash.disabled = true;     // an earlier offer cannot be used while the next board is read
         cancel.disabled = true;
         result.textContent = "Working ...";
         result.style.color = "#1b2a2a";
@@ -242,8 +272,13 @@ export function openAddChooser(host: DevicesHost, devicesNote?: HTMLElement, clo
         result.style.color = r.status === "failed" ? "#b00020" : r.status === "added" || r.status === "updated" ? "#1a7f37" : "#7a4a00";
         if (devicesNote) devicesNote.textContent = r.message;
         flash.hidden = !r.offerFlash;
+        runtimeFor = r.offerRuntime && r.device ? r.device.id : "";
+        runtime.hidden = !runtimeFor;
+        runtime.textContent = r.offerRuntime === "replace" ? "Install this studio's runtime" : "Install runtime";
+        flash.textContent = runtimeFor ? "Flash firmware instead (erases everything)" : "Flash firmware";
         // the choices that can be used are available again (a second board can follow at once)
         ADD_CHOICES.forEach((c, i) => { buttons[i].disabled = !host.addAvailability(c.kind).ok; });
+        runtime.disabled = false; flash.disabled = false;
         cancel.disabled = false;
         cancel.textContent = "Close";
     }

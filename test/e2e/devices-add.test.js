@@ -28,7 +28,7 @@ const BLE_ID = "a1b2c3d4e5f6";          // the id the Bluetooth board simulation
 const MAC = "a1b2c3d4e5f8";
 
 /** The MicroPython unix port has no machine.unique_id: a stand-in module is put in place before the REPL starts. */
-const MACHINE_STUB = `import sys\nclass M:\n    @staticmethod\n    def unique_id(): return bytes.fromhex('${USB_ID}')\nsys.modules['machine']=M()`;
+const MACHINE_STUB = flag => `import sys\nclass M:\n    @staticmethod\n    def unique_id():\n        try:\n            open(${JSON.stringify(flag)})\n        except OSError:\n            return bytes.fromhex('${USB_ID}')\n        raise OSError('id unreadable')\nsys.modules['machine']=M()`;
 
 let server, baseUrl, browser;
 const boards = [], sims = [];
@@ -46,7 +46,10 @@ const SERIAL_FAKE = () => {
         readable: null, writable: null,
         open() {
             this.readable = new ReadableStream({ start(c) { controller = c; } });
-            this.writable = new WritableStream({ write(chunk) { return window.__serialWrite(Array.from(chunk)); } });
+            this.writable = new WritableStream({ write(chunk) {
+                if (window.__failAfterLeave && window.__leaveSeen) return Promise.reject(new Error("USB write failed"));
+                if (window.__failAfterLeave && chunk.length === 1 && chunk[0] === 2) window.__leaveSeen = true;      // Ctrl-B: the raw REPL is left
+                return (window.__serialDead ? undefined : window.__serialWrite(Array.from(chunk))); } });
             return Promise.resolve();
         },
         close() { window.__portClosed = (window.__portClosed || 0) + 1; return Promise.resolve(); },
@@ -56,10 +59,11 @@ const SERIAL_FAKE = () => {
     window.__portRequests = 0;
     Object.defineProperty(navigator, "serial", {
         value: {
-            getPorts: async () => [],
+            getPorts: async () => window.__granted ? [port] : [],          // like a browser: a chosen port is remembered
             requestPort: async () => {
                 window.__portRequests++;
                 if (window.__serialCancel) { const e = new Error("No port selected by the user."); e.name = "NotFoundError"; throw e; }
+                window.__granted = true;
                 return port;
             }
         }, configurable: true
@@ -107,7 +111,8 @@ async function open(opts = {}) {
     page.on("console", m => { if (m.type() === "error" && !IGNORED.some(r => r.test(m.text()))) page.errors.push(m.text()); });
     page.on("pageerror", e => { if (!/reading 'config'/.test(e.message)) page.errors.push("pageerror: " + e.message); });
     if (opts.usbRoot) {
-        const proc = spawn(MICROPYTHON, ["-i", "-c", MACHINE_STUB], { cwd: opts.usbRoot });
+        const proc = spawn(MICROPYTHON, ["-i", "-c", MACHINE_STUB(opts.usbRoot + ".noid")], { cwd: opts.usbRoot });
+        proc.stdin.on("error", () => { });
         page.proc = proc;
         await page.exposeFunction("__serialWrite", bytes => { proc.stdin.write(Buffer.from(bytes)); });
         proc.stdout.on("data", d => page.evaluate(b => window.__rxPush && window.__rxPush(b), Array.from(d)).catch(() => { }));
@@ -175,7 +180,7 @@ test("USB: Add device > USB cable adds the board with id, type and runtime, writ
     await shot(page, "239-chooser-1280.png");
     await page.locator("#esp-add-usb").click();
     await waitResult(page, /Added Fox:bit/);
-    assert.match(await result(page).textContent(), /\(USB\), runtime differs/);
+    assert.match(await result(page).textContent(), /\(USB\), the board has a different runtime/);
     assert.match(await result(page).textContent(), /If a program was running, it is stopped now/);
     await shot(page, "239-added-1280.png");
     await page.locator("#esp-add-cancel").click();
@@ -199,12 +204,14 @@ test("USB: Add device > USB cable adds the board with id, type and runtime, writ
     page.proc.kill();
 });
 
-test("USB: an empty board is added and the Flash / install runtime button opens the flasher", { timeout: 120000 }, async () => {
+test("USB: an empty board is added; Install runtime is the main offer, Flash firmware instead the second one and opens the flasher", { timeout: 120000 }, async () => {
     const page = await open({ usbRoot: usbRoot(false) });
     await openChooser(page);
     await page.locator("#esp-add-usb").click();
     await waitResult(page, /no runtime installed yet/);
-    assert.ok(await page.locator("#esp-add-flash").isVisible());
+    assert.ok(await page.locator("#esp-add-runtime").isVisible());
+    assert.equal((await page.locator("#esp-add-runtime").textContent()).trim(), "Install runtime");
+    assert.match(await page.locator("#esp-add-flash").textContent(), /Flash firmware instead/);
     await page.locator("#esp-add-flash").click();
     await page.waitForSelector("#esp-flasher");
     assert.equal(await page.locator("#esp-dev-panel").count(), 0, "the Devices dialog made room for the flasher");
@@ -221,6 +228,7 @@ test("USB: cancelling the browser's chooser is silent and leaves the list empty"
     await waitResult(page, /Nothing chosen\./);
     assert.equal(await rows(page).count(), 0);
     assert.equal(await page.locator("#esp-add-flash").isHidden(), true);
+    assert.equal(await page.locator("#esp-add-runtime").isHidden(), true);
     assert.equal(await page.evaluate(() => window.__portRequests), 1);
     await page.close();
     page.proc.kill();
@@ -386,4 +394,247 @@ test("Home: the Add device button is present with devices and at 390 px (empty a
     assert.equal(await strip(full).count(), 1);
     assert.deepEqual(full.errors, []);
     await full.close();
+});
+
+// ---- task 250: install only the runtime (no flash) -----------------------------------------------------------------------------
+
+/** A board with MicroPython and USER files but no runtime: a program of the user, a data file and an own module. */
+function userBoard(runtimeVersion) {
+    const root = usbRoot(false);
+    fs.writeFileSync(path.join(root, "program.py"), 'from espbits.api import *\nuse_board("foxbit")\n# MY OWN PROGRAM\n');
+    fs.writeFileSync(path.join(root, "notes.txt"), "keep me");
+    fs.mkdirSync(path.join(root, "mydir"));
+    fs.writeFileSync(path.join(root, "mydir/own.py"), "x = 1\n");
+    if (runtimeVersion) {
+        fs.mkdirSync(path.join(root, "lib/espbits"), { recursive: true });
+        fs.writeFileSync(path.join(root, "lib/espbits/VERSION"), runtimeVersion);
+        fs.writeFileSync(path.join(root, "lib/espbits/old.py"), "old\n");
+    }
+    return root;
+}
+/** The user's files (everything except the runtime library and main.py) as name -> content. */
+function userFiles(root) {
+    const out = {};
+    const walk = (d, rel) => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+        const r = rel ? rel + "/" + e.name : e.name;
+        if (e.isDirectory()) { if (r !== "lib") walk(path.join(d, e.name), r); } else if (r !== "main.py") out[r] = fs.readFileSync(path.join(d, e.name), "utf8");
+    });
+    walk(root, "");
+    return out;
+}
+const installBtn = page => page.locator("#esp-add-runtime");
+// the install streams every runtime file through a real raw REPL (about 20 s when idle): long limit, a hang still fails
+const INSTALL_MS = 240000;
+
+test("Home: a board with MicroPython but no runtime gets the runtime from Add device, without a project; user files stay, the list shows the runtime", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    const files = userFiles(root);
+    const page = await open({ usbRoot: root });
+    await page.waitForSelector("#esp-home-add");
+    await page.locator("#esp-home-add").click();
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    await installBtn(page).waitFor();
+    await shot(page, "250-install-offer-1280.png");
+    const requests = await page.evaluate(() => window.__portRequests);
+    await installBtn(page).click();
+    // while it runs: nothing in the dialog can be pressed (no double tap, no closing half way)
+    await page.waitForFunction(() => /Installing the runtime/.test(document.querySelector("#esp-add-result").textContent));
+    for (const id of ["#esp-add-runtime", "#esp-add-flash", "#esp-add-cancel", "#esp-add-usb", "#esp-add-ble"]) assert.equal(await page.locator(id).isDisabled(), true, id);
+    await shot(page, "250-installing-1280.png");
+    await waitResult(page, /Runtime installed on/);
+    assert.match(await result(page).textContent(), /files on the board were kept/);
+    assert.match(await result(page).textContent(), /press Download/);
+    await shot(page, "250-installed-1280.png");
+    assert.equal(await installBtn(page).isHidden(), true);
+    assert.equal(await page.locator("#esp-add-flash").isHidden(), true);
+    assert.equal(await page.locator("#esp-add-cancel").isEnabled(), true);
+    // on the board: the runtime is there, the user's files are byte for byte the same, main.py is the launcher
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/boot.py")));
+    assert.match(fs.readFileSync(path.join(root, "lib/espbits/VERSION"), "utf8"), /^[0-9a-f]{8,64}$/);
+    assert.equal(fs.readFileSync(path.join(root, "main.py"), "utf8"), "import espbits.boot as boot\nboot.run()\n");
+    assert.deepEqual(userFiles(root), files, "program.py, notes.txt and mydir/own.py are untouched");
+    assert.ok((await page.evaluate(() => window.__portClosed)) >= 2, "the port is closed again after the probe and after the install");
+    assert.equal(await page.evaluate(() => window.__portRequests), requests, "the known port is reused without another chooser");
+    // the list entry shows the runtime version
+    await page.locator("#esp-add-cancel").click();
+    await page.waitForSelector(".esp-home-device");
+    await clickHeader(page, "#esp-devices-button");
+    await page.waitForSelector("#esp-dev-row-" + USB_ID);
+    const fw = await page.locator("#esp-dev-fw-" + USB_ID).textContent();
+    assert.match(fw, /^[0-9a-f]{8}$/, "the runtime version is shown: " + fw);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    page.proc.kill();
+});
+
+test("Devices panel: a different runtime gets the button Install this studio runtime (the VERSION changes), user files stay", { timeout: 300000 }, async () => {
+    const root = userBoard("00000000deadbeef");
+    const files = userFiles(root);
+    const page = await open({ usbRoot: root });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /different runtime/);
+    assert.equal((await installBtn(page).textContent()).trim(), "Install this studio's runtime");
+    assert.match(await result(page).textContent(), /different runtime than this studio/);
+    assert.doesNotMatch(await result(page).textContent() + await installBtn(page).textContent(), /\bolder\b|Update runtime/);
+    assert.equal(await page.locator("#esp-add-flash").isHidden(), true, "no flash offer: the board has MicroPython and a runtime");
+    await shot(page, "250-different-runtime-1280.png");
+    await installBtn(page).click();
+    await waitResult(page, /Runtime installed on/);
+    assert.notEqual(fs.readFileSync(path.join(root, "lib/espbits/VERSION"), "utf8"), "00000000deadbeef");
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/boot.py")));
+    assert.deepEqual(userFiles(root), files);
+    await page.locator("#esp-add-cancel").click();
+    assert.doesNotMatch(await page.locator("#esp-dev-fw-" + USB_ID).textContent(), /\u26A0/, "no warning: the runtime is the editor's now");
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime: a cable that fails says so, keeps the button for another try, and the second try works", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    const files = userFiles(root);
+    const page = await open({ usbRoot: root, width: 390 });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    await page.evaluate(() => { window.__serialDead = true; });          // the board stops answering (cable pulled)
+    await installBtn(page).click();
+    await waitResult(page, /The runtime was not installed/);
+    assert.match(await result(page).textContent(), /Check the cable and press the button again/);
+    assert.match(await result(page).textContent(), /Nothing on the board was changed/, "no write had started");
+    assert.equal(await installBtn(page).isVisible(), true);
+    assert.equal(await installBtn(page).isEnabled(), true);
+    assert.equal(await page.locator("#esp-add-cancel").isEnabled(), true);
+    assert.equal(fs.existsSync(path.join(root, "lib/espbits/VERSION")), false, "nothing was written");
+    assert.deepEqual(userFiles(root), files);
+    assert.ok((await page.evaluate(() => window.__portClosed)) >= 2, "the port is closed after the failure");
+    await shot(page, "250-failed-390.png");
+    await page.evaluate(() => { window.__serialDead = false; });         // cable plugged in again
+    await installBtn(page).click();
+    await waitResult(page, /Runtime installed on/);
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/VERSION")));
+    assert.deepEqual(userFiles(root), files);
+    await shot(page, "250-installed-390.png");
+    assert.ok(await noOverflow(page));
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime at 390 px: the offer and the two buttons fit and are big enough", { timeout: 120000 }, async () => {
+    const page = await open({ usbRoot: userBoard(), width: 390 });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    assert.ok((await installBtn(page).boundingBox()).height >= 44);
+    assert.ok((await page.locator("#esp-add-flash").boundingBox()).height >= 44);
+    const box = await page.locator("#esp-add-panel > div").boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390);
+    assert.ok(await noOverflow(page));
+    await shot(page, "250-install-offer-390.png");
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime keeps a foreign main.py as /main_backup.py and names it in the message", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    fs.writeFileSync(path.join(root, "main.py"), "print('my own main')\n");
+    const files = userFiles(root);                    // userFiles() leaves main.py out: it is checked by hand below
+    const page = await open({ usbRoot: root });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    await installBtn(page).click();
+    await waitResult(page, /Runtime installed on/);
+    assert.match(await result(page).textContent(), /Your own main\.py was saved as \/main_backup\.py/);
+    assert.equal(fs.readFileSync(path.join(root, "main_backup.py"), "utf8"), "print('my own main')\n");
+    assert.equal(fs.readFileSync(path.join(root, "main.py"), "utf8"), "import espbits.boot as boot\nboot.run()\n");
+    const { "main_backup.py": kept, ...others } = userFiles(root);
+    assert.equal(kept, "print('my own main')\n");
+    assert.deepEqual(others, files);
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime cut off in the middle: the message says the runtime is incomplete and the files are kept, VERSION is missing, the button is offered again and finishes it", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    const files = userFiles(root);
+    const page = await open({ usbRoot: root, width: 390 });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    await installBtn(page).click();
+    // wait until the runtime files are being written, then pull the cable
+    const started = Date.now();
+    while (!fs.existsSync(path.join(root, "lib/espbits/boot.py"))) {
+        assert.ok(Date.now() - started < 120000, "the install never started writing");
+        await new Promise(r => setTimeout(r, 25));
+    }
+    await page.evaluate(() => { window.__serialDead = true; });
+    await waitResult(page, /The runtime install was interrupted/);
+    const text = await result(page).textContent();
+    assert.match(text, /The runtime on the board is incomplete, your own files are kept/);
+    assert.match(text, /press the button again to finish it/);
+    assert.doesNotMatch(text, /Nothing on the board was changed/);
+    assert.equal(fs.existsSync(path.join(root, "lib/espbits/VERSION")), false, "VERSION is written last: the half install does not look current");
+    assert.deepEqual(userFiles(root), files);
+    assert.equal(await installBtn(page).isEnabled(), true);
+    assert.equal(await page.locator("#esp-add-cancel").isEnabled(), true);
+    await shot(page, "250-interrupted-390.png");
+    await page.evaluate(() => { window.__serialDead = false; });
+    // next time Add device offers the install again
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    assert.equal(await installBtn(page).isVisible(), true);
+    await installBtn(page).click();
+    await waitResult(page, /Runtime installed on/);
+    assert.match(fs.readFileSync(path.join(root, "lib/espbits/VERSION"), "utf8"), /^[0-9a-f]{8,64}$/);
+    assert.deepEqual(userFiles(root), files);
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime refuses a board whose id cannot be read (nothing written), and works once it can be read", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    const files = userFiles(root);
+    const flag = root + ".noid";
+    const page = await open({ usbRoot: root });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    fs.writeFileSync(flag, "");                                     // from now on machine.unique_id() fails
+    await installBtn(page).click();
+    await waitResult(page, /could not be read/);
+    assert.match(await result(page).textContent(), /Nothing on the board was changed/);
+    assert.equal(fs.existsSync(path.join(root, "lib")), false, "nothing was written");
+    assert.equal(fs.existsSync(path.join(root, "main.py")), false);
+    assert.deepEqual(userFiles(root), files);
+    assert.equal(await installBtn(page).isEnabled(), true);
+    fs.unlinkSync(flag);
+    await installBtn(page).click();
+    await waitResult(page, /Runtime installed on/);
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/VERSION")));
+    await page.close();
+    page.proc.kill();
+});
+
+test("Install runtime: a restart that fails after all files are written says installed + press Reset, not interrupted, and the list shows the runtime", { timeout: 300000 }, async () => {
+    const root = userBoard();
+    const page = await open({ usbRoot: root });
+    await openChooser(page);
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /no runtime installed yet/);
+    await page.evaluate(() => { window.__failAfterLeave = true; });  // the write after leaving the raw REPL (the restart) fails
+    await installBtn(page).click();
+    await waitResult(page, /The runtime is installed, but the board did not restart/);
+    const text = await result(page).textContent();
+    assert.match(text, /Press Reset on the board/);
+    assert.doesNotMatch(text, /interrupted|incomplete/);
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/VERSION")), "everything was written");
+    assert.equal(await installBtn(page).isHidden(), true, "no second install is offered");
+    assert.equal(await page.locator("#esp-add-cancel").isEnabled(), true);
+    await page.locator("#esp-add-cancel").click();
+    assert.match(await page.locator("#esp-dev-fw-" + USB_ID).textContent(), /^[0-9a-f]{8}$/);
+    await page.close();
+    page.proc.kill();
 });

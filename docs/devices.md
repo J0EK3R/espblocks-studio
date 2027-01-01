@@ -35,8 +35,28 @@ program**. It offers four ways; ones the browser or the selected board cannot do
 
 * A board that is already in the list is **updated** (one row, name / selection kept). If its type differs from the board type
   selected in the editor, a note says so: switch the board type before uploading.
-* An **empty board** (MicroPython but no runtime yet) is added over USB; the result offers **Flash / install runtime**. A board
-  without MicroPython (blank flash) is not added: use Flash firmware first.
+* A board that already runs **MicroPython but has no runtime** (or another runtime than this studio's) is added over USB; the
+  result offers the green **Install runtime** (**Install this studio's runtime** when the board has a different one; the runtime
+  version is a hash, so the studio can tell "different" but not "older" or "newer": if the page came from the browser cache, reload it
+  first, a newer studio may be available). It reopens the same port (Android: the
+  browser asks for the board again only when it no longer knows it), checks the board's own id (a board that cannot tell its id is refused, nothing is written) and then writes **only** the
+  runtime (`/lib/espbits`), the launcher `/main.py` and an empty `/program.py` when there is none. It **restarts the board** so the
+  runtime starts, closes the port and shows the runtime version in the list. **Nothing is erased and no program is uploaded: your
+  files stay.** A `/main.py` of your own (neither the launcher of this editor nor empty) is first **copied to `/main_backup.py`**
+  (`/main_backup2.py`, ... when there is one already; never overwritten), the copy is verified, and the success message names it; when
+  the copy fails, nothing is written. The dialog is locked while it runs (about 20 seconds, keep the cable plugged in). It works from
+  the home page without an open project. Afterwards open a project and press **Download**; Bluetooth upload is not switched on by this
+  (use Bluetooth setup). **Flash firmware instead** stays available as the second choice.
+* **When it fails** (cable pulled, another board): before anything was written the message says "Nothing on the board was changed". After
+  the first write it says the install was interrupted, the runtime on the board is incomplete and your own files are kept. When all
+  files are on the board and only the restart fails, it says the runtime is installed and to press **Reset** on the board (the list
+  already shows the runtime). The
+  runtime version file is written **last**, so an interrupted install never looks current: the button is offered again (also by the
+  next Add device) and finishes the job.
+* The normal **Download** is different: it always writes the launcher as `/main.py` and replaces a `/main.py` of your own **without**
+  a backup.
+* A board **without MicroPython** (blank flash, another firmware) does not answer: it is not added and the only way is **Flash
+  firmware** (the flasher dialog). The same install without the add step: flasher dialog > **Install runtime only (no flash)**.
 * A runtime from before 0.10.0 does not report its id over Bluetooth: it is added under its Bluetooth name and shows its id after the
   next update or USB connection. Bluetooth and WiFi / Radio cannot see a board that has no runtime at all.
 * Cancelling the browser's list does nothing ("Nothing chosen.").

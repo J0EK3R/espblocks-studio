@@ -9,6 +9,7 @@ import { FIRMWARE_PINS } from "../firmware-pin.generated";
 import { downloadBytes } from "../fallback";
 import { currentNav, isAndroidLike, noSerialReason, serialKind } from "../usbserial/serial-api";
 import { activeMethodName, isPortError, switchLabel, switchMethod } from "../usbserial/method-ui";
+import { installFailureText } from "../devices/add-device";
 import { FirmwareError, FirmwareImage, loadBundledFirmware, pinForChip, wrapLocalFirmware } from "./firmware";
 import { EspToolLike, FlasherError, Stage, explainError, runFlash } from "./flasher";
 
@@ -20,6 +21,11 @@ export interface FlasherHost {
     disconnect(): Promise<void>;
     /** Uploads the ESPBlocks runtime plus a hello program (the existing raw-REPL uploader); optionally enables Bluetooth upload. */
     installRuntime(opts?: { enableBle?: boolean }): Promise<{ blePin?: string } | void>;
+    /**
+     * Installs ONLY the runtime (task 250): no flash, no hello program, existing files stay (same code as Add device > Install
+     * runtime). Call it directly from the click. Rejects when the board cannot be reached.
+     */
+    installRuntimeOnly(log: (line: string) => void): Promise<{ backup: string | null }>;
     /** True when the selected board can upload over Bluetooth. */
     boardHasBle(): boolean;
     /** Opens the Bluetooth setup dialog. */
@@ -66,6 +72,7 @@ export function openFlasherDialog(host: FlasherHost): void {
     const hasSerial = !!kind;
     const android = isAndroidLike(currentNav());
     let running = false;
+    let installing = false;                                 // a runtime install is under way: the dialog cannot be closed
     let cancelled = false;
 
     // ---- layout -------------------------------------------------------------------------------------------------
@@ -113,6 +120,13 @@ export function openFlasherDialog(host: FlasherHost): void {
     blePin.style.cssText = "font:bold 16px monospace;margin-top:6px";
     const install = el("button", { id: "esp-flasher-install", textContent: "Install runtime now" });
     install.style.display = "none";
+    // runtime only (task 250): for a board that already runs MicroPython, clearly apart from the erasing flash above
+    const runtimeOnly = el("button", { id: "esp-flasher-runtime-only", textContent: "Install runtime only (no flash)", disabled: !hasSerial,
+        title: "Writes only the ESPBlocks runtime: nothing is erased, your files stay" });
+    const runtimeNote = el("p", { id: "esp-flasher-runtime-note", textContent: "MicroPython is already on the board (for example Add device found it)? Then the flash is not needed: this writes only the ESPBlocks runtime, nothing is erased and your files stay." });
+    runtimeNote.style.cssText = "margin:4px 0;color:#245";
+    const runtimeBox = el("div", { id: "esp-flasher-runtime-box" }, runtimeNote, runtimeOnly);
+    runtimeBox.style.cssText = "border-top:1px solid #ccd;margin-top:12px;padding-top:8px";
     const bleSetup = el("button", { id: "esp-flasher-ble-setup", textContent: "Bluetooth setup ...", title: "Switch wireless upload on or off over USB" });
     bleSetup.addEventListener("click", () => host.openBluetooth());
     const close = el("button", { id: "esp-flasher-close", textContent: "Close" });
@@ -133,10 +147,10 @@ export function openFlasherDialog(host: FlasherHost): void {
     methodLine.addEventListener("click", () => { if (switchLabel()) doSwitch(); });
     const buttons = el("div", {}, start, " ", install, " ", bleSetup, " ", switchBtn, " ", close);
     buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px";
-    for (const b of [start, install, bleSetup, switchBtn, close]) { b.style.minHeight = "40px"; b.style.padding = "6px 14px"; }      // touch targets (keeps install's display:none)
+    for (const b of [start, install, runtimeOnly, bleSetup, switchBtn, close]) { b.style.minHeight = "40px"; b.style.padding = "6px 14px"; }      // touch targets (keeps install's display:none)
 
     box.append(el("h3", { textContent: "Flash MicroPython firmware" }), notice, el("p", {}, backupLabel), el("p", {}, baudLabel),
-        fwBox, methodLine, status, bar, error, log, bleLabel, blePin, buttons);
+        fwBox, methodLine, status, bar, error, log, bleLabel, blePin, buttons, runtimeBox);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
@@ -159,9 +173,10 @@ export function openFlasherDialog(host: FlasherHost): void {
 
     /** The whole click: verify firmware, pick port, flash. */
     async function onStart(): Promise<void> {
+        if (installing) return;
         running = true; cancelled = false;
         error.textContent = ""; install.style.display = "none"; bleLabel.style.display = "none"; blePin.textContent = ""; bar.value = 0;
-        start.disabled = true; close.textContent = "Cancel";
+        start.disabled = true; runtimeOnly.disabled = true; close.textContent = "Cancel";
         try {
             addLog("USB method: " + activeMethodName());
             const port = await host.choosePort();           // still inside the click's user activation
@@ -192,13 +207,15 @@ export function openFlasherDialog(host: FlasherHost): void {
             setStatus(err instanceof FlasherError && err.code === "cancelled" ? "Cancelled." : "Failed.");
             if (err instanceof FlasherError && err.code === "cancelled") error.textContent = "Cancelled. The board may have no firmware now: run the flasher again.";
         } finally {
-            running = false; start.disabled = !hasSerial; close.textContent = "Close";
+            running = false; start.disabled = !hasSerial; runtimeOnly.disabled = !hasSerial; close.textContent = "Close";
         }
     }
 
     start.addEventListener("click", () => void onStart());
     install.addEventListener("click", async () => {
-        install.disabled = true;
+        if (installing) return;
+        installing = true;
+        install.disabled = true; start.disabled = true; runtimeOnly.disabled = true; close.disabled = true;
         setStatus("Installing the runtime ...");
         try {
             await new Promise(r => setTimeout(r, 1500));      // let MicroPython finish its first boot (formats the file system)
@@ -209,10 +226,30 @@ export function openFlasherDialog(host: FlasherHost): void {
             error.textContent = "Runtime upload failed: " + ((e as Error).message || e) + "\nPress the button again or use Download in the editor.";
             setStatus("Failed.");
         } finally {
-            install.disabled = false;
+            installing = false;
+            install.disabled = false; start.disabled = !hasSerial; runtimeOnly.disabled = !hasSerial; close.disabled = false;
+        }
+    });
+    // runtime only: the host call comes first in the handler (the click's user activation is needed for a port chooser)
+    runtimeOnly.addEventListener("click", async () => {
+        if (installing || running) return;
+        installing = true;
+        error.textContent = ""; blePin.textContent = "";
+        install.disabled = true; start.disabled = true; runtimeOnly.disabled = true; close.disabled = true;
+        setStatus("Installing the runtime (about 20 seconds, keep the cable plugged in) ...");
+        try {
+            const r = await host.installRuntimeOnly(line => { setStatus("Installing the runtime: " + line.trim()); addLog(line); });
+            setStatus("Runtime installed; nothing was erased." + (r.backup ? ` Your own main.py was saved as ${r.backup}.` : "") + " Open or create a project and press Download.");
+        } catch (e) {
+            error.textContent = installFailureText(e, x => String((x as Error).message || x)) + "\nIf MicroPython does not answer, use Connect and flash.";
+            setStatus("Failed.");
+        } finally {
+            installing = false;
+            install.disabled = false; start.disabled = !hasSerial; runtimeOnly.disabled = !hasSerial; close.disabled = false;
         }
     });
     close.addEventListener("click", () => {
+        if (installing) return;
         if (running) { cancelled = true; setStatus("Cancelling ..."); return; }
         overlay.remove();
         dialogOpen = false;

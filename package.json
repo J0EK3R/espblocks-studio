@@ -1,6 +1,6 @@
 {
   "name": "makecode-esp32",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "private": true,
   "license": "MIT",
   "description": "Block editor (own PXT target) for ESP32 boards, runs MicroPython over Web Serial",
@@ -34,7 +34,7 @@
     "check:api": "node scripts/gen-python-api.js --check",
     "docs:api": "node scripts/gen-python-api.js",
     "test:runtime": "python -m pytest runtime/tests -q && sh runtime/tests/run_mp.sh",
-    "test:webserial": "node --test test/webserial/usbserial.test.js test/webserial/webserial.test.js test/webserial/ble.test.js test/webserial/secure.test.js test/webserial/espnow.test.js test/webserial/mqtt.test.js test/webserial/portreturn.test.js test/webserial/devices.test.js test/webserial/identity.test.js test/webserial/transport-state.test.js test/webserial/add-device.test.js",
+    "test:webserial": "node --test test/webserial/usbserial.test.js test/webserial/webserial.test.js test/webserial/ble.test.js test/webserial/secure.test.js test/webserial/espnow.test.js test/webserial/mqtt.test.js test/webserial/portreturn.test.js test/webserial/devices.test.js test/webserial/identity.test.js test/webserial/transport-state.test.js test/webserial/add-device.test.js test/webserial/runtime-only.test.js",
     "test:docs": "node --test test/docs/boards.test.js",
     "test:gitstore": "node --test test/gitstore/pure.test.js test/gitstore/service.test.js test/gitstore/repocards.test.js test/gitstore/delete.test.js",
     "test:conformance": "node --test test/conformance/run.test.js",

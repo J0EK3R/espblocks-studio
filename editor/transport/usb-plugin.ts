@@ -35,7 +35,7 @@ export interface UsbHost {
 /** The port answers, but there is no MicroPython on it (blank flash, another firmware, a radio stick): nothing was added. */
 export class NoMicroPythonError extends Error {
     constructor() {
-        super("No MicroPython found on this port. If the board is new or empty, install the runtime first (Flash / install runtime).");
+        super("No MicroPython found on this port. If the board is new or empty, flash MicroPython first (Flash firmware).");
         this.name = "NoMicroPythonError";
     }
 }

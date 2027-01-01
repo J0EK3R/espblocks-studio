@@ -99,6 +99,8 @@ async function startFlash(page) {
     await page.locator("#esp-flasher-start").click();
 }
 
+// ESP_SHOTS = directory for screenshots
+const shotOf = (page, name) => process.env.ESP_SHOTS ? page.screenshot({ path: path.join(process.env.ESP_SHOTS, name) }) : Promise.resolve();
 const calls = page => page.evaluate(() => window.__calls);
 // the runtime install streams every file through a real raw REPL in 256-byte chunks with short pauses: ~20 s when idle, so it
 // gets a long limit (the fake flash steps finish in well under a second); a hang still fails, just later
@@ -239,5 +241,56 @@ test("flasher: the real esptool-js bundle is served and loads as an ES module", 
         return [typeof m.ESPLoader, typeof m.Transport];
     });
     assert.deepEqual(names, ["function", "function"]);
+    await page.close();
+});
+
+test("flasher: Install runtime only works without any flash; user files stay, nothing is erased, the dialog is locked meanwhile", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-flash-rt-"));
+    fs.writeFileSync(path.join(root, "program.py"), "# MY PROGRAM\n");
+    fs.writeFileSync(path.join(root, "notes.txt"), "keep me");
+    fs.writeFileSync(path.join(root, "main.py"), "print('my own main')\n");
+    const proc = spawn(MICROPYTHON, ["-i"], { cwd: root });
+    const page = await openEditor(`window.__uploadRoot = ${JSON.stringify(root)};`);
+    await page.exposeFunction("__serialWrite", bytes => { proc.stdin.write(Buffer.from(bytes)); });
+    proc.stdout.on("data", d => page.evaluate(b => window.__rxPush && window.__rxPush(b), Array.from(d)).catch(() => { }));
+    await clickHeader(page, "#esp-flash-button");
+    assert.equal(await page.locator("#esp-flasher-install").isVisible(), false, "the post-flash button is still only there after a flash");
+    assert.match(await page.locator("#esp-flasher-runtime-note").textContent(), /MicroPython is already on the board/);
+    assert.equal(await page.locator("#esp-flasher-runtime-only").isEnabled(), true);
+    await shotOf(page, "250-flasher-1280.png");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#esp-flasher-runtime-box").scrollIntoViewIfNeeded();
+    await shotOf(page, "250-flasher-390.png");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no horizontal overflow at 390 px");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator("#esp-flasher-runtime-only").click();
+    await statusIs(page, /Installing the runtime/);
+    for (const id of ["#esp-flasher-runtime-only", "#esp-flasher-start", "#esp-flasher-close"]) assert.equal(await page.locator(id).isDisabled(), true, id + " is locked while it runs");
+    await statusIs(page, /Runtime installed; nothing was erased/, 180000);
+    const c = await calls(page);
+    assert.ok(!c.some(x => ["loader", "writeFlash", "readFlash", "transport"].includes(x[0])), "esptool was never used: " + JSON.stringify(c));
+    assert.ok(fs.existsSync(path.join(root, "lib/espbits/boot.py")));
+    assert.equal(fs.readFileSync(path.join(root, "program.py"), "utf8"), "# MY PROGRAM\n", "no hello program replaced the user's program");
+    assert.equal(fs.readFileSync(path.join(root, "notes.txt"), "utf8"), "keep me");
+    assert.equal(fs.readFileSync(path.join(root, "main_backup.py"), "utf8"), "print('my own main')\n", "a foreign main.py is saved first");
+    assert.equal(fs.readFileSync(path.join(root, "main.py"), "utf8"), "import espbits.boot as boot\nboot.run()\n");
+    assert.match(await page.locator("#esp-flasher-status").textContent(), /saved as \/main_backup\.py/);
+    assert.equal(await page.locator("#esp-flasher-runtime-only").isEnabled(), true);
+    assert.equal(await page.locator("#esp-flasher-close").isEnabled(), true);
+    assert.deepEqual(page.errors, []);
+    proc.kill();
+    await page.close();
+});
+
+test("flasher: Install runtime only without an answering board fails with a clear message and can be tried again", async () => {
+    const page = await openEditor();                    // no board process behind the fake port: nothing answers
+    await clickHeader(page, "#esp-flash-button");
+    await page.locator("#esp-flasher-runtime-only").click();
+    await page.waitForFunction(() => /The runtime was not installed/.test(document.querySelector("#esp-flasher-error").textContent), null, { timeout: 60000 });
+    assert.match(await page.locator("#esp-flasher-error").textContent(), /Check the cable and press the button again/);
+    assert.match(await page.locator("#esp-flasher-error").textContent(), /Nothing on the board was changed/);
+    assert.equal(await page.locator("#esp-flasher-status").textContent(), "Failed.");
+    assert.equal(await page.locator("#esp-flasher-runtime-only").isEnabled(), true, "another try is possible");
+    assert.equal(await page.locator("#esp-flasher-close").isEnabled(), true);
     await page.close();
 });

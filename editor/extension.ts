@@ -13,7 +13,9 @@
 import { PortReturn, PortWatch, countSameId, waitForPort } from "./usbserial/port-return";
 import { RUNTIME_BUNDLE } from "./runtime-bundle.generated";
 import { RawRepl } from "./webserial/rawrepl";
-import { Uploader } from "./webserial/uploader";
+import { RawReplFileStore, readBoardId, readBoardInfo } from "./upload/filestore";
+import { boardOfTitle, titleOfBoard } from "./devices/board-titles";
+import { RuntimeInstallError, Uploader } from "./webserial/uploader";
 import { SerialTransport, SerialPortLike } from "./webserial/transport";
 import { lintPython } from "./webserial/lint";
 import { ConsolePanel } from "./console";
@@ -49,7 +51,7 @@ import { BoardMismatchError } from "./devices/identity";
 import { installDeviceChip } from "./devices/device-chip";
 import { installHomeStrip } from "./devices/home-strip";
 import { StateEnv } from "./devices/transport-state";
-import { AddDeps, AddKind, addDevice } from "./devices/add-device";
+import { AddDeps, AddKind, addDevice, installRuntimeOnly, recordInstalledRuntime } from "./devices/add-device";
 import { DevicesHost, boardMismatch, openDevicesPanel, openUploadDialog, summaryText } from "./devices/devices-ui";
 
 /** USB vendor id of the WCH CH340/CH9102 USB-serial chips (iot:bit, Matrix-bit). */
@@ -399,6 +401,59 @@ async function installRuntimeNow(opts: { enableBle?: boolean } = {}): Promise<{ 
     return ble ? { blePin: ble.pin } : {};
 }
 
+/**
+ * Installs ONLY the runtime (task 250): /lib/espbits, the /main.py launcher and - when there is none yet - an empty /program.py.
+ * Nothing is erased, no program is uploaded, every other file stays; a foreign /main.py is first copied to /main_backup.py
+ * (Uploader.installRuntimeKeepingFiles). Used by Add device ("Install runtime") and by the flasher's runtime-only button, so both
+ * share one implementation. A failure is a RuntimeInstallError that says whether anything had been written.
+ *
+ * `portKey` selects the board's known port without a chooser when it is plugged in (else the browser's chooser is the FIRST await,
+ * so the tap's user activation still counts); `expectedId` makes the board's own id be checked before anything is written. The
+ * board is restarted so the runtime starts; the port is closed again unless the editor's console already held it. The list entry
+ * gets the new runtime version. Guarded by `busy` (no second install, no Download meanwhile).
+ */
+async function installRuntimeKeepingFiles(opts: { portKey?: string; expectedId?: string; board?: string; log: (line: string) => void }): Promise<{ backup: string | null }> {
+    if (busy || activeConn) throw new Error("Another connection is open: close it or wait for the upload.");
+    busy = true;
+    const wasOpen = transport !== null && (!opts.portKey || usbKey === opts.portKey);
+    let up: Uploader | null = null;
+    try {
+        const t = await connect(opts.portKey);
+        const repl = new RawRepl(t);
+        up = new Uploader(new RawReplFileStore(repl), uploadRoot(), opts.log);
+        const mine = up;
+        let backup: string | null = null;
+        let info: Awaited<ReturnType<typeof readBoardInfo>> = null;
+        let id: string | null = null;
+        await up.session(async () => {
+            id = await readBoardId(repl);
+            // a board that was picked from the list must prove which one it is: an unreadable id is refused, too (nothing written yet)
+            if (opts.expectedId && !id) throw new BoardMismatchError("The board's id could not be read, so it cannot be checked against the list: nothing was written. Check the cable and try again.");
+            if (opts.expectedId && id !== opts.expectedId) throw new BoardMismatchError("This cable leads to another board than the one in the list: nothing was written.");
+            backup = (await mine.installRuntimeKeepingFiles(RUNTIME_BUNDLE, opts.board || selectedBoard())).backup;
+            info = await readBoardInfo(repl, uploadRoot());
+        });
+        // every file is on the board and verified (VERSION was written last): what fails from here on is not an "incomplete" install
+        recordInstalledRuntime(devices, { id: id || "", info, version: RUNTIME_BUNDLE.version, portKey: usbKey || null });
+        repl.detach();
+        t.setDataHandler(d => consolePanel?.appendBytes(d));
+        try {
+            await repl.softReset();                              // boot.py / main.py start the runtime
+        } catch (e) {
+            throw new RuntimeInstallError(String((e as Error)?.message || e), true, true);
+        }
+        if (!wasOpen) await disconnectUsb();
+        return { backup };
+    } catch (e) {
+        if (!wasOpen) await disconnectUsb().catch(() => { /* the port is gone: nothing to close */ });
+        // tell "nothing was changed" from "stopped half way" (a board mismatch or a failed connect never wrote anything)
+        if (e instanceof BoardMismatchError || e instanceof RuntimeInstallError) throw e;
+        throw new RuntimeInstallError(String((e as Error)?.message || e), !!up?.hasWritten);
+    } finally {
+        busy = false;
+    }
+}
+
 /** Generates PIN, salt and the /ble.json text for a board. */
 async function newBleConfig(board: string): Promise<{ pin: string; json: string }> {
     const pin = randomPin();
@@ -502,7 +557,8 @@ const wifiHost: WifiHost = {
 
 /** What the flasher dialog may ask of the editor. */
 const flasherHost: FlasherHost = {
-    choosePort, disconnect: disconnectAll, installRuntime: installRuntimeNow, boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
+    choosePort, disconnect: disconnectAll, installRuntime: installRuntimeNow,
+    installRuntimeOnly: log => installRuntimeKeepingFiles({ log }), boardHasBle: () => boardHasBle(selectedBoard()), openBluetooth: () => openBluetoothDialog(bleHost)
 };
 
 /** Adds a button to the header bar (editor/header-bar.ts places it; it never covers PXT's own controls). */
@@ -775,7 +831,13 @@ const addDeps: AddDeps = {
     busy: () => busy || !!activeConn,
     runtimeVersion: RUNTIME_BUNDLE.version,
     editorBoard: boardTitle,
-    explain: explainBleError
+    explain: explainBleError,
+    installRuntime: (deviceId, log) => {
+        const d = devices.get(deviceId);
+        if (!d) return Promise.reject(new Error("This board is not in the list any more."));
+        const portKey = d.transports.usb?.data?.portKey;
+        return installRuntimeKeepingFiles({ portKey: portKey ? String(portKey) : undefined, expectedId: d.id, board: boardOfTitle(d.boardTitle) || undefined, log });
+    }
 };
 
 /** What the Devices panel may ask of the editor. */
@@ -802,6 +864,7 @@ const devicesHost: DevicesHost = {
     editorBoard: boardTitle,
     explain: explainBleError,
     addDevice: kind => addDevice(kind, addDeps),
+    installRuntime: (deviceId, log) => installRuntimeOnly(deviceId, addDeps, log),
     addAvailability: addAvailability,
     openFlasher: () => openFlasherDialog(flasherHost)
 };

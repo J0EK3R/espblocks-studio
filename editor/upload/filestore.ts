@@ -17,6 +17,8 @@ export interface FileStore {
     readText(path: string): Promise<string | null>;
     /** Writes text unless the board already has exactly this content. Returns true when written. */
     putText(path: string, text: string): Promise<boolean>;
+    /** True when the path exists (also when its content cannot be read as text); optional, USB only. */
+    exists?(path: string): Promise<boolean>;
     /** Deletes a file (USB only); optional. */
     remove?(path: string): Promise<void>;
     /** Ends a successful upload (USB: leave the raw REPL; Bluetooth: board restarts). */
@@ -124,6 +126,11 @@ export class RawReplFileStore implements FileStore {
         const bytes = enc.encode(text);
         await this.repl.writeFile(path, bytes, await sha256Hex(bytes));
         return true;
+    }
+
+    async exists(path: string): Promise<boolean> {
+        const r = await this.repl.exec(`import os,sys\ntry:\n    os.stat(${JSON.stringify(path)})\n    sys.stdout.write("1")\nexcept OSError:\n    sys.stdout.write("0")`);
+        return r.stdout.trim() === "1";
     }
 
     async remove(path: string): Promise<void> {

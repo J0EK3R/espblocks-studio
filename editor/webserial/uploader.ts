@@ -26,6 +26,28 @@ export function programHeader(board: string): string {
     return `from espbits.api import *\nuse_board(${JSON.stringify(board)})\n`;
 }
 
+/** True for the launcher this editor writes (any version: it only imports espbits.boot and calls run()). */
+export function isLauncher(text: string): boolean {
+    const lines = text.split("\n").map(l => l.replace(/#.*$/, "").trim()).filter(l => l);
+    return lines.length >= 1 && lines.length <= 3 && lines.some(l => /^import\s+espbits\.boot(\s+as\s+\w+)?$|^from\s+espbits\s+import\s+boot/.test(l)) && lines.some(l => /^\w+\.run\(\)$/.test(l));
+}
+
+/** True for a main.py that does nothing (empty or only comments / blank lines): nothing of the user's to keep. */
+export function isEmptyMain(text: string): boolean {
+    return text.split("\n").every(l => l.trim() === "" || l.trim().startsWith("#"));
+}
+
+/**
+ * A runtime install that stopped: `writing` tells whether anything on the board was changed before it failed; `complete` that all
+ * files had been written and verified (only the restart failed).
+ */
+export class RuntimeInstallError extends Error {
+    constructor(message: string, public readonly writing: boolean, public readonly complete = false) {
+        super(message);
+        this.name = "RuntimeInstallError";
+    }
+}
+
 /** Progress callback text for the UI. */
 export type Log = (message: string) => void;
 
@@ -44,6 +66,8 @@ export const MQTT_CONFIG_PATH = "/mqtt.json";
  */
 export class Uploader {
     private store: FileStore;
+    /** True once this uploader changed anything on the board (tells "nothing was changed" from "the runtime is incomplete"). */
+    hasWritten = false;
 
     constructor(target: RawRepl | FileStore, private root = "", private log: Log = () => { }) {
         this.store = target instanceof RawRepl ? new RawReplFileStore(target) : target;
@@ -51,19 +75,23 @@ export class Uploader {
 
     /**
      * Installs the runtime when the board has another version. Returns true if files were written.
+     * `beforeVersion` runs after all runtime files and before VERSION, which stays the LAST write: an interrupted install never
+     * looks current and is offered again.
      */
-    async installRuntime(bundle: RuntimeBundle): Promise<boolean> {
+    async installRuntime(bundle: RuntimeBundle, beforeVersion?: () => Promise<void>): Promise<boolean> {
         const lib = this.root + "/lib/espbits";
         if ((await this.store.readText(lib + "/VERSION")) === bundle.version) {
             this.log("runtime is up to date");
             return false;
         }
         this.log("installing runtime library ...");
+        this.hasWritten = true;
         await this.store.mkdirs(lib + "/boards");
         for (const rel of Object.keys(bundle.files)) {
             this.log(`  ${rel}`);
             await this.store.putText(`${lib}/${rel}`, bundle.files[rel]);
         }
+        if (beforeVersion) await beforeVersion();
         // VERSION last: an interrupted transfer is repeated on the next upload
         await this.store.putText(lib + "/VERSION", bundle.version);
         return true;
@@ -78,10 +106,40 @@ export class Uploader {
 
     /** Makes sure the board can boot into the runtime: /main.py, and an empty program when there is none yet. */
     async installBootstrap(board: string): Promise<void> {
+        this.hasWritten = true;
         await this.store.putText(this.root + "/main.py", MAIN_PY);
         if ((await this.store.readText(this.root + "/program.py")) === null) {
             await this.store.putText(this.root + "/program.py", programHeader(board) + "pass\n");
         }
+    }
+
+    /**
+     * Runtime-only install (no flash, no program): makes the runtime bootable and keeps everything the user has. Order: back up a
+     * foreign /main.py (nothing is written when that fails), runtime files, launcher, an empty /program.py when there is none, and
+     * VERSION last. Returns the backup path of a foreign /main.py or null. The normal upload() does NOT do this: it overwrites /main.py.
+     */
+    async installRuntimeKeepingFiles(bundle: RuntimeBundle, board: string): Promise<{ backup: string | null }> {
+        const backup = await this.backupForeignMain();
+        const bootable = async () => { await this.installBootstrap(board); };
+        if (!(await this.installRuntime(bundle, bootable))) await bootable();
+        return { backup };
+    }
+
+    /** Copies a /main.py that is neither our launcher nor empty to a free /main_backup[N].py (verified). Returns the path or null. */
+    private async backupForeignMain(): Promise<string | null> {
+        const path = this.root + "/main.py";
+        const exists = this.store.exists ? await this.store.exists(path) : (await this.store.readText(path)) !== null;
+        if (!exists) return null;
+        const text = await this.store.readText(path);
+        if (text === null) throw new Error("/main.py exists but cannot be read, so it cannot be backed up");
+        if (isLauncher(text) || isEmptyMain(text)) return null;
+        let name = "/main_backup.py";
+        for (let n = 2; this.store.exists ? await this.store.exists(this.root + name) : (await this.store.readText(this.root + name)) !== null; n++) name = `/main_backup${n}.py`;
+        this.log(`keeping your main.py as ${name}`);
+        this.hasWritten = true;
+        await this.store.putText(this.root + name, text);
+        if ((await this.store.readText(this.root + name)) !== text) throw new Error(`the backup ${name} could not be verified`);
+        return name;
     }
 
     /** Writes /ble.json (enables Bluetooth upload; USB only, the board refuses it over Bluetooth). */

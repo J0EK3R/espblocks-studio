@@ -52,6 +52,10 @@ ESP32-S2 (Web-bit V2). Not supported: CP210x and FTDI boards.
    Fox:bit: the board has a CH340 USB serial chip (the port is usually called "USB-SERIAL CH340") and 4 MB of flash (the standard image fits as it is;
    if automatic reset into the bootloader fails, hold button A while you press RESET, then press **Connect and flash**).
 
+**MicroPython is already on the board?** Then skip the flash (it erases everything): press **Add device > USB cable**; a board without
+the runtime offers **Install runtime**, which writes only the runtime and keeps your files. The flasher dialog has the same as
+**Install runtime only (no flash)**.
+
 You can use your own firmware instead: choose a `.bin` file (written at 0x1000, the ESP32 layout); it is only checked
 for a plausible size and the ESP image header, not against a hash.
 

@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { addDevice, isChooserCancel } = require("../../built/editor/devices/add-device");
+const { addDevice, isChooserCancel, runtimeAction, installRuntimeOnly, installFailureText, recordInstalledRuntime } = require("../../built/editor/devices/add-device");
 const { DeviceStore } = require("../../built/editor/devices/device-store");
 const { parseBoardInfo, readBoardInfo } = require("../../built/editor/upload/filestore");
 const { usbPlugin, NoMicroPythonError } = require("../../built/editor/transport/usb-plugin");
@@ -35,7 +35,8 @@ function rig(over = {}) {
         setup: kind => calls.setup.push(kind),
         busy: () => !!over.busy,
         editorBoard: () => over.editor ?? "Fox:bit",
-        explain: e => "explained: " + (e.message || e)
+        explain: e => "explained: " + (e.message || e),
+        installRuntime: async (id, log) => { calls.install = (calls.install || []).concat(id); log("  boot.py"); if (over.install) await over.install(id); }
     };
     return deps;
 }
@@ -269,4 +270,107 @@ test("Bluetooth probe: the chooser cancel is passed on", async () => {
         const plugin = blePlugin({ pins: new PinStore(memoryStorage()), devices: new DeviceStore(memoryStorage()) });
         await assert.rejects(plugin.probe({ nav: { bluetooth: f.bluetooth } }), e => isChooserCancel(e));
     } finally { f.state.dispose(); }
+});
+
+// ---- task 250: install the runtime only -------------------------------------------------------------------------------
+
+test("runtimeAction: no MicroPython -> flash; no runtime -> install; another runtime -> replace; the editor's runtime -> current", () => {
+    assert.equal(runtimeAction(false, "", RT), "flash");
+    assert.equal(runtimeAction(false, RT, RT), "flash", "no answer wins over a stale version");
+    assert.equal(runtimeAction(true, "", RT), "install");
+    assert.equal(runtimeAction(true, "deadbeef", RT), "replace");
+    assert.equal(runtimeAction(true, RT, RT), "current");
+});
+
+test("Add over USB: the result offers install / update / nothing according to the runtime, and the flash only when there is none", async () => {
+    const none = await addDevice("usb", rig({ probe: () => ({ id: A, boardTitle: "", fw: "", data: { portKey: "p#0" } }) }));
+    assert.equal(none.offerRuntime, "install");
+    assert.equal(none.offerFlash, true);
+    const old = await addDevice("usb", rig({ probe: () => ({ id: A, boardTitle: "Fox:bit", fw: "deadbeef", data: { portKey: "p#0" } }) }));
+    assert.equal(old.offerRuntime, "replace");
+    assert.match(old.message, /different runtime than this studio/);
+    assert.match(old.message, /reload it first/);
+    assert.doesNotMatch(old.message, /\bolder\b|Update runtime/, "a hash has no order");
+    assert.equal(old.offerFlash, false);
+    const cur = await addDevice("usb", rig());
+    assert.equal(cur.offerRuntime, undefined);
+    const ble = await addDevice("ble", rig({ probe: () => ({ id: A, bleName: "ESPBlocks-1A2B", boardTitle: "", fw: "" }) }));
+    assert.equal(ble.offerRuntime, undefined, "Bluetooth cannot install a runtime");
+    // MicroPython does not answer: the flasher is the only offer
+    const noMp = Object.assign(new Error("no mp"), { name: "NoMicroPythonError" });
+    const r = await addDevice("usb", rig({ probe: () => { throw noMp; } }));
+    assert.equal(r.status, "failed");
+    assert.equal(r.offerFlash, true);
+    assert.equal(r.offerRuntime, undefined);
+});
+
+test("installRuntimeOnly: success names the board and says what comes next; the busy guard, a failure and a cancelled chooser keep the offer", async () => {
+    const d = rig();
+    d.store.observe({ transport: "usb", id: A, boardTitle: "Fox:bit", fw: "", data: { portKey: "p#0" } });
+    const lines = [];
+    const ok = await installRuntimeOnly(A, d, l => lines.push(l));
+    assert.equal(ok.status, "updated");
+    assert.match(ok.message, /Runtime installed on "ESPBlocks-E5F6"/);
+    assert.match(ok.message, /files on the board were kept/);
+    assert.match(ok.message, /open or create a project and press Download/i);
+    assert.deepEqual(d.calls.install, [A]);
+    assert.deepEqual(lines, ["  boot.py"]);
+
+    const busy = await installRuntimeOnly(A, rig({ busy: true }), () => { });
+    assert.equal(busy.status, "nothing");
+    assert.equal(busy.offerRuntime, "install");
+
+    const failed = await installRuntimeOnly(A, rig({ install: () => { throw new Error("device lost"); } }), () => { });
+    assert.equal(failed.status, "failed");
+    assert.match(failed.message, /explained: device lost/);
+    assert.match(failed.message, /Check the cable and press the button again/);
+    assert.equal(failed.offerRuntime, "install", "another try is possible");
+    assert.match(failed.message, /Nothing on the board was changed/, "no write had started");
+    assert.doesNotMatch(failed.message, /not touched/);
+
+    const cancelled = await installRuntimeOnly(A, rig({ install: () => { throw Object.assign(new Error("No device selected."), { name: "NotFoundError" }); } }), () => { });
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.offerRuntime, "install");
+});
+
+test("installFailureText: before the first write nothing was changed; afterwards the runtime is incomplete and the own files are kept", () => {
+    const explain = e => e.message;
+    const before = installFailureText(new Error("timeout"), explain);
+    assert.match(before, /^The runtime was not installed: timeout\. Nothing on the board was changed\./);
+    const after = installFailureText(Object.assign(new Error("port lost."), { writing: true }), explain);
+    assert.match(after, /^The runtime install was interrupted: port lost\. The runtime on the board is incomplete, your own files are kept\./);
+    assert.match(after, /press the button again to finish it/);
+    assert.doesNotMatch(after, /not touched|Nothing on the board was changed/);
+});
+
+test("installRuntimeOnly names a saved main.py in the success message", async () => {
+    const d = rig({ install: () => { } });
+    d.store.observe({ transport: "usb", id: A, boardTitle: "Fox:bit", fw: "", data: { portKey: "p#0" } });
+    d.installRuntime = async () => ({ backup: "/main_backup2.py" });
+    const r = await installRuntimeOnly(A, d, () => { });
+    assert.match(r.message, /Your own main\.py was saved as \/main_backup2\.py\./);
+});
+
+test("installFailureText: a restart that failed after a complete install says installed + press Reset, and offers no second install", async () => {
+    const explain = e => e.message;
+    const t = installFailureText(Object.assign(new Error("write failed"), { writing: true, complete: true }), explain);
+    assert.match(t, /^The runtime is installed, but the board did not restart: write failed\. Press Reset on the board/);
+    assert.doesNotMatch(t, /interrupted|incomplete/);
+    const d = rig({ install: () => { throw Object.assign(new Error("write failed"), { writing: true, complete: true }); } });
+    const r = await installRuntimeOnly(A, d, () => { });
+    assert.equal(r.status, "failed");
+    assert.equal(r.offerRuntime, undefined);
+    assert.match(r.message, /The runtime is installed/);
+});
+
+test("recordInstalledRuntime: the list entry gets the version just written, also when the board info could not be read back", () => {
+    const store = new DeviceStore(memoryStorage());
+    store.observe({ transport: "usb", id: A, boardTitle: "Fox:bit", fw: "", data: { portKey: "p#0" } });
+    recordInstalledRuntime(store, { id: A, info: null, version: RT, portKey: "p#0" });
+    assert.equal(store.get(A).fw, RT);
+    assert.equal(store.get(A).boardTitle, "Fox:bit", "an existing board type is kept");
+    recordInstalledRuntime(store, { id: A, info: { id: A, board: "foxbit" }, version: "abc", portKey: null });
+    assert.equal(store.get(A).fw, "abc");
+    recordInstalledRuntime(store, { id: "", info: null, version: "zzz", portKey: null });
+    assert.equal(store.list().length, 1, "without any id nothing is recorded");
 });

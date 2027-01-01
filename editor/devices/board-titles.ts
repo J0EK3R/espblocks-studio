@@ -8,3 +8,8 @@ export const BOARD_TITLES: { [board: string]: string } = { iotbit: "iot:bit", ma
 export function titleOfBoard(board: string | undefined | null): string {
     return (board && BOARD_TITLES[board]) || "";
 }
+
+/** The board table name of a shown name ("Fox:bit" -> "foxbit"); "" when unknown. */
+export function boardOfTitle(title: string | undefined | null): string {
+    return Object.keys(BOARD_TITLES).find(b => BOARD_TITLES[b] === title) || "";
+}

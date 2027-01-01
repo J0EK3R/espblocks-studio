@@ -42,7 +42,7 @@ async function home(width, storage = STORAGE, extra = {}) {
     page.errors = [];
     page.on("pageerror", e => { if (!/reading 'config'/.test(e.message)) page.errors.push(e.message); });
     await page.addInitScript(s => { if (!sessionStorage.getItem("seeded")) { for (const k in s) localStorage.setItem(k, s[k]); sessionStorage.setItem("seeded", "1"); } }, storage);
-    if (extra.dark) await page.addInitScript(() => localStorage.setItem("espblocks", JSON.stringify({ espblocks: "pxt-high-contrast" })));
+    if (extra.dark) await page.addInitScript(() => localStorage.setItem("espblocks/user-pref:colorThemeIds", JSON.stringify({ espblocks: "pxt-high-contrast" })));
     await page.goto(baseUrl + "/index.html", { waitUntil: "networkidle" });
     await page.waitForSelector(".newprojectcard", { timeout: 30000 });
     return page;
@@ -184,3 +184,40 @@ test("with a target the header bar offers the chip (control of the test above: t
     assert.match(await page.locator("#esp-target-chip").textContent(), /Desk 3/);
     await page.close();
 });
+
+/**
+ * Task 249b: the gap between the My devices strip and the first control of "My Projects" (Search). PXT reserves the header
+ * height as padding of the home tab and the strip adds it to its margin as well: the space used to be counted twice (~110 px).
+ * Measured between attached elements after the layout has settled (waitForFunction, no sleeps).
+ */
+const gapOf = page => page.evaluate(() => {
+    const s = document.getElementById("esp-home-strip"), b = document.querySelector(".home-search-btn"), m = document.getElementById("mainmenu");
+    if (!s || !b || !m) return null;
+    return { gap: Math.round(b.getBoundingClientRect().top - s.getBoundingClientRect().bottom), stripTop: Math.round(s.getBoundingClientRect().top), menuBottom: Math.round(m.getBoundingClientRect().bottom) };
+});
+
+for (const width of [390, 768, 1280]) {
+    for (const dark of [false, true]) {
+        for (const [label, storage] of [["with devices", STORAGE], ["empty list", {}]]) {
+            test(`home: the gap below the My devices strip is small at ${width} px, ${dark ? "high contrast" : "default"} theme, ${label}`, async () => {
+                const page = await home(width, storage, { dark });
+                try {
+                    await page.waitForSelector("#esp-home-strip .esp-home-device, #esp-home-empty", { state: "attached" });
+                    assert.equal(await page.evaluate(() => document.body.classList.contains("high-contrast")), dark, "the theme is really switched");
+                    // wait until the layout is settled: the gap exists and is no longer the doubled header height
+                    await page.waitForFunction(() => {
+                        const s = document.getElementById("esp-home-strip"), b = document.querySelector(".home-search-btn");
+                        return !!s && !!b && b.getBoundingClientRect().top - s.getBoundingClientRect().bottom < 60;
+                    }, null, { timeout: 15000 }).catch(() => { });
+                    const m = await gapOf(page);
+                    assert.ok(m, "strip, Search button and header are attached");
+                    await shot(page, `249b-${dark ? "hc" : "default"}-${label.replace(" ", "-")}-${width}.png`);
+                    assert.ok(m.gap >= 12 && m.gap <= 24, `gap ${m.gap} px`);
+                    assert.ok(m.stripTop >= m.menuBottom, `strip (${m.stripTop}) is not under the header (${m.menuBottom})`);
+                    assert.ok(await noOverflow(page));
+                    assert.deepEqual(page.errors, []);
+                } finally { await page.close(); }
+            });
+        }
+    }
+}

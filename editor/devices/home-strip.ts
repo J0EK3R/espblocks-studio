@@ -11,6 +11,21 @@ import { DevicesHost, openAddChooser } from "./devices-ui";
 import { badgeRow, injectBadgeStyle } from "./transport-badges";
 import { deviceBadges } from "./transport-state";
 
+/**
+ * PXT pads the top of the home tab by the header height (`padding-top: calc(menu height + 2rem) !important`) so the first
+ * content clears the fixed header. The strip already adds the header height to its own margin, so with the strip the space
+ * would be counted twice (about 100 px of nothing). While the strip is there, the tab's padding is dropped: the strip clears
+ * the header itself and the "My Projects" row follows at its own 16 px. Without the strip nothing changes.
+ */
+const GAP_CSS = "#esp-home-strip ~ .tabsegment { padding-top: 0 !important; }";
+
+/** Adds the gap rule once. */
+function injectGapStyle(): void {
+    if (document.getElementById("esp-home-gap-style")) return;
+    const style = Object.assign(document.createElement("style"), { id: "esp-home-gap-style", textContent: GAP_CSS });
+    document.head.appendChild(style);
+}
+
 /** How many device cards the strip shows. */
 const MAX_CARDS = 4;
 
@@ -68,6 +83,7 @@ function build(host: DevicesHost): HTMLElement {
 /** Keeps the strip in sync with the home page and the device list. */
 export function installHomeStrip(host: DevicesHost): void {
     injectBadgeStyle();
+    injectGapStyle();
     let pending = false;
     const sync = () => {
         pending = false;

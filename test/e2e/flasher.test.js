@@ -100,7 +100,9 @@ async function startFlash(page) {
 }
 
 const calls = page => page.evaluate(() => window.__calls);
-const statusIs = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.querySelector("#esp-flasher-status").textContent), re.source, { timeout: 30000 });
+// the runtime install streams every file through a real raw REPL in 256-byte chunks with short pauses: ~20 s when idle, so it
+// gets a long limit (the fake flash steps finish in well under a second); a hang still fails, just later
+const statusIs = (page, re, timeout = 30000) => page.waitForFunction(r => new RegExp(r).test(document.querySelector("#esp-flasher-status").textContent), re.source, { timeout });
 
 test("flasher happy path: writes the pinned image at 0x1000, resets, then installs the runtime", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-flash-"));
@@ -119,7 +121,7 @@ test("flasher happy path: writes the pinned image at 0x1000, resets, then instal
     assert.match(await page.locator("#esp-flasher-log").textContent(), /matches the pinned value/);
 
     await page.locator("#esp-flasher-install").click();
-    await statusIs(page, /Runtime installed/);
+    await statusIs(page, /Runtime installed/, 180000);
     assert.ok(fs.existsSync(path.join(root, "lib/espbits/boot.py")));
     assert.match(fs.readFileSync(path.join(root, "program.py"), "utf8"), /show_string\("Hello"\)/);
     assert.deepEqual(page.errors, []);

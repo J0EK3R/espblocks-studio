@@ -405,6 +405,9 @@ for (const hc of [false, true]) {
             const a = await createProject(page, "Untitled", "ONE");
             const b = await createProject(page, long, "TWO");
             const tag = `${hc ? "hc" : "default"}-${width}x${height}`;
+            // a hovered card scales its buttons (1.1x, 0.1 s): park the mouse in a corner and let that transition end first
+            await page.mouse.move(0, 0);
+            await page.waitForFunction(() => Array.from(document.querySelectorAll(".esp-card-actions")).every(e => getComputedStyle(e).transform === "none"));
             await shot(page, `home-${tag}`);
             for (const id of [a, b]) {
                 const info = await page.evaluate(id => {

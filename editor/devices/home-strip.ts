@@ -2,11 +2,12 @@
 //
 // PXT renders the home page with React, so the strip is DOM decoration like project-cards.ts: a MutationObserver puts one
 // `#esp-home-strip` at the top of the home dialog while the home page is shown (the "New Project" card exists) and removes it
-// elsewhere. It shows up to four compact device cards (photo, name, state, badges) and an "All devices" button. Without any
-// device it is not shown at all (no empty box on a fresh install).
+// elsewhere. It shows up to four compact device cards (photo, name, state, badges), an "Add device" button (task 249, the same
+// chooser as in the Devices dialog) and an "All devices" button. Without any device it stays as a compact box (title, one line
+// of text, "Add device") so a fresh install can add its first board right on the home page.
 
 import { boardPhoto } from "./board-art";
-import { DevicesHost } from "./devices-ui";
+import { DevicesHost, openAddChooser } from "./devices-ui";
 import { badgeRow, injectBadgeStyle } from "./transport-badges";
 import { deviceBadges } from "./transport-state";
 
@@ -23,15 +24,34 @@ function build(host: DevicesHost): HTMLElement {
     const top = Math.round(document.getElementById("mainmenu")?.getBoundingClientRect().bottom || 0);
     strip.style.cssText = `margin:${top + 12}px 16px 0;padding:10px 12px;background:#fff;border:1px solid #cfd8d8;border-radius:10px;color:#1b2a2a;font:14px/1.4 sans-serif`;
     const head = document.createElement("div");
-    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px";
+    head.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px";
     const title = Object.assign(document.createElement("strong"), { textContent: "My devices" });
-    const all = Object.assign(document.createElement("button"), { id: "esp-home-all", type: "button", textContent: "All devices" });
-    all.style.cssText = "padding:6px 12px;min-height:36px;border:0;border-radius:4px;background:#37474f;color:#fff;font:bold 13px sans-serif;cursor:pointer";
-    all.addEventListener("click", () => host.openPanel());
-    head.append(title, all);
+    const list = host.store.list();
+    const btnCss = "padding:6px 12px;min-height:44px;border:0;border-radius:4px;color:#fff;font:bold 14px sans-serif;cursor:pointer";
+    // the tap goes straight to the chooser: its browser dialogs (USB, Bluetooth) need the user activation of this click
+    const add = Object.assign(document.createElement("button"), { id: "esp-home-add", type: "button", textContent: "Add device", title: "Add a board by USB, Bluetooth, WiFi or Radio without uploading a program" });
+    add.style.cssText = btnCss + ";background:#c0561a";
+    add.addEventListener("click", () => openAddChooser(host));
+    const buttons = document.createElement("div");
+    buttons.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+    buttons.append(add);
+    if (list.length > 0) {
+        const all = Object.assign(document.createElement("button"), { id: "esp-home-all", type: "button", textContent: "All devices" });
+        all.style.cssText = btnCss + ";background:#37474f";
+        all.addEventListener("click", () => host.openPanel());
+        buttons.append(all);
+    }
+    head.append(title, buttons);
+    if (list.length === 0) {
+        // compact empty state: one short line, no photos
+        const hint = Object.assign(document.createElement("div"), { id: "esp-home-empty", textContent: "No boards yet. Add your first one to see it here." });
+        hint.style.cssText = "margin:4px 0 0;color:#37474f";
+        strip.append(head, hint);
+        return strip;
+    }
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:10px;overflow-x:auto;padding-bottom:2px";
-    for (const d of host.store.list().slice(0, MAX_CARDS)) {
+    row.style.cssText = "display:flex;gap:10px;overflow-x:auto;padding:8px 0 2px";
+    for (const d of list.slice(0, MAX_CARDS)) {
         const card = document.createElement("div");
         card.className = "esp-home-device";
         card.dataset.deviceId = d.id;
@@ -54,7 +74,7 @@ export function installHomeStrip(host: DevicesHost): void {
         // the strip is the first thing of the home dialog, above the "My Projects" heading
         const home = document.querySelector(".newprojectcard") ? document.querySelector(".projectsdialog") : null;
         const old = document.getElementById("esp-home-strip");
-        if (!home || host.store.list().length === 0) { old?.remove(); return; }
+        if (!home) { old?.remove(); return; }
         const fresh = build(host);
         // nothing changed since the last pass (the page mutates a lot): keep the strip, do not touch the DOM
         fresh.dataset.sig = fresh.textContent! + [...fresh.querySelectorAll<HTMLElement>(".esp-badge")].map(b => b.dataset.state).join();

@@ -59,19 +59,25 @@ const shot = (page, name) => SHOTS ? page.screenshot({ path: path.join(SHOTS, na
 /** True when nothing of the page is wider than the window. */
 const noOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-test("home strip shows the devices with photo and badges; no strip without devices", async () => {
+test("home strip shows the devices with photo and badges and the Add device button; compact strip without devices", async () => {
     const page = await home(1280);
     await page.waitForSelector("#esp-home-strip");
     assert.equal(await page.locator(".esp-home-device").count(), 4);
     assert.ok(await page.locator("#esp-home-strip img").first().evaluate(i => i.complete && i.naturalWidth > 0), "board photo loads");
     assert.equal(await page.locator("#esp-home-strip .esp-badge").first().isVisible(), true);
     await shot(page, "home-strip-1280.png");
+    assert.equal(await page.locator("#esp-home-add").textContent(), "Add device");
     await page.locator("#esp-home-all").click();
     await page.waitForSelector("#esp-dev-panel");
     assert.deepEqual(page.errors, []);
     await page.close();
+    // without devices the strip stays: a short line and the Add device button, no cards, no "All devices"
     const empty = await home(1280, {});
-    assert.equal(await empty.locator("#esp-home-strip").count(), 0);
+    await empty.waitForSelector("#esp-home-strip");
+    assert.equal(await empty.locator("#esp-home-add").count(), 1);
+    assert.equal(await empty.locator("#esp-home-empty").count(), 1);
+    assert.equal(await empty.locator(".esp-home-device").count(), 0);
+    assert.equal(await empty.locator("#esp-home-all").count(), 0);
     await empty.close();
 });
 

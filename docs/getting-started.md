@@ -13,7 +13,7 @@
 Close everything else that may use the serial port first (Arduino IDE, serial monitors, other ESPBlocks tabs): a port
 can only be opened by one program.
 
-To put a board in the **Devices** list without uploading anything, use **Devices > Add device** (USB, Bluetooth, WiFi or Radio; see
+To put a board in the **Devices** list without uploading anything, use **Add device** on the home page or in **Devices** (USB, Bluetooth, WiFi or Radio; see
 `devices.md`, Adding a board).
 
 ## Android (tablet or phone)

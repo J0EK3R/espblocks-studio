@@ -202,8 +202,12 @@ export function openDevicesPanel(host: DevicesHost): void {
     void doRefresh();
 }
 
-/** Opens the "Add device" chooser (one at a time): four big buttons; the result stays visible until the user closes it. */
-function openAddChooser(host: DevicesHost, devicesNote: HTMLElement, closeDevices: () => void): void {
+/**
+ * Opens the "Add device" chooser (one at a time): four big buttons; the result stays visible until the user closes it.
+ * Used by the Devices panel (which passes its note line and a close callback) and by the home strip (task 249, no project and
+ * no Devices panel open: both parameters are left out). It needs nothing of an open project.
+ */
+export function openAddChooser(host: DevicesHost, devicesNote?: HTMLElement, closeDevices?: () => void): void {
     if (document.getElementById("esp-add-panel")) return;
     const result = el("p", "min-height:1.3em;margin:10px 0 6px;color:#1b2a2a;font-weight:bold", { id: "esp-add-result" });
     const flash = el("button", BTN_CSS + ";background:#6a3d9a;min-height:44px;margin:0 0 8px", { id: "esp-add-flash", textContent: "Flash / install runtime", hidden: true });
@@ -224,7 +228,7 @@ function openAddChooser(host: DevicesHost, devicesNote: HTMLElement, closeDevice
         ...choices, result, flash, cancel);
     const remove = modal("esp-add-panel", box);
     cancel.addEventListener("click", remove);
-    flash.addEventListener("click", () => { remove(); closeDevices(); host.openFlasher(); });
+    flash.addEventListener("click", () => { remove(); closeDevices?.(); host.openFlasher(); });
 
     /** Runs one way of adding. The chooser's browser dialog needs the tap, so nothing is awaited before addDevice(). */
     async function run(kind: AddKind): Promise<void> {
@@ -236,7 +240,7 @@ function openAddChooser(host: DevicesHost, devicesNote: HTMLElement, closeDevice
         try { r = await host.addDevice(kind); } catch (e) { r = { status: "failed", message: host.explain(e) }; }
         result.textContent = r.message;
         result.style.color = r.status === "failed" ? "#b00020" : r.status === "added" || r.status === "updated" ? "#1a7f37" : "#7a4a00";
-        devicesNote.textContent = r.message;
+        if (devicesNote) devicesNote.textContent = r.message;
         flash.hidden = !r.offerFlash;
         // the choices that can be used are available again (a second board can follow at once)
         ADD_CHOICES.forEach((c, i) => { buttons[i].disabled = !host.addAvailability(c.kind).ok; });

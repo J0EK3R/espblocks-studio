@@ -328,3 +328,62 @@ test("Android Chrome without Web Serial and Bluetooth: USB (WebUSB) stays availa
     await waitResult(page, /Nothing chosen\./);
     await context.close();
 });
+
+/** The home strip of the page (task 249): the chooser opens from the home page, where no project is open. */
+const strip = page => page.locator("#esp-home-strip");
+
+test("Home: Add device with an empty list opens the chooser, the USB board appears in the strip; cancel changes nothing", { timeout: 120000 }, async () => {
+    const root = usbRoot();
+    const page = await open({ usbRoot: root });
+    await page.waitForSelector("#esp-home-add");
+    assert.equal(await page.locator(".esp-home-device").count(), 0);
+    await shot(page, "249-empty-1280.png");
+    // cancelling the chooser changes nothing
+    await page.locator("#esp-home-add").click();
+    await page.waitForSelector("#esp-add-panel");
+    await shot(page, "249-chooser-1280.png");
+    await page.locator("#esp-add-cancel").click();
+    await page.waitForFunction(() => !document.getElementById("esp-add-panel"));
+    assert.equal(await page.locator(".esp-home-device").count(), 0);
+    assert.equal(await page.evaluate(() => window.__portRequests), 0);
+    // the first board: the chooser tap is the first await, so the browser chooser gets the user activation
+    await page.locator("#esp-home-add").click();
+    await page.locator("#esp-add-usb").click();
+    await waitResult(page, /Added Fox:bit/);
+    await page.locator("#esp-add-cancel").click();
+    await page.waitForSelector(".esp-home-device");
+    assert.equal(await page.locator(".esp-home-device").count(), 1);
+    assert.equal(await page.locator(".esp-home-device").getAttribute("data-device-id"), USB_ID);
+    assert.equal(await page.locator("#esp-home-empty").count(), 0);
+    assert.equal(await page.locator("#esp-home-all").count(), 1);
+    assert.equal(await page.locator("#esp-home-add").count(), 1);
+    await shot(page, "249-with-device-1280.png");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    page.proc.kill();
+});
+
+test("Home: the Add device button is present with devices and at 390 px (empty and with devices) nothing overflows", { timeout: 120000 }, async () => {
+    const list = JSON.stringify({ v: 1, selected: [], usbMap: {}, devices: [{ id: USB_ID, name: "Desk", boardTitle: "Fox:bit", lastSeen: Date.now(), transports: { usb: { lastSeen: Date.now(), online: null } } }] });
+    const empty = await open({ width: 390 });
+    await empty.waitForSelector("#esp-home-add");
+    assert.ok(await noOverflow(empty));
+    assert.ok((await empty.locator("#esp-home-add").evaluate(b => b.getBoundingClientRect().height)) >= 44, "touch target height");
+    await shot(empty, "249-empty-390.png");
+    await empty.locator("#esp-home-add").click();
+    await empty.waitForSelector("#esp-add-panel");
+    assert.ok(await noOverflow(empty));
+    await shot(empty, "249-chooser-390.png");
+    assert.deepEqual(empty.errors, []);
+    await empty.close();
+    const full = await open({ width: 390, storage: { "espblocks.devices.v1": list } });
+    await full.waitForSelector("#esp-home-strip .esp-home-device");
+    assert.equal(await full.locator("#esp-home-add").count(), 1);
+    assert.equal(await full.locator("#esp-home-all").count(), 1);
+    assert.ok(await noOverflow(full));
+    await shot(full, "249-with-device-390.png");
+    // the strip is stable: one strip, still the first child of the home dialog
+    assert.equal(await strip(full).count(), 1);
+    assert.deepEqual(full.errors, []);
+    await full.close();
+});

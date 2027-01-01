@@ -21,7 +21,9 @@ several and send the same program to all of them in one step (a school class, a 
 
 ## Adding a board
 
-The **Add device** button of the Devices dialog (always there, also when the list is not empty) adds a board **without uploading a
+The **Add device** button of the Devices dialog (always there, also when the list is not empty) and the one in the **My devices**
+strip of the home page (also there without any device, where the strip is just a title, one line and this button) open the same
+chooser; it works on the home page without an open project. The button adds a board **without uploading a
 program**. It offers four ways; ones the browser or the selected board cannot do are greyed out with the reason.
 
 | Way | What happens |

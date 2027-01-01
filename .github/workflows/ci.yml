@@ -23,13 +23,14 @@ jobs:
         with:
           path: .cache/firmware
           key: firmware-${{ hashFiles('scripts/firmware.json') }}
-      # MicroPython unix port, same tag as docs/versions.md
+      # MicroPython unix port, same tag as docs/versions.md. MICROPY_PY_THREAD_GIL=1: the ESP32 port has the GIL, the unix port is built
+      # without it by default; then threads that append to one list lose entries and the runtime tests fail at random.
       - name: Build MicroPython unix port
         run: |
           git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython.git "$RUNNER_TEMP/mp"
           make -C "$RUNNER_TEMP/mp/mpy-cross" -j2
           make -C "$RUNNER_TEMP/mp/ports/unix" -j2 submodules
-          make -C "$RUNNER_TEMP/mp/ports/unix" -j2
+          make -C "$RUNNER_TEMP/mp/ports/unix" -j2 MICROPY_PY_THREAD_GIL=1
           echo "MICROPYTHON=$RUNNER_TEMP/mp/ports/unix/build-standard/micropython" >> "$GITHUB_ENV"
       - run: npx playwright-core install --with-deps chromium
       - run: npm run build

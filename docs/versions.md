@@ -6,7 +6,7 @@
 | pxt-core | 13.3.3 | pinned exactly (also via `overrides`) |
 | TypeScript | 4.8.3 | the version pxt-core 13.3.3 is built against |
 | playwright-core | 1.65.2 | Chromium revision 1255; needs the usual shared libraries (nspr, nss, ...) |
-| MicroPython unix port | v1.29.0 | built from the git tag, sha `0fd6c571...`; used for the runtime tests |
+| MicroPython unix port | v1.29.0 | built from the git tag, sha `0fd6c571...`; used for the runtime tests. Build it with `make MICROPY_PY_THREAD_GIL=1`: the ESP32 has the GIL, the unix default has not and loses list entries between threads |
 | Python | 3.12.3 | pytest 9.2.0 for the CPython side of the runtime tests |
 
 Local layout used by the developer machine: Node in `~/tools/node-v24.24.0`, MicroPython in
